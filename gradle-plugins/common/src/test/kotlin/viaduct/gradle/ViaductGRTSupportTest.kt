@@ -128,7 +128,8 @@ class ViaductGRTSupportTest {
                 val project = project("unused-${language.name}")
                 project.pluginManager.apply(ApplicationPlugin::class.java)
                 val modules = project.configurations.dependencyScope("viaductModules")
-                ViaductGRTSupport.setupApplicationDependencies(project, modules, language, jar(project, language).archiveFile)
+                val generator = project.tasks.named(language.jarTaskName, Jar::class.java)
+                ViaductGRTSupport.setupApplicationDependencies(project, modules, language, generator)
 
                 val incoming = project.configurations.getByName("viaduct${language.configurationPrefix}GRTRequirementsIn")
                 assertEquals(false, incoming.isTransitive)
@@ -147,7 +148,8 @@ class ViaductGRTSupportTest {
                 project.pluginManager.apply(ApplicationPlugin::class.java)
                 val modules = project.configurations.dependencyScope("viaductModules")
                 ViaductGRTLanguage.values().forEach { candidate ->
-                    ViaductGRTSupport.setupApplicationDependencies(project, modules, candidate, jar(project, candidate).archiveFile)
+                    val generator = project.tasks.named(candidate.jarTaskName, Jar::class.java)
+                    ViaductGRTSupport.setupApplicationDependencies(project, modules, candidate, generator)
                 }
                 ViaductGRTSupport.setupModuleDependencies(
                     project,
@@ -157,6 +159,7 @@ class ViaductGRTSupportTest {
                 )
 
                 val files = project.configurations.getByName("api").dependencies.withType(FileCollectionDependency::class.java)
+                assertEquals(setOf(jar(project, language).archiveFile.get().asFile), files.flatMap { it.files.files }.toSet())
                 assertEquals(setOf(jar(project, language)), files.flatMap { it.files.buildDependencies.getDependencies(null) }.toSet())
             }
         }

@@ -27,10 +27,8 @@ const val KOTLIN_API_NAME = "kotlin"
 /**
  * Data model for module index JSON emitted by build tooling (KSP) and consumed by codegen and the engine at runtime.
  *
- * These files are generated build outputs and packaged as resources:
- *   META-INF/viaduct/execution-manifest/module/<module-id>/generated/<generator-plugin-id>/<tenantpkg>.json
- *
- * Then consumed by the bootstrapper.
+ * The bootstrapper reads manifests under `META-INF/viaduct/execution-manifest/module/`.
+ * Gradle's module plugins place them in a `resolvers/` contribution directory.
  *
  * Identified by the pair `<`[tenantName]`, `[apiName]`>`; [executorFactory] selects how a config is
  * materialized but does not identify it. See [ConfigKey] and

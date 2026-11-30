@@ -5,6 +5,7 @@ import org.gradle.api.Project
 import org.gradle.api.artifacts.Configuration
 import org.gradle.api.artifacts.ProjectDependency
 import org.gradle.api.attributes.Usage
+import org.gradle.api.file.SourceDirectorySet
 import org.gradle.api.tasks.TaskProvider
 import schemaPartitionDirectory
 import viaduct.apiannotations.InternalApi
@@ -91,11 +92,10 @@ object ViaductModulePluginSupport {
     fun setupAssembleSchemaPartitionTask(
         project: Project,
         moduleLayout: ViaductModulePackageLayout,
+        schemaSources: SourceDirectorySet,
     ): TaskProvider<AssembleSchemaPartitionTask> =
         project.tasks.register("prepareViaductSchemaPartition", AssembleSchemaPartitionTask::class.java) { task ->
-            val schemaDir = project.layout.projectDirectory.dir("src/main/viaduct/schema")
-            task.graphqlSrcDir.set(schemaDir)
-            task.schemaFiles.setFrom(project.fileTree(schemaDir).matching { it.include("**/*.graphqls") })
+            task.schemaFiles.from(schemaSources)
             task.prefixPath.set(moduleLayout.schemaPartitionPrefixPath)
             task.outputDirectory.set(project.schemaPartitionDirectory())
         }
@@ -138,7 +138,6 @@ object ViaductModulePluginSupport {
         project: Project,
         topology: ViaductApplicationTopology,
         viaductApplication: Configuration,
-        centralSchemaIncomingCfg: Configuration,
     ) {
         if (topology.applicationProjectPath == project.path) {
             project.configurations.matching { it.name == ViaductPluginCommon.Configs.CENTRAL_SCHEMA_OUTGOING }.configureEach { outgoing ->

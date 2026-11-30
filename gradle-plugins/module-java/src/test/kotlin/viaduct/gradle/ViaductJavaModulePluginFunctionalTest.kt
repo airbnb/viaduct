@@ -243,7 +243,7 @@ class ViaductJavaModulePluginFunctionalTest {
                     println "HAS_ASSEMBLE_TASK=${'$'}{tasks.names.contains('assembleViaductModuleConfigFile')}"
                     println "JAVA_API_NAME=${'$'}apiName"
                     println "ANNOTATION_PROCESSORS=${'$'}annotationProcessors"
-                    println "JAR_DEPENDS_ON_ASSEMBLY=${'$'}{jarDependencies.contains('assembleViaductModuleConfigFile')}"
+                    println "JAR_DEPENDS_ON_MANIFEST_STAGING=${'$'}{jarDependencies.contains('prepareViaductModuleManifests')}"
                     println "LOCAL_RESOURCE_TASK=${'$'}{localResources.name}"
                     println "CODEGEN_DEPENDS_ON_ASSEMBLY=${'$'}{codegenDependencies.contains('assembleViaductModuleConfigFile')}"
                     println "JAR_EXCLUDES_RAW_DESCRIPTORS=${'$'}{jarExcludes.contains('viaduct-registry/**')}"
@@ -265,7 +265,7 @@ class ViaductJavaModulePluginFunctionalTest {
             result.output,
         )
         assertTrue(
-            result.output.contains("JAR_DEPENDS_ON_ASSEMBLY=true") && result.output.contains("LOCAL_RESOURCE_TASK=generateViaductModuleResources"),
+            result.output.contains("JAR_DEPENDS_ON_MANIFEST_STAGING=true") && result.output.contains("LOCAL_RESOURCE_TASK=generateViaductModuleResources"),
             result.output,
         )
         assertTrue(result.output.contains("CODEGEN_DEPENDS_ON_ASSEMBLY=true"), result.output)

@@ -4,9 +4,8 @@ import javaGrtClassesDirectory
 import javaGrtSourcesDirectory
 import org.gradle.api.Plugin
 import org.gradle.api.Project
-import org.gradle.api.file.Directory
+import org.gradle.api.file.FileTree
 import org.gradle.api.plugins.JavaPluginExtension
-import org.gradle.api.provider.Provider
 import org.gradle.api.tasks.TaskProvider
 import org.gradle.api.tasks.bundling.Jar
 import org.gradle.api.tasks.compile.JavaCompile
@@ -26,13 +25,13 @@ class ViaductJavaApplicationPlugin : Plugin<Project> {
             pluginManager.apply(ViaductApplicationConventionsPlugin::class.java)
             ViaductPluginCommon.requireJvmPlugin(this)
             val conventions = extensions.getByType(ViaductApplicationConventions::class.java)
-            val grt = setupJavaGenerateGRTsTask(conventions.centralSchemaDirectory)
+            val grt = setupJavaGenerateGRTsTask(conventions.centralSchemaFiles)
             configureIdeaIntegration(grt)
             ViaductGRTSupport.setupApplicationDependencies(
                 this,
                 conventions.modules,
                 ViaductGRTLanguage.JAVA,
-                grt.flatMap { it.archiveFile },
+                grt,
             )
             ViaductGRTSupport.publishVariants(
                 this,
@@ -42,7 +41,7 @@ class ViaductJavaApplicationPlugin : Plugin<Project> {
             )
         }
 
-    private fun Project.setupJavaGenerateGRTsTask(centralSchemaDirectory: Provider<Directory>): TaskProvider<Jar> {
+    private fun Project.setupJavaGenerateGRTsTask(centralSchemaFiles: FileTree): TaskProvider<Jar> {
         val version = pluginVersion(ViaductJavaApplicationPlugin::class.java)
         val codegenClasspath = createOrGetJavaCodegenClasspath(version)
         val grtCompileClasspath = createOrGetJavaGRTCompileClasspath(version)
@@ -50,7 +49,7 @@ class ViaductJavaApplicationPlugin : Plugin<Project> {
         val generateGRTSourcesTask = tasks.register<GenerateJavaGRTSourcesTask>("generateViaductJavaGRTSources") {
             grtSourcesDirectory.set(javaGrtSourcesDirectory())
             schemaFiles.setFrom(
-                centralSchemaDirectory.map { dir -> dir.asFileTree.matching { include("**/*.graphqls") } }
+                centralSchemaFiles
             )
             classpath.setFrom(codegenClasspath)
         }

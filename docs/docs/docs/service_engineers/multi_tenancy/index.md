@@ -174,7 +174,17 @@ A tenant project usually contains:
         ProductSearchResolver.java
     ```
 
-The module language plugin reads tenant SDL from `src/main/viaduct/schema`. The Java or Kotlin package should align with the settings topology `modulePackagePrefix` plus the tenant project's `modulePackageSuffix`.
+The module language plugin reads tenant SDL through the module's `schemaSources` source set. By default it selects `**/*.graphqls` under `src/main/viaduct/schema`. Configure alternate roots and filters in the module's build script. Viaduct and plugin generators use the same source set.
+
+```kotlin
+extensions.getByType<viaduct.gradle.ViaductModuleConventions>().schemaSources.apply {
+    setSrcDirs(listOf("schemas"))
+    include("**/*.graphqls")
+    exclude("drafts/**")
+}
+```
+
+Paths remain relative to each configured root. Task-backed roots retain their producer dependencies, and colliding relative paths fail. Registered generated contributions are separate from these local inputs. The Java or Kotlin package should align with the settings topology `modulePackagePrefix` plus the tenant project's `modulePackageSuffix`.
 
 !!! warning
     Viaduct validates topology package prefixes and suffixes as dotted identifier segments, but it does not reject every reserved word from every resolver implementation language. Service engineers should consider adding application-specific Gradle linting to ensure `modulePackagePrefix` and `modulePackageSuffix` values are valid package names for the languages their resolver teams use.
@@ -187,7 +197,7 @@ com.example.myservice.catalog
 
 ## Central Schema Assembly
 
-Each tenant contributes SDL files from its own `src/main/viaduct/schema` directory. During the application build, Viaduct assembles those schema partitions into one central schema.
+Each tenant contributes SDL files through its schema source set. During the application build, Viaduct assembles those schema partitions into one central schema.
 
 This central schema is the schema served by the application runtime. A type defined in one tenant can be referenced or extended by another tenant because all tenant schema partitions contribute to the same central schema.
 

@@ -17,8 +17,20 @@ class PluginExecutionSmokeTest {
     private val buildDir = Path.of(System.getProperty("projectBuildDir"))
 
     @Test
+    fun schemaResourcesMatchAcrossModuleTestsLocalApplicationAndPackagedApplication() {
+        val schema = schemaResources("schemaJar")
+        assertTrue(schema.keys.any { it.startsWith("META-INF/viaduct/final-schema/") })
+        assertTrue(schema.keys.any { it.startsWith("META-INF/viaduct/schema-scoping-manifest/") })
+        assertTrue(schema.keys.any { it.endsWith("/schema-v1.index") })
+
+        assertEquals(schema, schemaResources("applicationResourcesJar"))
+        assertEquals(schema, schemaResources("moduleJar"))
+        assertFalse(schema.keys.any { it.endsWith("/BUILTIN_SCHEMA.graphqls") })
+    }
+
+    @Test
     fun canonicalResourcesAcquireTheirArchivePrefixOnlyWhenPackaged() {
-        val manifest = "META-INF/viaduct/execution-manifest/module/resolvers/generated/com.airbnb.viaduct.module-gradle-plugin/com.example.execution.oneproject.resolvers.json"
+        val manifest = "META-INF/viaduct/execution-manifest/module/resolvers/generated/com.airbnb.viaduct.module-gradle-plugin/resolvers/com.example.execution.oneproject.resolvers.json"
         assertEquals(1, javaClass.classLoader.getResources(manifest).toList().size)
         JarFile(System.getProperty("moduleJar")).use { jar ->
             assertNotNull(jar.getJarEntry(manifest))
@@ -76,8 +88,8 @@ class PluginExecutionSmokeTest {
     @Test
     fun tenantModuleConfigContainsKspExtractedResolvers() {
         val configFile = buildDir.resolve(
-            "generated-resources/viaduct-registry/" +
-                "viaduct/execution-manifest/module/resolvers/generated/com.airbnb.viaduct.module-gradle-plugin/com.example.execution.oneproject.resolvers.json"
+            "viaduct/moduleManifests/" +
+                "viaduct/execution-manifest/module/resolvers/generated/com.airbnb.viaduct.module-gradle-plugin/resolvers/com.example.execution.oneproject.resolvers.json"
         )
 
         assertExists(configFile)
@@ -100,7 +112,7 @@ class PluginExecutionSmokeTest {
                 "viaduct/resource-index/application/generated/viaduct.core/execution-registry-v1.index"
         ).readText()
         assertEquals(
-            "META-INF/viaduct/execution-manifest/module/resolvers/generated/com.airbnb.viaduct.module-gradle-plugin/com.example.execution.oneproject.resolvers.json\n",
+            "META-INF/viaduct/execution-manifest/module/resolvers/generated/com.airbnb.viaduct.module-gradle-plugin/resolvers/com.example.execution.oneproject.resolvers.json\n",
             registryIndex,
         )
     }
@@ -147,6 +159,19 @@ class PluginExecutionSmokeTest {
         assertTrue(result.errors.isNotEmpty(), "Expected parse errors for invalid syntax")
         assertTrue(result.errors.first().message.contains("Invalid syntax"))
     }
+
+    private fun schemaResources(property: String): Map<String, String> =
+        JarFile(System.getProperty(property)).use { jar ->
+            jar.entries().asSequence().filter { entry ->
+                !entry.isDirectory && (
+                    entry.name.startsWith("META-INF/viaduct/final-schema/") ||
+                        entry.name.startsWith("META-INF/viaduct/schema-scoping-manifest/") ||
+                        entry.name.endsWith("/schema-v1.index")
+                )
+            }.associate { entry ->
+                entry.name to jar.getInputStream(entry).bufferedReader(Charsets.UTF_8).use { it.readText() }
+            }
+        }
 
     private fun assertExists(path: Path) {
         assertTrue(path.exists(), "Expected generated output to exist: $path")

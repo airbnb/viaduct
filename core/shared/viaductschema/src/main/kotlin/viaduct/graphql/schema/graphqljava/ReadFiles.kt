@@ -7,6 +7,7 @@ import java.io.File
 import java.io.InputStreamReader
 import java.io.Reader
 import java.net.URL
+import viaduct.apiannotations.InternalApi
 
 /** Reads all the files in `inputFiles` and parses all of them into a
  * TypeDefinitionRegistry.  Intended to be used on a set of files that
@@ -37,6 +38,18 @@ fun readTypesFromFiles(
     sourceRoot: File
 ): TypeDefinitionRegistry = readTypes(inputFiles, { it.reader(Charsets.UTF_8) }, { it.relativeTo(sourceRoot).invariantSeparatorsPath })
 
+@InternalApi
+fun readTypesFromFilesWithLocations(
+    inputFiles: List<File>,
+    sourceRoot: File,
+): TypeDefinitionRegistry =
+    readTypes(
+        inputFiles,
+        { it.reader(Charsets.UTF_8) },
+        { it.relativeTo(sourceRoot).invariantSeparatorsPath },
+        SchemaDefinitionReconciler::parseSourcesWithLocations,
+    )
+
 /**
  * This file's path with the platform separator rewritten to '/', for use as a parse-time source name.
  *
@@ -50,9 +63,10 @@ internal fun File.invariantSourceName(separator: Char = File.separatorChar): Str
 private fun <T> readTypes(
     inputFiles: List<T>,
     toReader: (T) -> Reader,
-    toPath: (T) -> String
+    toPath: (T) -> String,
+    parseSources: (Sequence<Pair<String, String>>) -> TypeDefinitionRegistry = SchemaDefinitionReconciler::parseSources,
 ): TypeDefinitionRegistry {
-    return SchemaDefinitionReconciler.parseSources(
+    return parseSources(
         inputFiles.asSequence().map { input ->
             toPath(input) to toReader(input).use { it.readText() }
         }

@@ -34,8 +34,8 @@ import viaduct.service.api.spi.CodeInjector
  * This is the Java twin of [viaduct.tenant.runtime.bootstrap.ViaductModernExecutorFactory]. The
  * engine (via [viaduct.engine.runtime.tenantloading.ModuleConfigBootstrapper])
  * instantiates this class reflectively using the production
- * `(CodeInjector, ExecutionRegistryConfigFile)` constructor named in each
- * `META-INF/viaduct/execution-manifest/module/<module-id>/generated/<generator-plugin-id>/<pkg>.json` registry file. Production uses the fixed Java GRT package;
+ * `(CodeInjector, ExecutionRegistryConfigFile)` constructor named in each generated resolver
+ * manifest. Production uses the fixed Java GRT package;
  * tests may override that package through the primary three-argument constructor. The engine then
  * calls [createFieldResolverExecutor] / [createNodeResolverExecutor] once per entry.
  *

@@ -31,8 +31,8 @@ class ViaductModulePluginModuleConfigExecutionTest {
 
         val moduleConfigFile = File(
             projectDir,
-            "build/generated-resources/viaduct-registry/" +
-                "viaduct/execution-manifest/module/resolvers/generated/com.airbnb.viaduct.module-gradle-plugin/com.example.test.resolvers.json",
+            "build/viaduct/contributionOutputs/viaduct/execution-manifest/module/resolvers/generated/" +
+                "com.airbnb.viaduct.module-gradle-plugin/resolvers/com.example.test.resolvers.json",
         )
         assertTrue(moduleConfigFile.exists(), "Expected module config JSON to be generated")
         moduleConfigFile.readText() shouldContain "GreetingResolver"
@@ -50,14 +50,8 @@ class ViaductModulePluginModuleConfigExecutionTest {
         )
         runModuleConfigBuild(skipKsp = true)
 
-        val renamedConfigFile = File(
-            projectDir,
-            "build/generated-resources/viaduct-registry/" +
-                "viaduct/execution-manifest/module/test.resolvers/generated/com.airbnb.viaduct.module-gradle-plugin/com.example.test.resolvers.json",
-        )
-        assertFalse(moduleConfigFile.exists(), "Expected the old module identity to be removed")
-        assertTrue(renamedConfigFile.exists(), "Expected the renamed module identity")
-        renamedConfigFile.readText() shouldContain "GreetingResolver"
+        moduleConfigFile.readText() shouldContain "\"tenantName\" : \"test/resolvers\""
+        moduleConfigFile.readText() shouldContain "GreetingResolver"
 
         File(projectDir, "build.gradle.kts").appendText(
             """
@@ -71,7 +65,6 @@ class ViaductModulePluginModuleConfigExecutionTest {
         )
         runModuleConfigBuild(skipKsp = true)
 
-        assertFalse(renamedConfigFile.exists(), "Expected the renamed identity to be removed on restoration")
         assertEquals(originalConfig, moduleConfigFile.readText())
     }
 
@@ -113,8 +106,8 @@ class ViaductModulePluginModuleConfigExecutionTest {
         val authorDescriptor = File(descriptorDir, "AuthorResolver.json")
         val moduleConfigFile = File(
             projectDir,
-            "build/generated-resources/viaduct-registry/" +
-                "viaduct/execution-manifest/module/resolvers/generated/com.airbnb.viaduct.module-gradle-plugin/com.example.test.resolvers.json",
+            "build/viaduct/contributionOutputs/viaduct/execution-manifest/module/resolvers/generated/" +
+                "com.airbnb.viaduct.module-gradle-plugin/resolvers/com.example.test.resolvers.json",
         )
 
         runModuleConfigBuild(skipKsp = false)

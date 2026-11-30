@@ -121,6 +121,42 @@ class AssembleTenantModuleConfigJarTest {
     }
 
     @Test
+    fun `file and JAR assemblers preserve the manifest path for a nested module`() {
+        val prefix = "com.example.company"
+        val tenantPackage = "$prefix.features.checkout"
+        val fileOutput = File(tempDir, "file-output")
+        val descriptorDir = File(tempDir, "descriptors").apply { mkdirs() }
+
+        AssembleTenantModuleConfigFile().main(
+            listOf(
+                "--descriptor-dir",
+                descriptorDir.absolutePath,
+                "--tenant-package",
+                tenantPackage,
+                "--tenant-package-prefix",
+                prefix,
+                "--api-name",
+                "kotlin",
+                "--generator-plugin-id",
+                KOTLIN_GENERATOR,
+                "--output-dir",
+                fileOutput.absolutePath,
+            ),
+        )
+        runCli(jars = emptyList(), tenantPkg = tenantPackage, tenantPackagePrefix = prefix)
+
+        val filePath = fileOutput.walkTopDown().single { it.isFile }.relativeTo(fileOutput).invariantSeparatorsPath
+        assertEquals(
+            "viaduct/execution-manifest/module/features.checkout/generated/$KOTLIN_GENERATOR/$tenantPackage.json",
+            filePath,
+        )
+        JarFile(outputJar()).use { jar ->
+            val manifest = jar.entries().asSequence().single { !it.isDirectory && it.name.endsWith(".json") }
+            assertEquals("META-INF/$filePath", manifest.name)
+        }
+    }
+
+    @Test
     fun `applies tenant metadata to every resolver regardless of implementation package`() {
         runCli(
             jars = listOf(ownershipDescriptorJar()),

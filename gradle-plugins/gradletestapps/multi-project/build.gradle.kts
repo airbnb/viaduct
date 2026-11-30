@@ -8,6 +8,7 @@ import viaduct.gradle.task.AssembleCentralSchemaTask
 
 plugins {
     id("conventions.kotlin")
+    id("com.gradleup.shadow")
 }
 
 dependencies {
@@ -53,38 +54,62 @@ tasks.withType<Test>().configureEach {
 val fixtureSdl = resources.text.fromUri(requireNotNull(
     PluginSchemaResources::class.java.getResource("/dev/example/fixture/schema/directives.graphqls")
 ))
+val conventions = extensions.getByType<ViaductApplicationConventions>()
+val bundledSchema = conventions.pluginSchema.bundled("dev.example.fixture", "directives")
+val copyBundledSchema = tasks.register<Sync>("copyFixturePluginSchema") {
+    from(fixtureSdl) { rename { "directives.graphqls" } }
+    into(bundledSchema.outputDirectory)
+}
+bundledSchema.from(files(copyBundledSchema.map { it.destinationDir }))
+val generatedSchema = conventions.pluginSchema.create("dev.example.fixture", "generated")
 val generatedFixtureSdl = tasks.register<Sync>("generateFixturePluginSchema") {
     from(layout.projectDirectory.file("fixture-generated.graphqls"))
-    into(layout.buildDirectory.dir("fixture-plugin-schema"))
+    into(generatedSchema.outputDirectory)
 }
-extensions.getByType<ViaductApplicationConventions>().pluginSchema.apply {
-    into("dev.example.fixture/source/dev/example/fixture/schema") {
-        from(fixtureSdl) { rename { "directives.graphqls" } }
-    }
-    into("dev.example.fixture/generated/dev.example.generator") {
-        from(generatedFixtureSdl.map { it.destinationDir })
-    }
-}
+generatedSchema.from(files(generatedFixtureSdl.map { it.destinationDir }))
 
 val applicationConventions = extensions.getByType<ViaductApplicationConventions>()
+@CacheableTask
+abstract class GenerateApplicationManifest : DefaultTask() {
+    @get:Input
+    abstract val fixtureName: Property<String>
+
+    @get:OutputDirectory
+    abstract val outputDirectory: DirectoryProperty
+
+    @TaskAction
+    fun generate() {
+        outputDirectory.get().asFile.resolve("fixture.json").apply {
+            parentFile.mkdirs()
+            writeText("""{"version":"1","executorFactory":"viaduct.tenant.runtime.bootstrap.ViaductModernExecutorFactory","tenantName":"fixture-${fixtureName.get()}","apiName":"kotlin","nodes":[],"fields":[]}""")
+        }
+    }
+}
+listOf("first", "second").forEach { name ->
+    val manifest = applicationConventions.applicationManifests.create("dev.example.fixture", name)
+    val producer = tasks.register<GenerateApplicationManifest>("generate${name.replaceFirstChar { it.uppercase() }}ApplicationManifest") {
+        fixtureName.set(name)
+        outputDirectory.set(manifest.outputDirectory)
+    }
+    manifest.from(files(producer.flatMap { it.outputDirectory }))
+}
 dependencies {
     add(applicationConventions.schemaValidationPlugins.name, project(":validation-rules"))
 }
+val finalContribution = applicationConventions.pluginFinalSchema.create("dev.example.fixture", "final")
 val finalFixtureSchema = tasks.register<GenerateFinalSchema>("generateFinalFixtureSchema") {
-    centralSchema.set(applicationConventions.centralSchemaDirectory)
-    outputDirectory.set(layout.buildDirectory.dir("fixture-final-schema"))
+    centralSchema.from(applicationConventions.centralSchemaFiles)
+    outputDirectory.set(finalContribution.outputDirectory)
 }
-applicationConventions.pluginFinalSchema.into("dev.example.fixture/generated/dev.example.final-generator") {
-    from(finalFixtureSchema.flatMap { it.outputDirectory })
-}
+finalContribution.from(files(finalFixtureSchema.flatMap { it.outputDirectory }))
 tasks.withType<Test>().configureEach {
-    inputs.dir(applicationConventions.finalSchemaDirectory).withPropertyName("finalSchema").withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.files(applicationConventions.finalSchemaFiles).withPropertyName("finalSchema").withPathSensitivity(PathSensitivity.RELATIVE)
 }
 
 abstract class VerifyFoundationValidation : DefaultTask() {
-    @get:InputDirectory
+    @get:InputFiles
     @get:PathSensitive(PathSensitivity.RELATIVE)
-    abstract val centralSchema: DirectoryProperty
+    abstract val centralSchema: ConfigurableFileCollection
 
     @get:Classpath
     abstract val validationClasspath: ConfigurableFileCollection
@@ -98,7 +123,12 @@ abstract class VerifyFoundationValidation : DefaultTask() {
         cases.forEach { (code, declaration) ->
             val sourceRoot = temporaryDir.resolve(code)
             sourceRoot.deleteRecursively()
-            centralSchema.get().asFile.copyRecursively(sourceRoot)
+            centralSchema.asFileTree.visit {
+                if (!isDirectory) sourceRoot.resolve(relativePath.pathString).apply {
+                    parentFile.mkdirs()
+                    writeBytes(file.readBytes())
+                }
+            }
             val source = "viaduct/central-schema/module/alpha/source/invalid-foundation.graphqls"
             sourceRoot.resolve(source).writeText(declaration)
             val errors = ViaductSchemaValidator(
@@ -117,9 +147,26 @@ abstract class VerifyFoundationValidation : DefaultTask() {
 }
 
 val verifyFoundationValidation = tasks.register<VerifyFoundationValidation>("verifyFoundationValidation") {
-    centralSchema.set(applicationConventions.centralSchemaDirectory)
+    centralSchema.from(applicationConventions.centralSchemaFiles)
     validationClasspath.from(tasks.named<AssembleCentralSchemaTask>("assembleViaductCentralSchema").map { it.schemaValidationClasspath })
 }
 tasks.withType<Test>().configureEach {
     dependsOn(verifyFoundationValidation)
 }
+
+val verifyIdeLaunch = tasks.register<fixtures.VerifyRuntimeResources>("verifyIdeLaunch") {
+    dependsOn(tasks.named("classes"))
+    runtimeClasspath.from(sourceSets.main.map { it.runtimeClasspath })
+}
+val verifyPackagedLaunch = tasks.register<fixtures.VerifyRuntimeResources>("verifyPackagedLaunch") {
+    runtimeClasspath.from(tasks.named<Jar>("jar").flatMap { it.archiveFile }, configurations.runtimeClasspath)
+}
+val shadowArchive = tasks.named<Jar>("shadowJar").flatMap { it.archiveFile }
+tasks.withType<Test>().configureEach {
+    inputs.file(shadowArchive).withPropertyName("shadowArchive").withPathSensitivity(PathSensitivity.NONE)
+    systemProperty("shadowArchive", shadowArchive.get().asFile.absolutePath)
+}
+val verifyShadowResources = tasks.register<fixtures.VerifyRuntimeResources>("verifyShadowResources") {
+    runtimeClasspath.from(shadowArchive)
+}
+tasks.named("check") { dependsOn(verifyIdeLaunch, verifyPackagedLaunch, verifyShadowResources) }

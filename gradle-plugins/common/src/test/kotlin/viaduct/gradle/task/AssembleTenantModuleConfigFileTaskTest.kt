@@ -7,6 +7,7 @@ import org.gradle.api.file.FileType
 import org.gradle.work.ChangeType
 import org.gradle.work.FileChange
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
@@ -244,17 +245,17 @@ class AssembleTenantModuleConfigFileCleanupTest {
     }
 
     @Test
-    fun `deleteConfig uses the configured generator even when apiName is java`() {
-        val moduleDir = File(outputDir, "viaduct/execution-manifest/module/test/generated")
-        val selected = File(moduleDir, "dev.generator/$TEST_PACKAGE.json").apply {
+    fun `deleteConfig removes only the owned contribution`() {
+        val contributionDir = File(outputDir, "dev.generator")
+        val selected = File(contributionDir, "$TEST_PACKAGE.json").apply {
             parentFile.mkdirs()
             writeText("{}")
         }
-        val java = File(moduleDir, "com.airbnb.viaduct.module-java-gradle-plugin/$TEST_PACKAGE.json").apply {
+        val java = File(outputDir, "com.airbnb.viaduct.module-java-gradle-plugin/$TEST_PACKAGE.json").apply {
             parentFile.mkdirs()
             writeText("{}")
         }
-        val task = createTaskForTest(outputDir).apply {
+        val task = createTaskForTest(contributionDir).apply {
             tenantPackagePrefix.set("com.example")
             apiName.set("java")
             generatorPluginId.set("dev.generator")
@@ -264,6 +265,17 @@ class AssembleTenantModuleConfigFileCleanupTest {
 
         assertFalse(selected.exists())
         assertTrue(java.exists())
+    }
+
+    @Test
+    fun `missing worker output fails before packaging a module without its manifest`() {
+        val task = createTaskForTest(outputDir).apply { tenantPackage.set(TEST_PACKAGE) }
+        val generated = File(outputDir, "missing-worker-output/$TEST_PACKAGE.json")
+
+        val error = assertThrows(IllegalStateException::class.java) { task.installGeneratedManifest(generated) }
+
+        assertTrue(error.message.orEmpty().contains(TEST_PACKAGE))
+        assertTrue(error.message.orEmpty().contains(generated.path))
     }
 
     private fun createTaskForTest(outputDir: File): AssembleTenantModuleConfigFileTask {

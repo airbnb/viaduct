@@ -13,6 +13,7 @@ import org.gradle.api.tasks.CacheableTask
 import org.gradle.api.tasks.Classpath
 import org.gradle.api.tasks.InputDirectory
 import org.gradle.api.tasks.InputFiles
+import org.gradle.api.tasks.Internal
 import org.gradle.api.tasks.OutputDirectory
 import org.gradle.api.tasks.PathSensitive
 import org.gradle.api.tasks.PathSensitivity
@@ -52,6 +53,9 @@ abstract class AssembleFinalSchemaTask
 
         @get:Classpath
         abstract val schemaValidationClasspath: ConfigurableFileCollection
+
+        @get:Internal
+        abstract val schemaSourceLocations: ConfigurableFileCollection
 
         @get:OutputDirectory
         abstract val outputDirectory: DirectoryProperty
@@ -108,7 +112,7 @@ abstract class AssembleFinalSchemaTask
             val scopeInputs = scopesFile.files
             check(scopeInputs.size <= 1) { "Expected at most one scopes.yaml" }
             val scoping = ViaductScopesYaml.read(scopeInputs.firstOrNull())
-            val reporting = SchemaValidationProblems(problems, staging, "final", contributors)
+            val reporting = SchemaValidationProblems(problems, staging, "final", contributors, viaduct.gradle.readSchemaSourceLocations(schemaSourceLocations.files))
             val validator = ViaductSchemaValidator(
                 logger,
                 sourceRoot = staging,

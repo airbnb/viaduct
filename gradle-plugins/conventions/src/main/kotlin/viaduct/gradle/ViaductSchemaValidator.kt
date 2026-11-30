@@ -44,6 +44,7 @@ import org.slf4j.Logger
 import viaduct.apiannotations.InternalApi
 import viaduct.graphql.schema.SchemaProvenance
 import viaduct.graphql.schema.ViaductSchema
+import viaduct.graphql.schema.graphqljava.SchemaDefinitionException
 import viaduct.graphql.schema.graphqljava.SchemaDefinitionReconciler
 import viaduct.graphql.schema.graphqljava.extensions.fromTypeDefinitionRegistry
 import viaduct.graphql.schema.graphqljava.readTypesFromFiles
@@ -110,7 +111,7 @@ class ViaductSchemaValidator(
         }
 
         return try {
-            val typeRegistry = SchemaDefinitionReconciler.parseSources(sources.asSequence())
+            val typeRegistry = SchemaDefinitionReconciler.parseSourcesWithLocations(sources.asSequence())
             try {
                 UnExecutableSchemaGenerator.makeUnExecutableSchema(typeRegistry)
             } catch (e: InvalidSchemaException) {
@@ -120,6 +121,8 @@ class ViaductSchemaValidator(
             emptyList()
         } catch (e: SchemaProblem) {
             e.errors.map { error -> schemaError(error.message, error.locations.orEmpty()) }
+        } catch (e: SchemaDefinitionException) {
+            listOf(schemaError(e.message ?: e.toString(), e.locations))
         } catch (e: IllegalArgumentException) {
             listOf(schemaError(e.message ?: e.toString(), listOfNotNull((e.cause as? InvalidSyntaxException)?.location)))
         }

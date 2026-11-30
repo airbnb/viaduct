@@ -1,6 +1,7 @@
 package viaduct.gradle
 
 import graphql.GraphqlErrorBuilder
+import graphql.language.SourceLocation
 import graphql.schema.validation.InvalidSchemaException
 import graphql.schema.validation.SchemaValidationError
 import graphql.schema.validation.SchemaValidationErrorType
@@ -11,6 +12,7 @@ import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
 import java.nio.file.Path
 import java.util.concurrent.CancellationException
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
@@ -155,6 +157,28 @@ class ViaductSchemaValidatorTest {
 
         errors shouldHaveSize 1
         errors[0].message shouldContain "non schema definition language"
+    }
+
+    @Test
+    fun `final reconciliation failures preserve both claims and contributor responsibility`() {
+        val firstPath = "viaduct/final-schema/module/catalog/source/first.graphqls"
+        val secondPath = "viaduct/final-schema/plugin/dev.example.final/generated/dev.example.final/schema.graphqls"
+        val first = tempDir.resolve(firstPath).toFile().apply {
+            parentFile.mkdirs()
+            writeText("\ntype Shared { value: String }")
+        }
+        val second = tempDir.resolve(secondPath).toFile().apply {
+            parentFile.mkdirs()
+            writeText("\n\nenum Shared { VALUE }")
+        }
+        val finalValidator = ViaductSchemaValidator(logger, sourceRoot = tempDir.toFile(), finalContributors = listOf("dev.example.final"))
+
+        val errors = finalValidator.validateSchema(listOf(first, second))
+
+        errors shouldHaveSize 1
+        errors.single().message shouldContain "Final-schema contribution error from 'dev.example.final'"
+        errors.single().message shouldContain "Conflicting GraphQL definition 'Shared'"
+        assertEquals(listOf(SourceLocation(2, 1, firstPath), SourceLocation(3, 1, secondPath)), errors.single().locations)
     }
 
     @Test

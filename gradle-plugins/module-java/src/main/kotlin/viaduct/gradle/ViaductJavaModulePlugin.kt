@@ -2,7 +2,7 @@ package viaduct.gradle
 
 import org.gradle.api.Plugin
 import org.gradle.api.Project
-import org.gradle.api.artifacts.Configuration
+import org.gradle.api.file.FileTree
 import org.gradle.api.plugins.JavaPluginExtension
 import org.gradle.api.tasks.TaskProvider
 import org.gradle.api.tasks.bundling.Jar
@@ -30,13 +30,9 @@ class ViaductJavaModulePlugin : Plugin<Project> {
                 ViaductGRTLanguage.JAVA,
                 ViaductJavaApplicationPlugin::class.java,
             )
-            val centralSchemaIncomingCfg = conventions.centralSchemaIn.get()
-            val generateResolverBasesTask = setupGenerateResolverBasesTask(moduleLayout, centralSchemaIncomingCfg)
-            val assembleModuleConfigTask = setupAptRegistryExtractor(moduleLayout, centralSchemaIncomingCfg)
-
-            conventions.moduleManifests.configure {
-                outgoing.artifact(assembleModuleConfigTask.flatMap { it.outputDir })
-            }
+            val centralSchema = conventions.centralSchemaFiles
+            val generateResolverBasesTask = setupGenerateResolverBasesTask(moduleLayout, centralSchema)
+            val assembleModuleConfigTask = setupAptRegistryExtractor(moduleLayout, centralSchema)
 
             // Generated resolver bases into Java `main` source set
             pluginManager.withPlugin("java") {
@@ -60,14 +56,14 @@ class ViaductJavaModulePlugin : Plugin<Project> {
      * Wires the Java registry-extractor APT and the config assembly that consumes its output — the
      * Java counterpart of the Kotlin module plugin's KSP registry extractor. The APT records each
      * `@Resolver` into a per-source descriptor; the assembly task consolidates those into the
-     * `META-INF/viaduct/execution-manifest/module/<module-id>/generated/<generator-plugin-id>/<pkg>.json` registry the engine bootstraps from.
+     * `META-INF/viaduct/execution-manifest/module/<module-id>/generated/<generator-plugin-id>/resolvers/<pkg>.json` registry the engine bootstraps from.
      *
      * Unlike KSP, javac's [Filer] writes resources to the class output directory, so descriptors
      * are read from there directly and no bridging copy task is needed.
      */
     private fun Project.setupAptRegistryExtractor(
         moduleLayout: ViaductModulePackageLayout,
-        centralSchemaIncomingCfg: Configuration,
+        centralSchema: FileTree,
     ): TaskProvider<AssembleTenantModuleConfigFileTask> {
         val version = pluginVersion(ViaductJavaModulePlugin::class.java)
 
@@ -75,6 +71,10 @@ class ViaductJavaModulePlugin : Plugin<Project> {
             dependencies.add("annotationProcessor", "com.airbnb.viaduct:javaapi-buildtime:$version")
         }
 
+        val contribution = extensions.getByType(ViaductModuleConventions::class.java).moduleManifests.create(
+            AssembleTenantModuleConfigFileTask.JAVA_GENERATOR_PLUGIN_ID,
+            AssembleTenantModuleConfigFileTask.CONTRIBUTION_NAME,
+        )
         val assembleTask = tasks.register<AssembleTenantModuleConfigFileTask>("assembleViaductModuleConfigFile") {
             description = "Assembles the module's runtime resolver configuration from APT-generated descriptors. Re-run after adding or modifying @Resolver-annotated classes."
 
@@ -90,11 +90,9 @@ class ViaductJavaModulePlugin : Plugin<Project> {
             generatorPluginId.set(AssembleTenantModuleConfigFileTask.JAVA_GENERATOR_PLUGIN_ID)
             codegenClasspath.from(createOrGetCodegenClasspath(version))
             centralSchemaFiles.from(
-                centralSchemaIncomingCfg.incoming.artifactView {}.files.asFileTree.matching {
-                    include("**/*.graphqls")
-                }
+                centralSchema
             )
-            outputDir.set(layout.buildDirectory.dir("generated-resources/viaduct-registry"))
+            outputDir.set(contribution.outputDirectory)
             tenantPackage.set(moduleLayout.fullTenantPackage)
             tenantPackagePrefix.set(moduleLayout.modulePackagePrefix)
 
@@ -107,19 +105,25 @@ class ViaductJavaModulePlugin : Plugin<Project> {
             tasks.named<Jar>("jar").configure { exclude("$DESCRIPTOR_DIR_NAME/**") }
         }
 
-        ViaductPluginCommon.wireManifestResources(this, assembleTask.flatMap { it.outputDir })
+        contribution.from(
+            files(
+                assembleTask.flatMap { task ->
+                    task.outputDir.file("${moduleLayout.fullTenantPackage}.json")
+                }
+            )
+        )
         return assembleTask
     }
 
     private fun Project.setupGenerateResolverBasesTask(
         moduleLayout: ViaductModulePackageLayout,
-        centralSchemaIncomingCfg: Configuration
+        centralSchema: FileTree
     ): TaskProvider<GenerateJavaResolverBasesTask> {
         val version = pluginVersion(ViaductJavaModulePlugin::class.java)
         val codegenClasspath = createOrGetJavaCodegenClasspath(version)
         return tasks.register<GenerateJavaResolverBasesTask>("generateViaductResolverBases") {
             centralSchemaFiles.from(
-                centralSchemaIncomingCfg.incoming.artifactView {}.files.asFileTree.matching { include("**/*.graphqls") }
+                centralSchema
             )
             classpath.setFrom(codegenClasspath)
             wireToModuleLayout(moduleLayout)

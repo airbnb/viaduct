@@ -3,7 +3,7 @@ package viaduct.gradle
 import org.gradle.api.GradleException
 import org.gradle.api.Plugin
 import org.gradle.api.Project
-import org.gradle.api.artifacts.Configuration
+import org.gradle.api.file.FileTree
 import org.gradle.api.specs.Spec
 import org.gradle.api.tasks.PathSensitivity
 import org.gradle.api.tasks.Sync
@@ -32,10 +32,10 @@ class ViaductModulePlugin : Plugin<Project> {
                 ViaductGRTLanguage.KOTLIN,
                 ViaductKotlinApplicationPlugin::class.java,
             )
-            val centralSchemaIncomingCfg = conventions.centralSchemaIn.get()
-            val generateResolverBasesTask = setupGenerateResolverBasesTask(moduleLayout, centralSchemaIncomingCfg)
+            val centralSchema = conventions.centralSchemaFiles
+            val generateResolverBasesTask = setupGenerateResolverBasesTask(moduleLayout, centralSchema)
 
-            setupKspRegistryExtractor(moduleLayout, generateResolverBasesTask, centralSchemaIncomingCfg)
+            setupKspRegistryExtractor(moduleLayout, generateResolverBasesTask, centralSchema)
 
             // Generated resolver bases into Kotlin source set
             pluginManager.withPlugin("org.jetbrains.kotlin.jvm") {
@@ -58,7 +58,7 @@ class ViaductModulePlugin : Plugin<Project> {
     private fun Project.setupKspRegistryExtractor(
         moduleLayout: ViaductModulePackageLayout,
         generateResolverBasesTask: TaskProvider<GenerateResolverBasesTask>,
-        centralSchemaIncomingCfg: Configuration,
+        centralSchema: FileTree,
     ) {
         val version = pluginVersion(ViaductModulePlugin::class.java)
         val codegenClasspath = createOrGetCodegenClasspath(version)
@@ -97,6 +97,10 @@ class ViaductModulePlugin : Plugin<Project> {
                 dependsOn("kspKotlin")
             }
 
+            val contribution = extensions.getByType(ViaductModuleConventions::class.java).moduleManifests.create(
+                AssembleTenantModuleConfigFileTask.GENERATOR_PLUGIN_ID,
+                AssembleTenantModuleConfigFileTask.CONTRIBUTION_NAME,
+            )
             val assembleTask = tasks.register<AssembleTenantModuleConfigFileTask>(
                 "assembleViaductModuleConfigFile"
             ) {
@@ -108,22 +112,22 @@ class ViaductModulePlugin : Plugin<Project> {
                 generatorPluginId.set(AssembleTenantModuleConfigFileTask.GENERATOR_PLUGIN_ID)
                 this.codegenClasspath.from(codegenClasspath)
                 centralSchemaFiles.from(
-                    centralSchemaIncomingCfg.incoming.artifactView {}.files.asFileTree.matching {
-                        include("**/*.graphqls")
-                    }
+                    centralSchema
                 )
                 outputDir.set(
-                    project.layout.buildDirectory.dir("generated-resources/viaduct-registry")
+                    contribution.outputDirectory
                 )
 
                 dependsOn(extractKspDescriptors)
             }
 
-            extensions.getByType(ViaductModuleConventions::class.java).moduleManifests.configure {
-                outgoing.artifact(assembleTask.flatMap { it.outputDir })
-            }
-
-            ViaductPluginCommon.wireManifestResources(project, assembleTask.flatMap { it.outputDir })
+            contribution.from(
+                files(
+                    assembleTask.flatMap { task ->
+                        task.outputDir.file("${moduleLayout.fullTenantPackage}.json")
+                    }
+                )
+            )
 
             assembleTask.configure {
                 tenantPackage.set(moduleLayout.fullTenantPackage)
@@ -195,14 +199,14 @@ class ViaductModulePlugin : Plugin<Project> {
 
     private fun Project.setupGenerateResolverBasesTask(
         moduleLayout: ViaductModulePackageLayout,
-        centralSchemaIncomingCfg: Configuration
+        centralSchema: FileTree
     ): TaskProvider<GenerateResolverBasesTask> {
         val version = pluginVersion(ViaductModulePlugin::class.java)
         val codegenClasspath = createOrGetCodegenClasspath(version)
         return tasks.register<GenerateResolverBasesTask>("generateViaductResolverBases") {
             buildFlags.putAll(ViaductPluginCommon.DEFAULT_BUILD_FLAGS)
             centralSchemaFiles.from(
-                centralSchemaIncomingCfg.incoming.artifactView {}.files.asFileTree.matching { include("**/*.graphqls") }
+                centralSchema
             )
             classpath.setFrom(codegenClasspath)
             mainClass.set(RESOLVER_CODEGEN_MAIN_CLASS)

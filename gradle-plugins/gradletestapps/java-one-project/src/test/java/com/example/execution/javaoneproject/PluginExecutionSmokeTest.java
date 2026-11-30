@@ -26,7 +26,7 @@ import viaduct.service.api.Viaduct;
 public class PluginExecutionSmokeTest {
 
   private static final String REGISTRY_ENTRY =
-      "META-INF/viaduct/execution-manifest/module/resolvers/generated/com.airbnb.viaduct.module-java-gradle-plugin/com.example.execution.javaoneproject.resolvers.json";
+      "META-INF/viaduct/execution-manifest/module/resolvers/generated/com.airbnb.viaduct.module-java-gradle-plugin/resolvers/com.example.execution.javaoneproject.resolvers.json";
 
   private final Path buildDir = Path.of(System.getProperty("projectBuildDir"));
 
@@ -71,8 +71,7 @@ public class PluginExecutionSmokeTest {
   void tenantModuleConfigContainsAptExtractedResolvers() throws IOException {
     Path configFile =
         buildDir.resolve(
-            "generated-resources/viaduct-registry/"
-                + REGISTRY_ENTRY.substring("META-INF/".length()));
+            "viaduct/moduleManifests/" + REGISTRY_ENTRY.substring("META-INF/".length()));
 
     assertExists(configFile);
 

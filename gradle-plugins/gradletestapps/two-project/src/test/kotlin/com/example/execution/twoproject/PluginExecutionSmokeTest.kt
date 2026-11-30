@@ -32,7 +32,7 @@ class PluginExecutionSmokeTest {
     fun moduleExtensionContributionIsTransportedToTheApplicationSchema() {
         val applicationBuildDir = Path.of(System.getProperty("projectBuildDir"))
         val contribution = applicationBuildDir.resolve(
-            "viaduct/centralSchema/viaduct/central-schema/module/resolvers/generated/com.example.test-schema-contribution/contribution.graphqls"
+            "viaduct/centralSchema/viaduct/central-schema/module/resolvers/generated/com.example.test-schema-contribution/directives/contribution.graphqls"
         )
 
         assertTrue(

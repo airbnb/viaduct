@@ -3,8 +3,7 @@ package viaduct.gradle
 import grtClassesDirectory
 import org.gradle.api.Plugin
 import org.gradle.api.Project
-import org.gradle.api.file.Directory
-import org.gradle.api.provider.Provider
+import org.gradle.api.file.FileTree
 import org.gradle.api.tasks.TaskProvider
 import org.gradle.api.tasks.bundling.Jar
 import org.gradle.kotlin.dsl.register
@@ -21,13 +20,13 @@ class ViaductKotlinApplicationPlugin : Plugin<Project> {
             pluginManager.apply(ViaductApplicationConventionsPlugin::class.java)
             ViaductPluginCommon.requireJvmPlugin(this)
             val conventions = extensions.getByType(ViaductApplicationConventions::class.java)
-            val grt = setupKotlinGenerateGRTsTask(conventions.centralSchemaDirectory)
+            val grt = setupKotlinGenerateGRTsTask(conventions.centralSchemaFiles)
             configureIdeaIntegration(grt)
             ViaductGRTSupport.setupApplicationDependencies(
                 this,
                 conventions.modules,
                 ViaductGRTLanguage.KOTLIN,
-                grt.flatMap { it.archiveFile },
+                grt,
             )
             ViaductGRTSupport.publishVariants(
                 this,
@@ -37,14 +36,14 @@ class ViaductKotlinApplicationPlugin : Plugin<Project> {
             )
         }
 
-    private fun Project.setupKotlinGenerateGRTsTask(centralSchemaDirectory: Provider<Directory>): TaskProvider<Jar> {
+    private fun Project.setupKotlinGenerateGRTsTask(centralSchemaFiles: FileTree): TaskProvider<Jar> {
         val version = pluginVersion(ViaductKotlinApplicationPlugin::class.java)
         val codegenClasspath = createOrGetCodegenClasspath(version)
 
         val generateGRTClassesTask = tasks.register<GenerateGRTClassFilesTask>("generateViaductGRTClassFiles") {
             buildFlags.putAll(ViaductPluginCommon.DEFAULT_BUILD_FLAGS)
             grtClassesDirectory.set(grtClassesDirectory())
-            schemaFiles.setFrom(centralSchemaDirectory.map { dir -> dir.asFileTree.matching { include("**/*.graphqls") } })
+            schemaFiles.setFrom(centralSchemaFiles)
             classpath.setFrom(codegenClasspath)
             mainClass.set(CODEGEN_MAIN_CLASS)
         }

@@ -3,8 +3,10 @@ package viaduct.gradle
 import org.gradle.api.NamedDomainObjectProvider
 import org.gradle.api.artifacts.Configuration
 import org.gradle.api.attributes.Attribute
-import org.gradle.api.file.CopySpec
 import org.gradle.api.file.Directory
+import org.gradle.api.file.FileCollection
+import org.gradle.api.file.FileTree
+import org.gradle.api.file.SourceDirectorySet
 import org.gradle.api.provider.Provider
 import viaduct.apiannotations.StableApi
 
@@ -14,6 +16,7 @@ object ViaductArtifacts {
     const val USAGE = "viaduct-contribution"
     const val SCHEMA_PARTITION = "schema-partition"
     const val CENTRAL_SCHEMA = "central-schema"
+    const val SCHEMA_SCOPING = "schema-scoping"
     const val SCHEMA_RESOURCES = "schema-resources"
     const val MODULE_MANIFEST = "module-manifest"
 }
@@ -21,22 +24,68 @@ object ViaductArtifacts {
 @StableApi
 interface ViaductModuleConventions {
     val application: NamedDomainObjectProvider<Configuration>
-    val centralSchemaIn: NamedDomainObjectProvider<Configuration>
-    val schemaPartition: NamedDomainObjectProvider<Configuration>
-    val moduleManifests: NamedDomainObjectProvider<Configuration>
+
+    /** Local SDL roots and filters shared with partition preparation; generated contributions are separate. */
+    val schemaSources: SourceDirectorySet
+
+    /** Validated central SDL with artifact-relative provenance paths and producer dependencies. */
+    val centralSchemaFiles: FileTree
+
+    /** Zero or one scoping manifest, available before schema assembly and compilation. */
+    val schemaScopingManifestFiles: FileCollection
+    val moduleManifests: ViaductResourceContributions
     val layout: ViaductModulePackageLayout
 }
 
 @StableApi
 interface ViaductApplicationConventions {
-    val pluginSchema: CopySpec
-    val pluginFinalSchema: CopySpec
+    val pluginSchema: ViaductPluginSchemaContributions
+    val pluginFinalSchema: ViaductResourceContributions
+    val applicationManifests: ViaductResourceContributions
     val schemaValidationPlugins: NamedDomainObjectProvider<Configuration>
-    val finalSchemaDirectory: Provider<Directory>
+    val centralSchemaFiles: FileTree
+
+    /** Validated final SDL, including registered final-schema additions. */
+    val finalSchemaFiles: FileTree
+
+    /** Zero or one scoping manifest, independently produced from scopes.yaml. */
+    val schemaScopingManifestFiles: FileCollection
     val modules: NamedDomainObjectProvider<Configuration>
-    val allSchemaPartitionsIn: NamedDomainObjectProvider<Configuration>
-    val centralSchema: NamedDomainObjectProvider<Configuration>
-    val allModuleManifestsIn: NamedDomainObjectProvider<Configuration>
     val modulePackagePrefix: String
-    val centralSchemaDirectory: Provider<Directory>
+}
+
+@StableApi
+interface ViaductResourceContributions {
+    /** Declares a unique producer/name pair; only [ViaductResourceContribution.from] connects its output. */
+    fun create(
+        pluginId: String,
+        name: String
+    ): ViaductResourceContribution
+}
+
+@StableApi
+interface ViaductSchemaContributions : ViaductResourceContributions
+
+@StableApi
+interface ViaductPluginSchemaContributions : ViaductResourceContributions {
+    /**
+     * Declares source-origin SDL supplied by a plugin.
+     * The producer/name pair must be unique across [bundled] and [create].
+     */
+    fun bundled(
+        pluginId: String,
+        name: String
+    ): ViaductResourceContribution
+}
+
+@StableApi
+interface ViaductResourceContribution {
+    /** Exclusive output leaf for a producer task; write paths relative to this directory. */
+    val outputDirectory: Provider<Directory>
+
+    /**
+     * Adds inputs while preserving producer dependencies and directory-relative paths.
+     * Individual files keep only their filename. Repeated calls add inputs to the same contribution.
+     */
+    fun from(files: FileCollection)
 }

@@ -44,8 +44,8 @@ class ApolloSchemaPluginTest {
         assertTrue(generate in prepareFinal.taskDependencies.getDependencies(prepareFinal))
         assertTrue(prepareFinal in final.taskDependencies.getDependencies(final))
         assertFalse(generate in central.taskDependencies.getDependencies(central))
-        assertEquals(project.layout.buildDirectory.dir("viaduct/centralSchema").get().asFile, generate.centralSchemaDirectory.get().asFile)
-        assertEquals(project.layout.buildDirectory.file("generated/apollo/schema.graphqls").get().asFile, generate.outputFile.get().asFile)
+        assertEquals(setOf(project.tasks.getByName("assembleViaductCentralSchema")), generate.centralSchemaFiles.buildDependencies.getDependencies(generate))
+        assertTrue(generate.outputFile.get().asFile.invariantSeparatorsPath.endsWith("viaduct/final-schema-contribution/plugin/$PLUGIN_ID/generated/$PLUGIN_ID/protocol/schema.graphqls"))
     }
 
     @Test

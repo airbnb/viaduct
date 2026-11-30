@@ -1,8 +1,9 @@
 # Execution Registry: KSP Pipeline and Incrementality
 
-This document explains the three-stage build pipeline that produces the tenant module config file
-(`META-INF/viaduct/execution-manifest/module/<module-id>/generated/<generator-plugin-id>/<tenantPackage>.json`) from annotated resolver source code, with
-particular attention to how incrementality and stale-output cleanup work at each stage.
+This document explains the three-stage build pipeline for the tenant module config, including
+incrementality and stale-output cleanup. Bazel packages the manifest at
+`META-INF/viaduct/execution-manifest/module/<module-id>/generated/<generator-plugin-id>/<tenantPackage>.json`.
+The Gradle module plugins add a `resolvers/` contribution directory before the filename.
 
 ## Pipeline overview
 

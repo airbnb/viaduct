@@ -62,12 +62,26 @@ The [public conventions](../common/src/main/kotlin/viaduct/gradle/ViaductConvent
 
 | Extension type | Providers and values |
 | --- | --- |
-| `ViaductApplicationConventions` | `modules`, `allSchemaPartitionsIn`, `centralSchema`, `allModuleManifestsIn`, `modulePackagePrefix`, `centralSchemaDirectory`, `pluginSchema`, `pluginFinalSchema`, `schemaValidationPlugins`, `finalSchemaDirectory` |
-| `ViaductModuleConventions` | `application`, `centralSchemaIn`, `schemaPartition`, `moduleManifests`, `layout` |
+| `ViaductApplicationConventions` | `modules`, `modulePackagePrefix`, `centralSchemaFiles`, `finalSchemaFiles`, `schemaScopingManifestFiles`, `pluginSchema`, `pluginFinalSchema`, `applicationManifests`, `schemaValidationPlugins` |
+| `ViaductModuleConventions` | `application`, `schemaSources`, `centralSchemaFiles`, `schemaScopingManifestFiles`, `moduleManifests`, `layout` |
 
-Configuration properties, including `schemaValidationPlugins`, use `NamedDomainObjectProvider<Configuration>`. Plugins configure these providers and contribute task-output providers to their outgoing artifacts. They do not inspect another project's mutable model or query topology internals.
+The `application`, `modules` and `schemaValidationPlugins` members are declarable dependency buckets exposed as `NamedDomainObjectProvider<Configuration>`. Plugins use ordinary attributed configurations for their private artifact exchanges without inspecting another project's mutable model.
 
-`pluginSchema` and `pluginFinalSchema` are `CopySpec` inputs for plugin SDL. The former contributes to the central schema used for code generation; the latter contributes additions to the final schema used at runtime. Both `centralSchemaDirectory` and `finalSchemaDirectory` are `Provider<Directory>` outputs owned by Viaduct. Plugins consume these providers and register their own input files or task outputs instead of modifying assembled directories.
+`centralSchemaFiles` and `finalSchemaFiles` are lazy `FileTree` readers retaining canonical relative paths and validation-task dependencies. `schemaSources` is the configurable local `SourceDirectorySet` used by partition preparation; it defaults to `src/main/viaduct/schema` and `**/*.graphqls`, honors configured roots and filters, and excludes registered generated contributions. `schemaScopingManifestFiles` supplies zero or one file independently of schema assembly and compilation. Decode it during task execution with `viaduct.gradle.schema.SchemaScopingManifest.parse(text)`, which returns the shared `SchemaScoping` model.
+
+All five contribution registries use `create(pluginId, name)` and return a contribution with an exclusive `outputDirectory: Provider<Directory>` and `from(files: FileCollection)`. The registries are `Project.viaductSchemaContributions`, application `pluginSchema`, application `pluginFinalSchema`, module `moduleManifests`, and application `applicationManifests`. The central `pluginSchema` registry also supports `bundled(pluginId, name)` for source-origin SDL.
+
+```kotlin
+val viaduct = extensions.getByType<ViaductApplicationConventions>()
+val contribution = viaduct.pluginFinalSchema.create("dev.example.plugin", "additions")
+val generate = tasks.register<GenerateAdditions>("generateAdditions") {
+    schemaFiles.from(viaduct.centralSchemaFiles)
+    outputDirectory.set(contribution.outputDirectory)
+}
+contribution.from(files(generate.flatMap { it.outputDirectory }))
+```
+
+Declaring a contribution does not run a producer. Register the actual task output to retain its dependencies. Directory inputs preserve relative paths; individual files retain their filename. Duplicate portable declarations and canonical output paths fail. Viaduct derives owner, origin and contribution-name subtrees and arranges category-specific transport and packaging.
 
 A third-party settings plugin calls `Settings.registerViaductPlugin(id, applicationPlugin, moduleStubPlugin)` synchronously from its `apply` method. The required `applicationPlugin` parameter names the project plugin class that settings installs on the application project. The `moduleStubPlugin` parameter is optional. `usePlugin(id)` applies the settings plugin and verifies that registration completed before `apply` returned. Identical registrations and repeated use within an application are harmless. Conflicting registrations fail with the plugin ID.
 
@@ -101,7 +115,7 @@ Gradle represents these dependencies through configurations and task-output prov
 
 This stage combines module schema partitions, application-owned schema, Viaduct built-in definitions, and plugin SDL, then validates the result. Application-side plugins contribute SDL through `pluginSchema`; module-extension plugins can also supply SDL through the existing schema-contribution API. The central schema is a directory of SDL files preserving their source provenance so downstream tooling can identify tenant ownership and the plugin supplying a declaration.
 
-The application conventions populate `modules` from settings declarations and resolve their schema partitions through `allSchemaPartitionsIn`. Module conventions expose `schemaPartition` and resolve the owning application's `centralSchema` through `centralSchemaIn`. Schema preparation runs before module compilation and must not depend on generated resolver bases or compiled module code.
+The application conventions populate `modules` from settings declarations and collect private schema-partition variants. Modules consume the owning application's validated schema through `centralSchemaFiles`; prepared partitions and attributed transports remain private. Schema preparation runs before module compilation and must not depend on generated resolver bases or compiled module code.
 
 Schema and manifest metadata use the public `ViaductArtifacts.KIND` attribute (`viaduct.kind`) and `Usage=viaduct-contribution`. Each incoming metadata configuration is non-transitive:
 
@@ -114,7 +128,7 @@ Schema and manifest metadata use the public `ViaductArtifacts.KIND` attribute (`
 
 Language generators consume the central schema and expose GRT JARs using ordinary JVM `java-api` and `java-runtime` variants with capabilities `com.airbnb.viaduct:kotlin-grt` and `com.airbnb.viaduct:java-grt`. Module plugins copy the public owning-application dependency and request their language capability. A module's `implementation` inherits that declaration, making the same GRT library available at compile time and runtime.
 
-GRT JARs contain classes only. Application assembly packages the final schema in a separate resource JAR.
+GRT JARs contain classes only. Application assembly packages the final schema and indexes in the application artifact, and supplies resources-only JARs for local execution.
 
 #### Schema provenance and ownership
 
@@ -137,7 +151,7 @@ Viaduct-format resources use `viaduct/<artifact-type>/<scope>/<origin>/<relative
 
 The module ID is the configured module package suffix, with dots retained as literal characters. An empty suffix identifies the sole module by the application package prefix; settings reject a blank prefix and reject an empty suffix alongside sibling modules. Shared package-to-module identity is used by schema provenance, resolver generation, and manifest assembly. Generated SDL replaces `source` with `generated/<generator-plugin-id>` under the same owner. The reserved framework producer is `viaduct.core`; generated built-in SDL is `viaduct/central-schema/plugin/viaduct.core/generated/viaduct.core/BUILTIN_SCHEMA.graphqls`. Contributions cannot claim that producer identity. Plugin IDs remain literal components; a manifest's `apiName` is a separate identity.
 
-The existing `pluginSchema` and `pluginFinalSchema` copy specifications supply destinations beneath `viaduct/schema/plugin/` and `viaduct/final-schema-contribution/plugin/`, respectively, starting with `<plugin-id>/source/` or `<plugin-id>/generated/<generator-plugin-id>/`. Each task exclusively owns its staging root. Staging preserves original SDL bytes and meaningful relative directories and removes stale files. Central and final assembly translate only the artifact-type component, retaining owner, origin and filename for validation and runtime source locations.
+Contribution objects supply exclusive writable leaf directories and register their actual task outputs. A stable contribution name begins each contributed relative path. Each task owns its staging root. Staging preserves original SDL bytes and meaningful relative directories and removes stale files. Central and final assembly translate only the artifact-type component, retaining owner, origin and filename. Checkout-specific source-location metadata travels separately for Problems reporting and is excluded from cached schema artifacts.
 
 IDs use ASCII letters, digits, dots, underscores and hyphens and contain a letter or digit. Paths reject traversal, empty components, unsafe filenames, trailing dots/spaces and platform-reserved names. Collection rejects duplicate canonical paths after NFC normalization and case normalization, identifying both contributors. Directory collectors consume roots containing `viaduct/...`; JAR collectors remove exactly one `META-INF/` prefix before validating the same identity.
 
@@ -153,7 +167,7 @@ Plugin scalars use a fixed JSON value representation: Java `Object` or Kotlin `A
 
 The Kotlin and Java module language plugins generate resolver bases and extract resolver descriptors through Kotlin Symbol Processing (KSP) or Java annotation processing. Manifest assembly uses the central schema to validate resolver selections, including required selection sets, and determine tenant-local field ownership.
 
-The module language plugin contributes its canonical generated directory through `moduleManifests`. The Kotlin and Java generators use producer IDs `com.airbnb.viaduct.module-gradle-plugin` and `com.airbnb.viaduct.module-java-gradle-plugin`. The Kotlin producer ID is fixed at the retired marker's value so existing manifest paths remain valid when the Gradle marker changes. The module JAR adds `META-INF/` when copying the manifest alongside compiled tenant code. Existing first-party local execution uses a resources-only JAR with the same entries on source-set runtime classpaths. The generated directory itself remains unprefixed.
+The module language plugin registers its generated JSON through `moduleManifests.create(pluginId, "resolvers")`. The Kotlin and Java generators use producer IDs `com.airbnb.viaduct.module-gradle-plugin` and `com.airbnb.viaduct.module-java-gradle-plugin`. The Kotlin producer ID is fixed at the retired marker's value so existing manifest paths remain valid when the Gradle marker changes. The module JAR adds `META-INF/` when copying the manifest alongside compiled tenant code. Existing first-party local execution uses a resources-only JAR with the same entries on source-set runtime classpaths. The generated directory itself remains unprefixed.
 
 Framework generators resolve these roots through `layout.buildDirectory`:
 
@@ -171,13 +185,11 @@ Generated resolver-base directories are added to the appropriate source sets. Ta
 
 ### 3. Application assembly stage
 
-This stage assembles the final schema as well as the runtime artifacts. A plugin can derive additional SDL from `centralSchemaDirectory` and contribute its output through `pluginFinalSchema`. `assembleViaductFinalSchema` combines those additions with the unchanged central SDL, validates the complete result, and exposes it through `finalSchemaDirectory`. Final additions do not feed back into central-schema assembly, GRT generation, resolver-base generation, or module manifest assembly. They extend the schema packaged for runtime without introducing a schema-generation cycle.
+This stage assembles the final schema as well as the runtime artifacts. A plugin can derive additional SDL from `centralSchemaFiles` and contribute its output through `pluginFinalSchema`. `assembleViaductFinalSchema` combines those additions with the unchanged central SDL, validates the complete result, and exposes it through `finalSchemaFiles`. Final additions do not feed back into central-schema assembly, GRT generation, resolver-base generation, or module manifest assembly. They extend the schema packaged for runtime without introducing a schema-generation cycle.
 
-The neutral `generateViaductSchemaResources` task packages the final contributed SDL, its resource index, and the schema scoping manifest together in a separate JAR; Viaduct supplies built-in definitions at runtime. The application's `runtimeOnly` includes that JAR, so Java-only applications do not require Kotlin GRTs to load schema resources. Module conventions select the same JAR for test and test-fixture runtimes without depending on application classes.
+Viaduct packages validated final SDL, scope definitions, resource indexes and application manifests in the owning application JAR. Module manifests remain with their owning module code. Private manifest transport feeds index generation without requiring the owning JAR, so compiler-dependent manifest generation does not create a packaging cycle. The collector retains the existing manifest model and duplicate-key validation; new identity and injection semantics are a separate change.
 
-The application's `allModuleManifestsIn` selects explicit manifest contributions. `generateViaductExecutionRegistryResourceIndex` lists their resource paths and rejects duplicate paths and duplicate `(tenantName, apiName)` identities. The resulting index becomes an application resource; the manifests remain in module JARs. Index generation does not scan the application's runtime dependency JARs to discover contributions. The index is copied into the application JAR with one archive prefix and supplied by a resources-only JAR for existing local execution.
-
-This layout migration retains the current explicit configurations and copy specifications, including the separate schema-resource JAR as an intermediate carrier. Public reader/contribution helpers, registration-driven resource delivery, final production resource placement and manifest ownership/injection changes remain subsequent work. The canonical paths do not rename public configuration members or variant attribute values.
+For local execution against class directories, source-set runtime classpaths include resources-only JARs with the same entry names. They are source-set additions, rather than exported runtime dependency declarations, so consuming a packaged project JAR does not also receive its local resource JAR. The `classes` lifecycle and IDEA sync/build task triggers generate resources before delegated IDE launches. Compiler-dependent producers must depend on compiler outputs rather than the `classes`, `jar`, test or run lifecycle they support. Module test classpaths obtain application schema resources without depending on application classes.
 
 The application's `runtimeOnly` inherits its declared module dependencies. Each module exposes artifactless metadata identifying its required GRT languages. The application resolves that metadata non-transitively and combines it with any same-project module requirements to connect only the required local GRT task outputs to `api`. Application compilation therefore does not resolve module runtime dependencies or require compiled tenant code. Enabling an unused tenant API does not add its GRTs to either classpath.
 
@@ -220,3 +232,27 @@ Editing only a resolver implementation does not rerun schema assembly unless a p
 Changes confined to final-schema inputs invalidate final assembly and runtime schema packaging without changing the central schema used by module generators. Plugins deriving final SDL from the central schema depend on the central output and contribute their own task-output providers, keeping this flow one-way.
 
 The convention and registration contracts support plugin SDL, restricted plugin scalars, integrated validation, and final-schema assembly. Federation semantics and executable federation runtime behavior remain separate work built on these mechanisms.
+
+## Migration from the former public boundary
+
+These source and binary breaks ship together with matching build-time and runtime versions. Historical plugin publications remain available; new releases stop publishing the retired markers.
+
+| Retired ID, type or member | Replacement |
+| --- | --- |
+| `com.airbnb.viaduct.application-gradle-plugin`, `ViaductApplicationPlugin` | Enable `com.airbnb.viaduct.kotlinapi` and/or `com.airbnb.viaduct.javaapi` through settings `usePlugin` |
+| `com.airbnb.viaduct.metamodule-gradle-plugin`, `ViaductMetamodulePlugin` | Tenant API plugins apply `ViaductModuleConventionsPlugin` directly |
+| `ViaductApplicationExtension` | Typed `ViaductApplicationConventions` under the retained `viaductApplication` name |
+| `ViaductMetamoduleExtension`, `viaductMetamodule` | Typed `ViaductModuleConventions` under `viaductModule` |
+| `ViaductModuleConventionsPlugin.ID`, `ViaductModuleConventionsPlugin.EXTENSION_NAME` | Settings installs module conventions; obtain `ViaductModuleConventions` by type |
+| Metamodule `layout` | Module conventions `layout` |
+| Metamodule `applicationProjectPath` | Module conventions `application` dependency bucket |
+| Metamodule `centralSchemaConfiguration`, module `centralSchemaIn`, application `centralSchemaDirectory` | `centralSchemaFiles` |
+| Application `finalSchemaDirectory` | `finalSchemaFiles` |
+| Application `allSchemaPartitionsIn`, module `schemaPartition` | Private framework transport; local reads use `schemaSources`, generated SDL uses contribution objects |
+| Application `centralSchema` | Framework-owned publication; consume `centralSchemaFiles` |
+| Application `allModuleManifestsIn`, configuration-valued module `moduleManifests` | `moduleManifests.create(pluginId, name)` and automatic collection |
+| `CopySpec`-valued `pluginSchema` and `pluginFinalSchema` | Named contribution objects; central bundled SDL uses `pluginSchema.bundled` |
+| `ViaductSchemaContributions.register(pluginId, files)` | `create(pluginId, name).from(files)` |
+| `viaductApplicationOutputs`, `VIADUCT_APPLICATION_OUTPUTS_EXTENSION_NAME`, `ViaductApplicationOutputProviders` | `centralSchemaFiles` for SDL; ordinary JVM GRT variants/capabilities for generated types |
+
+Application and tenant projects retain their own Java/Kotlin, KSP and hosting plugins. Configuration and resource registration do not supply resolver code dependencies or compile third-party generated sources.

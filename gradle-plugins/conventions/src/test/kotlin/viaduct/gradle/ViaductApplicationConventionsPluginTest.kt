@@ -252,15 +252,15 @@ class ViaductApplicationConventionsPluginTest {
 
         val conventions = project.extensions.getByType(ViaductApplicationConventions::class.java)
         assertEquals("com.example.test", conventions.modulePackagePrefix)
-        assertEquals(setOf(conventions.modules.get()), conventions.allModuleManifestsIn.get().extendsFrom)
-        assertTrue(!conventions.allModuleManifestsIn.get().isTransitive)
+        assertEquals(setOf(conventions.modules.get()), project.configurations.getByName("viaductAllModuleManifestsIn").extendsFrom)
+        assertTrue(!project.configurations.getByName("viaductAllModuleManifestsIn").isTransitive)
         assertEquals(
             ViaductArtifacts.USAGE,
-            conventions.centralSchema.get().attributes.getAttribute(Usage.USAGE_ATTRIBUTE)?.name,
+            project.configurations.getByName("viaductCentralSchema").attributes.getAttribute(Usage.USAGE_ATTRIBUTE)?.name,
         )
         assertEquals(
-            project.tasks.named("assembleViaductCentralSchema", AssembleCentralSchemaTask::class.java).get().outputDirectory.get(),
-            conventions.centralSchemaDirectory.get(),
+            setOf(project.tasks.named("assembleViaductCentralSchema").get()),
+            conventions.centralSchemaFiles.buildDependencies.getDependencies(null),
         )
     }
 

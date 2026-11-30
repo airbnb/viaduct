@@ -224,7 +224,7 @@ def generated_snapshot(root):
     for directory in ("generated-resources", "generated/sources/viaduct", "classes/viaduct", "viaduct"):
         for path in root.rglob(f"build/{directory}"):
             for file in path.rglob("*"):
-                if file.is_file():
+                if file.is_file() and "sourceLocations" not in file.parts:
                     result[str(file.relative_to(root))] = hashlib.sha256(file.read_bytes()).hexdigest()
     for path in root.rglob("build/libs/*.jar"):
         with zipfile.ZipFile(path) as jar:
@@ -238,8 +238,8 @@ def generated_snapshot(root):
 def execution_manifest(module, language):
     plugin = "module" if language == "kotlin" else "module-java"
     return module / (
-        "build/generated-resources/viaduct-registry/viaduct/execution-manifest/"
-        f"module/{language}/generated/com.airbnb.viaduct.{plugin}-gradle-plugin/example.{language}.json"
+        "build/viaduct/moduleManifests/viaduct/execution-manifest/"
+        f"module/{language}/generated/com.airbnb.viaduct.{plugin}-gradle-plugin/resolvers/example.{language}.json"
     )
 
 

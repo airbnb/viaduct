@@ -15,8 +15,7 @@ dependencies {
     implementation("com.airbnb.viaduct:javaapi-runtime")
 }
 
-viaductSchemaContributions.register(
-    "dev.example.fixture",
+viaductSchemaContributions.create("dev.example.fixture", "common").from(
     files(layout.projectDirectory.file("src/viaduct/schema/common.graphqls")),
 )
 
@@ -31,5 +30,5 @@ tasks.withType<Test>().configureEach {
     systemProperty("moduleJar", moduleJar.get().asFile.absolutePath)
     systemProperty("schemaJar", schemaJar.get().asFile.absolutePath)
 
-    inputs.file(moduleJar)
+    inputs.files(moduleJar, schemaJar)
 }

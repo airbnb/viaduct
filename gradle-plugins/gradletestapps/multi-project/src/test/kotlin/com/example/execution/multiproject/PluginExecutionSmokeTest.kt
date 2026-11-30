@@ -1,6 +1,7 @@
 package com.example.execution.multiproject
 
 import java.nio.file.Path
+import java.util.concurrent.TimeUnit
 import kotlin.io.path.exists
 import kotlin.io.path.readText
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -17,7 +18,7 @@ class PluginExecutionSmokeTest {
 
     @Test
     fun foundationCapabilitySuppliesSchemaToAssemblyAndRuntimePackaging() {
-        val relative = "plugin/com.airbnb.viaduct.foundation-federation/source/viaduct/federation/foundation.graphqls"
+        val relative = "plugin/com.airbnb.viaduct.foundation-federation/source/foundation/foundation.graphqls"
         val sdl = buildDir.resolve("viaduct/centralSchema/viaduct/central-schema/$relative").readText()
         assertTrue(sdl.contains("directive @key(fields: FieldSelectionSet!) repeatable on OBJECT | INTERFACE"))
         assertTrue(sdl.contains("directive @provides(fields: FieldSelectionSet!) on FIELD_DEFINITION"))
@@ -30,7 +31,7 @@ class PluginExecutionSmokeTest {
 
     @Test
     fun finalAdditionsArePackagedWithoutChangingTheCentralSchema() {
-        val relative = "plugin/dev.example.fixture/generated/dev.example.final-generator/final.graphqls"
+        val relative = "plugin/dev.example.fixture/generated/dev.example.fixture/final/final.graphqls"
         assertFalse(buildDir.resolve("viaduct/centralSchema/viaduct/central-schema/$relative").exists())
         val finalSdl = buildDir.resolve("viaduct/finalSchema/viaduct/final-schema/$relative").readText()
         assertTrue(finalSdl.contains("type FixtureFinal"))
@@ -47,8 +48,8 @@ class PluginExecutionSmokeTest {
     @Test
     fun pluginResourcesAndGeneratedProviderInputsRetainStablePaths() {
         val schema = buildDir.resolve("viaduct/centralSchema/viaduct/central-schema")
-        val bundled = schema.resolve("plugin/dev.example.fixture/source/dev/example/fixture/schema/directives.graphqls")
-        val generated = schema.resolve("plugin/dev.example.fixture/generated/dev.example.generator/fixture-generated.graphqls")
+        val bundled = schema.resolve("plugin/dev.example.fixture/source/directives/directives.graphqls")
+        val generated = schema.resolve("plugin/dev.example.fixture/generated/dev.example.fixture/generated/fixture-generated.graphqls")
         assertEquals(
             "scalar FixtureJson\n\ndirective @fixture(payload: FixtureJson) on OBJECT\n\ninterface PluginInputs {\n  inspect(value: FixtureJson, values: [FixtureJson!]): String\n}\n",
             bundled.readText(),
@@ -89,10 +90,10 @@ class PluginExecutionSmokeTest {
     @Test
     fun tenantModuleConfigsContainKspAndAptExtractedResolvers() {
         val alphaConfigFile = javaClass.getResource(
-            "/META-INF/viaduct/execution-manifest/module/alpha/generated/com.airbnb.viaduct.module-gradle-plugin/com.example.execution.multiproject.alpha.json"
+            "/META-INF/viaduct/execution-manifest/module/alpha/generated/com.airbnb.viaduct.module-gradle-plugin/resolvers/com.example.execution.multiproject.alpha.json"
         )!!
         val betaConfigFile = javaClass.getResource(
-            "/META-INF/viaduct/execution-manifest/module/beta/generated/com.airbnb.viaduct.module-java-gradle-plugin/com.example.execution.multiproject.beta.json"
+            "/META-INF/viaduct/execution-manifest/module/beta/generated/com.airbnb.viaduct.module-java-gradle-plugin/resolvers/com.example.execution.multiproject.beta.json"
         )!!
 
         assertTrue(alphaConfigFile.readText().contains("GreetingResolver"))
@@ -112,10 +113,24 @@ class PluginExecutionSmokeTest {
         ).readText()
 
         assertEquals(
-            "META-INF/viaduct/execution-manifest/module/alpha/generated/com.airbnb.viaduct.module-gradle-plugin/com.example.execution.multiproject.alpha.json\n" +
-                "META-INF/viaduct/execution-manifest/module/beta/generated/com.airbnb.viaduct.module-java-gradle-plugin/com.example.execution.multiproject.beta.json\n",
+            "META-INF/viaduct/execution-manifest/application/generated/dev.example.fixture/first/fixture.json\n" +
+                "META-INF/viaduct/execution-manifest/application/generated/dev.example.fixture/second/fixture.json\n" +
+                "META-INF/viaduct/execution-manifest/module/alpha/generated/com.airbnb.viaduct.module-gradle-plugin/resolvers/com.example.execution.multiproject.alpha.json\n" +
+                "META-INF/viaduct/execution-manifest/module/beta/generated/com.airbnb.viaduct.module-java-gradle-plugin/resolvers/com.example.execution.multiproject.beta.json\n",
             registryIndex,
         )
+    }
+
+    @Test
+    fun taskBackedLocalSourcesAndNamedApplicationManifestsReachRuntime() {
+        val schema = buildDir.resolve("viaduct/centralSchema/viaduct/central-schema/module/alpha/source/nested/local.graphqls")
+        assertEquals("type LocalSourceFixture { value: String }\n", schema.readText())
+        listOf("first", "second").forEach { name ->
+            val path = "META-INF/viaduct/execution-manifest/application/generated/dev.example.fixture/$name/fixture.json"
+            val resources = javaClass.classLoader.getResources(path).toList()
+            assertEquals(1, resources.size)
+            assertTrue(resources.single().readText().contains("fixture-$name"))
+        }
     }
 
     @Test
@@ -139,6 +154,19 @@ class PluginExecutionSmokeTest {
         ).join()
         assertTrue(mutationResult.errors.isEmpty(), "Expected mutation execution without errors: ${mutationResult.errors}")
         assertEquals(mapOf("echo" to "plugin e2e"), mutationResult.getData())
+    }
+
+    @Test
+    fun shadowJarStartsAndExecutesResolversFromBothModuleLanguages() {
+        val java = ProcessHandle.current().info().command().orElseThrow()
+        val process = ProcessBuilder(
+            java,
+            "-cp",
+            System.getProperty("shadowArchive"),
+            "com.example.execution.multiproject.GeneratedGrtConsumerKt"
+        ).redirectErrorStream(true).redirectOutput(buildDir.resolve("shadow-start.log").toFile()).start()
+        assertTrue(process.waitFor(30, TimeUnit.SECONDS).also { if (!it) process.destroyForcibly() }, "Shadow application startup timed out")
+        assertEquals(0, process.exitValue(), buildDir.resolve("shadow-start.log").readText())
     }
 
     private fun assertExists(path: Path) {

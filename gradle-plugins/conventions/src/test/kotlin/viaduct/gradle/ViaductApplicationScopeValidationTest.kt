@@ -323,21 +323,20 @@ class ViaductApplicationScopeValidationTest {
                 from(layout.projectDirectory.dir("generated-input"))
                 into(layout.buildDirectory.dir("fixture-schema"))
             }
-            extensions.getByType<viaduct.gradle.ViaductApplicationConventions>().pluginSchema.apply {
-                into("dev.example.fixture/source/directory") {
-                    from(resources.text.fromUri(layout.projectDirectory.file("directory.graphqls").asFile.toURI())) {
-                        rename { "directives.graphqls" }
-                    }
-                }
-                into("dev.example.fixture/source/nested") {
-                    from(resources.text.fromUri("jar:" + layout.projectDirectory.file("fixture.jar").asFile.toURI() + "!/nested/directives.graphqls")) {
-                        rename { "directives.graphqls" }
-                    }
-                }
-                into("dev.example.fixture/generated/dev.example.generator") {
-                    from(generated.map { it.destinationDir })
-                }
+            val registry = extensions.getByType<viaduct.gradle.ViaductApplicationConventions>().pluginSchema
+            val local = registry.bundled("dev.example.fixture", "directory")
+            val localCopy = tasks.register<Sync>("copyLocalFixture") {
+                from(layout.projectDirectory.file("directory.graphqls")) { rename { "directives.graphqls" } }
+                into(local.outputDirectory)
             }
+            local.from(files(localCopy.map { it.destinationDir }))
+            val nested = registry.bundled("dev.example.fixture", "nested")
+            val nestedCopy = tasks.register<Sync>("copyJarFixture") {
+                from(resources.text.fromUri("jar:" + layout.projectDirectory.file("fixture.jar").asFile.toURI() + "!/nested/directives.graphqls")) { rename { "directives.graphqls" } }
+                into(nested.outputDirectory)
+            }
+            nested.from(files(nestedCopy.map { it.destinationDir }))
+            registry.create("dev.example.fixture", "generated").from(files(generated.map { it.destinationDir }))
             """.trimIndent(),
         )
 
@@ -347,7 +346,7 @@ class ViaductApplicationScopeValidationTest {
         val schema = File(projectDir, "build/$centralSchemaDirectoryName")
         assertEquals(directoryText, schema.resolve("viaduct/central-schema/plugin/dev.example.fixture/source/directory/directives.graphqls").readText())
         assertEquals(jarText, schema.resolve("viaduct/central-schema/plugin/dev.example.fixture/source/nested/directives.graphqls").readText())
-        val generatedPath = "viaduct/central-schema/plugin/dev.example.fixture/generated/dev.example.generator/removed.graphqls"
+        val generatedPath = "viaduct/central-schema/plugin/dev.example.fixture/generated/dev.example.fixture/generated/removed.graphqls"
         assertEquals(removed.readText(), schema.resolve(generatedPath).readText())
 
         val repeated = run()

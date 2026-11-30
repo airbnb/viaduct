@@ -8,10 +8,10 @@ import org.gradle.api.artifacts.Configuration
 import org.gradle.api.attributes.Category
 import org.gradle.api.attributes.LibraryElements
 import org.gradle.api.attributes.Usage
-import org.gradle.api.file.CopySpec
 import org.gradle.api.file.Directory
 import org.gradle.api.file.DuplicatesStrategy
-import org.gradle.api.plugins.JavaPluginExtension
+import org.gradle.api.file.FileCollection
+import org.gradle.api.file.FileTree
 import org.gradle.api.provider.Provider
 import org.gradle.api.tasks.Sync
 import org.gradle.api.tasks.TaskProvider
@@ -27,6 +27,7 @@ import viaduct.gradle.task.AssembleFinalSchemaTask
 import viaduct.gradle.task.GenerateExecutionRegistryResourceIndexTask
 import viaduct.gradle.task.GenerateSchemaResourceIndexTask
 import viaduct.gradle.task.GenerateSchemaScopingManifestTask
+import viaduct.gradle.task.GenerateSchemaSourceLocationsTask
 import viaduct.gradle.task.ValidateSchemaExtensionsTask
 import viaduct.graphql.schema.SchemaProvenance
 import viaduct.scoping.SchemaScopeDefinitions
@@ -39,23 +40,16 @@ abstract class ViaductApplicationConventionsPlugin : Plugin<Project> {
             val topology = validateApplicationProjectPlacement()
             val modules = setupViaductModulesConfiguration()
             val contributions = setupSchemaContributionsConfiguration(modules)
-            val pluginSchema = copySpec()
-            val preparedPluginSchema = tasks.register<Sync>("prepareViaductPluginSchema") {
-                into(layout.buildDirectory.dir("viaduct/pluginSchema"))
-                into(SchemaProvenance.PLUGIN_DIRECTORY) { with(pluginSchema) }
-                includeEmptyDirs = false
-                duplicatesStrategy = DuplicatesStrategy.FAIL
-                ViaductPluginCommon.validateResourcePaths(this)
-                eachFile {
-                    require(
-                        SchemaProvenance.parse(
-                            path
-                        )?.let { it.scope == "plugin" && !it.owner.equals(ViaductResourcePaths.FRAMEWORK, true) && !it.generator.equals(ViaductResourcePaths.FRAMEWORK, true) } == true
-                    ) {
-                        "Internal framework/plugin error: invalid plugin SDL destination '$path'. " +
-                            "Use <plugin-id>/source/<relative-path> or <plugin-id>/generated/<generator-plugin-id>/<relative-path>."
-                    }
+            val preparedPluginSchema = resourceStaging("prepareViaductPluginSchema", "pluginSchema")
+            val pluginSchema = DefaultViaductPluginSchemaContributions(this, preparedPluginSchema)
+            val scoping = setupGenerateSchemaScopingManifestTask()
+            val scopingFiles = files(scoping.flatMap { it.outputDirectory }).asFileTree.matching { include("**/*.json") }
+            configurations.consumable("viaductSchemaScoping") {
+                attributes {
+                    attribute(ViaductArtifacts.KIND, ViaductArtifacts.SCHEMA_SCOPING)
+                    attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage::class.java, ViaductArtifacts.USAGE))
                 }
+                outgoing.artifact(scoping.flatMap { it.outputDirectory })
             }
             val validationPlugins = configurations.dependencyScope("viaductSchemaValidationPlugins")
             val validationClasspath = configurations.resolvable("viaductSchemaValidationClasspath") {
@@ -66,27 +60,44 @@ abstract class ViaductApplicationConventionsPlugin : Plugin<Project> {
                     attribute(LibraryElements.LIBRARY_ELEMENTS_ATTRIBUTE, objects.named(LibraryElements::class.java, LibraryElements.JAR))
                 }
             }
-            val schema = setupAssembleCentralSchemaTask(modules, contributions, preparedPluginSchema)
-            schema.configure { schemaValidationClasspath.from(validationClasspath) }
-            val pluginFinalSchema = copySpec()
-            val preparedFinalSchema = tasks.register<Sync>("prepareViaductPluginFinalSchema") {
-                into(layout.buildDirectory.dir("viaduct/pluginFinalSchema"))
-                into("viaduct/final-schema-contribution/plugin") { with(pluginFinalSchema) }
-                includeEmptyDirs = false
-                duplicatesStrategy = DuplicatesStrategy.FAIL
-                ViaductPluginCommon.validateResourcePaths(this)
-                eachFile {
-                    require(
-                        SchemaProvenance.parse(
-                            path
-                        )?.let { it.scope == "plugin" && !it.owner.equals(ViaductResourcePaths.FRAMEWORK, true) && !it.generator.equals(ViaductResourcePaths.FRAMEWORK, true) } == true
-                    ) {
-                        "Internal framework/plugin error: invalid final plugin SDL destination '$path'."
-                    }
+            val baseSchemaSources = fileTree("src/main/viaduct/schemabase") { include("**/*.graphqls") }
+            val commonSchemaSources = fileTree("src/viaduct/schema") { include("**/*.graphqls") }
+            val schema = setupAssembleCentralSchemaTask(modules, contributions, preparedPluginSchema, baseSchemaSources, commonSchemaSources)
+            val sourceLocations = configurations.resolvable("viaductSchemaSourceLocationsIn") {
+                extendsFrom(modules)
+                isTransitive = false
+                attributes {
+                    attribute(ViaductArtifacts.KIND, SCHEMA_SOURCE_LOCATIONS_KIND)
+                    attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage::class.java, ViaductArtifacts.USAGE))
                 }
             }
+            val diagnosticLocations = files(
+                sourceLocations.map { configuration ->
+                    configuration.incoming.artifactView { isLenient = true }.files
+                }
+            )
+            val localLocations = listOf("schemabase" to baseSchemaSources, "common" to commonSchemaSources).map { (name, sources) ->
+                tasks.register<GenerateSchemaSourceLocationsTask>("generateViaduct${name.replaceFirstChar { it.uppercase() }}SourceLocations") {
+                    schemaFiles.from(sources)
+                    prefixPath.set(SchemaProvenance.applicationSourceDirectory(name))
+                    outputFile.set(layout.buildDirectory.file("viaduct/sourceLocations/$name.properties"))
+                }.flatMap { it.outputFile }
+            }
+            diagnosticLocations.from(localLocations)
+            configurations.matching { it.name == "viaductSchemaSourceLocations" }.all {
+                diagnosticLocations.from(outgoing.artifacts.files)
+            }
+            schema.configure {
+                schemaValidationClasspath.from(validationClasspath)
+                schemaSourceLocations.from(diagnosticLocations)
+                dependsOn(diagnosticLocations)
+            }
+            val preparedFinalSchema = resourceStaging("prepareViaductPluginFinalSchema", "pluginFinalSchema")
+            val pluginFinalSchema = DefaultViaductResourceContributions(this, preparedFinalSchema, "final-schema-contribution", "plugin", "**/*.graphqls")
             val finalSchema = tasks.register<AssembleFinalSchemaTask>("assembleViaductFinalSchema") {
                 centralSchemaDirectory.set(schema.flatMap { it.outputDirectory })
+                schemaSourceLocations.from(diagnosticLocations)
+                dependsOn(diagnosticLocations)
                 pluginSchemaFiles.from(preparedFinalSchema.map { it.destinationDir })
                 schemaValidationClasspath.from(validationClasspath)
                 scopesFile.from(declaredScopesFile())
@@ -98,7 +109,7 @@ abstract class ViaductApplicationConventionsPlugin : Plugin<Project> {
                 dependsOn(schema, finalSchema)
             }
             tasks.matching { it.name == "check" }.configureEach { dependsOn(validation) }
-            setupValidateSchemaExtensionsTask(contributions, preparedPluginSchema)
+            setupValidateSchemaExtensionsTask(contributions, preparedPluginSchema, baseSchemaSources, commonSchemaSources)
             setupOutgoingConfigurationForCentralSchema(schema)
             setupIncomingDependenciesFromTopology(topology, modules)
             val manifests = configurations.resolvable("viaductAllModuleManifestsIn") {
@@ -109,29 +120,45 @@ abstract class ViaductApplicationConventionsPlugin : Plugin<Project> {
                     attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage::class.java, ViaductArtifacts.USAGE))
                 }
             }
+            val preparedApplicationManifests = resourceStaging("prepareViaductApplicationManifests", "applicationManifests")
+            val applicationManifests = DefaultViaductResourceContributions(
+                this,
+                preparedApplicationManifests,
+                "execution-manifest",
+                "application",
+                "**/*.json",
+                ViaductPluginCommon.manifestJvmArtifactValidator(this),
+            )
             extensions.add(
                 ViaductApplicationConventions::class.java,
                 "viaductApplication",
                 DefaultViaductApplicationConventions(
                     pluginSchema = pluginSchema,
                     pluginFinalSchema = pluginFinalSchema,
+                    applicationManifests = applicationManifests,
                     schemaValidationPlugins = configurations.named(validationPlugins.name),
-                    finalSchemaDirectory = finalSchema.flatMap { it.outputDirectory },
+                    centralSchemaFiles = files(schema.flatMap { it.outputDirectory }).asFileTree.matching { include("**/*.graphqls") },
+                    finalSchemaFiles = files(finalSchema.flatMap { it.outputDirectory }).asFileTree.matching { include("**/*.graphqls") },
+                    schemaScopingManifestFiles = scopingFiles,
                     modules = configurations.named(modules.name),
-                    allSchemaPartitionsIn = configurations.named(ViaductPluginCommon.Configs.ALL_SCHEMA_PARTITIONS_INCOMING),
-                    centralSchema = configurations.named(ViaductPluginCommon.Configs.CENTRAL_SCHEMA_OUTGOING),
-                    allModuleManifestsIn = configurations.named(manifests.name),
                     modulePackagePrefix = topology.modulePackagePrefix,
-                    centralSchemaDirectory = schema.flatMap { it.outputDirectory },
                 ),
             )
-            val registryIndex = setupGenerateExecutionRegistryResourceIndexTask(manifests.get())
-            setupExecutionRegistryResourceIndexSource(registryIndex)
-            val schemaResources = setupSchemaResourcesJar(
-                finalSchema.flatMap { it.outputDirectory },
-                setupGenerateSchemaScopingManifestTask(),
-                setupGenerateSchemaResourceIndexTask(finalSchema.flatMap { it.outputDirectory }),
+            val registryIndex = setupGenerateExecutionRegistryResourceIndexTask(manifests.get()).also { task ->
+                task.configure { moduleClasspath.from(preparedApplicationManifests.map { it.destinationDir }) }
+            }
+            val schemaResourceIndex = setupGenerateSchemaResourceIndexTask(finalSchema.flatMap { it.outputDirectory })
+            val schemaResourceFiles = files(
+                finalSchema.flatMap { it.outputDirectory }.map {
+                    it.asFileTree.matching {
+                        include("**/*.graphqls")
+                        exclude(ViaductResourcePaths.atStage(BUILTIN_SCHEMA_FILE, "final-schema"))
+                    }
+                },
+                scoping.flatMap { it.outputDirectory },
+                schemaResourceIndex.flatMap { it.outputDirectory },
             )
+            val schemaResources = setupSchemaResourcesJar(schemaResourceFiles)
             configurations.consumable("viaductSchemaResources") {
                 attributes {
                     attribute(ViaductArtifacts.KIND, ViaductArtifacts.SCHEMA_RESOURCES)
@@ -139,9 +166,15 @@ abstract class ViaductApplicationConventionsPlugin : Plugin<Project> {
                 }
                 outgoing.artifact(schemaResources.flatMap { it.archiveFile })
             }
-            configurations.matching { it.name == "runtimeOnly" }.configureEach {
-                project.dependencies.add(name, files(schemaResources.flatMap { it.archiveFile }))
-            }
+            ViaductPluginCommon.wireManifestResources(
+                this,
+                files(
+                    schemaResourceFiles,
+                    registryIndex.flatMap { it.outputDirectory },
+                    preparedApplicationManifests.map { it.destinationDir },
+                ),
+                "generateViaductApplicationResources",
+            )
         }
 
     companion object {
@@ -193,20 +226,14 @@ abstract class ViaductApplicationConventionsPlugin : Plugin<Project> {
 
     private fun Project.setupValidateSchemaExtensionsTask(
         schemaContributions: Configuration,
-        pluginSchema: TaskProvider<Sync>
+        pluginSchema: TaskProvider<Sync>,
+        baseSchemaSources: FileTree,
+        commonSchemaSources: FileTree,
     ) {
         tasks.register<ValidateSchemaExtensionsTask>("validateViaductSchemaExtensions") {
             pluginSchemaFiles.from(pluginSchema.map { it.destinationDir })
-            baseSchemaFiles.setFrom(
-                project.fileTree("src/main/viaduct/schemabase") {
-                    include("**/*.graphqls")
-                }
-            )
-            commonSchemaFiles.setFrom(
-                project.fileTree("src/viaduct/schema") {
-                    include("**/*.graphqls")
-                }
-            )
+            baseSchemaFiles.setFrom(baseSchemaSources)
+            commonSchemaFiles.setFrom(commonSchemaSources)
             schemaContributionFiles.setFrom(schemaContributions.incoming.artifactView {}.files)
         }
     }
@@ -239,33 +266,31 @@ abstract class ViaductApplicationConventionsPlugin : Plugin<Project> {
             moduleClasspath.from(moduleManifests)
             outputDirectory.set(layout.buildDirectory.dir("generated-resources/viaduct-execution-registry-index"))
         }
-        configurations.matching { it.name == "viaductModuleManifests" }.configureEach {
+        configurations.matching { it.name == "viaductModuleManifests" }.all {
             val localManifests = outgoing.artifacts.files
             task.configure { moduleClasspath.from(localManifests) }
         }
         return task
     }
 
-    private fun Project.setupExecutionRegistryResourceIndexSource(resourceIndex: TaskProvider<GenerateExecutionRegistryResourceIndexTask>) {
-        pluginManager.withPlugin("java") {
-            val output = resourceIndex.flatMap { it.outputDirectory }
-            val resourceJar = tasks.register<Jar>("generateViaductExecutionRegistryResources") {
-                archiveClassifier.set("viaduct-registry-index")
-                from(output) { into("META-INF") }
-                includeEmptyDirs = false
-            }
-            tasks.named("jar", Jar::class.java).configure { from(output) { into("META-INF") } }
-            extensions.getByType(JavaPluginExtension::class.java).sourceSets.configureEach {
-                runtimeClasspath += files(resourceJar.flatMap { it.archiveFile })
-            }
+    private fun Project.resourceStaging(
+        name: String,
+        directory: String
+    ): TaskProvider<Sync> =
+        tasks.register<Sync>(name) {
+            into(layout.buildDirectory.dir("viaduct/$directory"))
+            includeEmptyDirs = false
+            duplicatesStrategy = DuplicatesStrategy.FAIL
+            ViaductPluginCommon.validateResourcePaths(this)
         }
-    }
 
     @OptIn(InternalApi::class)
     private fun Project.setupAssembleCentralSchemaTask(
         viaductModules: Configuration,
         schemaContributions: Configuration,
         pluginSchema: TaskProvider<Sync>,
+        baseSchemaSources: FileTree,
+        commonSchemaSources: FileTree,
     ): TaskProvider<AssembleCentralSchemaTask> {
         val allPartitions = configurations.create(ViaductPluginCommon.Configs.ALL_SCHEMA_PARTITIONS_INCOMING).apply {
             description = "Resolvable configuration for schema partitions contributed by declared Viaduct modules."
@@ -285,19 +310,8 @@ abstract class ViaductApplicationConventionsPlugin : Plugin<Project> {
             schemaPartitions.setFrom(allPartitions.incoming.artifactView {}.files)
             schemaContributionFiles.setFrom(schemaContributions.incoming.artifactView {}.files)
 
-            baseSchemaFiles.setFrom(
-                project.fileTree("src/main/viaduct/schemabase") {
-                    include("**/*.graphqls")
-                }
-            )
-
-            // Root types schema files: global Query/Mutation/Subscription extensions
-            // for the entire project (not module-specific)
-            commonSchemaFiles.setFrom(
-                project.fileTree("src/viaduct/schema") {
-                    include("**/*.graphqls")
-                }
-            )
+            baseSchemaFiles.setFrom(baseSchemaSources)
+            commonSchemaFiles.setFrom(commonSchemaSources)
 
             outputDirectory.set(centralSchemaDirectory())
 
@@ -321,27 +335,13 @@ abstract class ViaductApplicationConventionsPlugin : Plugin<Project> {
             include(SchemaScopeDefinitions.SOURCE_FILE_NAME)
         }
 
-    private fun Project.setupSchemaResourcesJar(
-        finalSchema: Provider<Directory>,
-        schemaScopingManifestTask: TaskProvider<GenerateSchemaScopingManifestTask>,
-        schemaResourceIndex: TaskProvider<GenerateSchemaResourceIndexTask>,
-    ): TaskProvider<Jar> =
+    private fun Project.setupSchemaResourcesJar(resources: FileCollection): TaskProvider<Jar> =
         tasks.register<Jar>("generateViaductSchemaResources") {
             description = "Package the application schema, resource index, and scope definitions."
             archiveBaseName.set("viaduct-schema")
             includeEmptyDirs = false
 
-            from(finalSchema) {
-                into("META-INF")
-                exclude(ViaductResourcePaths.atStage(BUILTIN_SCHEMA_FILE, "final-schema"))
-                includeEmptyDirs = false
-            }
-
-            from(schemaScopingManifestTask.flatMap { it.outputDirectory }) {
-                into("META-INF")
-                includeEmptyDirs = false
-            }
-            from(schemaResourceIndex.flatMap { it.outputDirectory }) { into("META-INF") }
+            from(resources) { into("META-INF") }
         }
 
     private fun Project.setupOutgoingConfigurationForCentralSchema(assembleCentralSchemaTask: TaskProvider<AssembleCentralSchemaTask>) {
@@ -360,14 +360,13 @@ abstract class ViaductApplicationConventionsPlugin : Plugin<Project> {
 }
 
 internal data class DefaultViaductApplicationConventions(
-    override val pluginSchema: CopySpec,
-    override val pluginFinalSchema: CopySpec,
+    override val pluginSchema: ViaductPluginSchemaContributions,
+    override val pluginFinalSchema: ViaductResourceContributions,
+    override val applicationManifests: ViaductResourceContributions,
     override val schemaValidationPlugins: NamedDomainObjectProvider<Configuration>,
-    override val finalSchemaDirectory: Provider<Directory>,
+    override val centralSchemaFiles: FileTree,
+    override val finalSchemaFiles: FileTree,
+    override val schemaScopingManifestFiles: FileCollection,
     override val modules: NamedDomainObjectProvider<Configuration>,
-    override val allSchemaPartitionsIn: NamedDomainObjectProvider<Configuration>,
-    override val centralSchema: NamedDomainObjectProvider<Configuration>,
-    override val allModuleManifestsIn: NamedDomainObjectProvider<Configuration>,
     override val modulePackagePrefix: String,
-    override val centralSchemaDirectory: Provider<Directory>,
 ) : ViaductApplicationConventions

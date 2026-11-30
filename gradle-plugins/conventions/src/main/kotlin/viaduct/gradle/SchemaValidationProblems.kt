@@ -1,6 +1,7 @@
 package viaduct.gradle
 
 import graphql.GraphQLError
+import graphql.GraphqlErrorBuilder
 import java.io.File
 import java.lang.reflect.InvocationTargetException
 import org.gradle.api.Action
@@ -11,6 +12,7 @@ import org.gradle.api.problems.ProblemSpec
 import org.gradle.api.problems.Problems
 import org.gradle.api.problems.Severity
 import org.gradle.util.GradleVersion
+import viaduct.graphql.schema.graphqljava.SchemaDefinitionException
 import viaduct.graphql.schema.validation.SchemaValidationError
 
 internal class SchemaValidationProblems(
@@ -18,6 +20,7 @@ internal class SchemaValidationProblems(
     private val sourceRoot: File,
     private val stage: String,
     private val finalContributors: List<String> = emptyList(),
+    private val originalSources: Map<String, File> = emptyMap(),
 ) {
     private val group by lazy { ProblemGroup.create("viaduct-schema-validation", "Viaduct schema validation") }
 
@@ -31,8 +34,15 @@ internal class SchemaValidationProblems(
             contextualLabel(error.message)
             details("$stage schema; provider=$provider; rule=$identity; coordinate=${error.location.path.joinToString(".")}" + contributorDetails())
             severity(if (error.severity == SchemaValidationError.Severity.ERROR) Severity.ERROR else Severity.WARNING)
-            error.location.sourceLocation?.sourceName?.let { source -> fileLocation(sourceRoot.resolve(source).absolutePath) }
+            error.location.sourceLocation?.sourceName?.let { source -> fileLocation(sourceFile(source).absolutePath) }
         }
+    }
+
+    fun reportParsing(error: SchemaDefinitionException) {
+        val diagnostic: GraphqlErrorBuilder<*> = GraphqlErrorBuilder.newError()
+        diagnostic.message(error.message ?: error.toString())
+        diagnostic.locations(error.locations)
+        reportStructural(diagnostic.build())
     }
 
     fun reportStructural(error: GraphQLError) {
@@ -40,10 +50,15 @@ internal class SchemaValidationProblems(
             contextualLabel(error.message)
             details("$stage schema" + contributorDetails())
             severity(Severity.ERROR)
-            error.locations?.firstOrNull()?.let { location ->
-                location.sourceName?.let { source -> lineInFileLocation(sourceRoot.resolve(source).absolutePath, location.line, location.column) }
+            error.locations.orEmpty().distinct().forEach { location ->
+                location.sourceName?.let { source -> lineInFileLocation(sourceFile(source).absolutePath, location.line, location.column) }
             }
         }
+    }
+
+    private fun sourceFile(source: String): File {
+        val canonical = runCatching { viaduct.utils.resources.ViaductResourcePaths.atStage(source, "schema") }.getOrDefault(source)
+        return originalSources[canonical]?.takeIf { it.isFile } ?: sourceRoot.resolve(source)
     }
 
     private fun report(
@@ -94,3 +109,12 @@ private object LegacyProblems {
         }
     }
 }
+
+internal const val SCHEMA_SOURCE_LOCATIONS_KIND = "schema-source-locations"
+
+internal fun readSchemaSourceLocations(files: Set<File>): Map<String, File> =
+    files.flatMap { file ->
+        val locations = java.util.Properties()
+        file.reader(Charsets.UTF_8).use { locations.load(it) }
+        locations.stringPropertyNames().map { it to File(locations.getProperty(it)) }
+    }.toMap()

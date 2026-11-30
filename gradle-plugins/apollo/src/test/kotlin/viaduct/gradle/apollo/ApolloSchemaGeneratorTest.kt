@@ -7,6 +7,7 @@ import graphql.schema.idl.UnExecutableSchemaGenerator
 import graphql.schema.idl.errors.SchemaProblem
 import java.nio.file.Path
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -24,6 +25,37 @@ import viaduct.graphql.scopes.ScopedSchemaBuilder
 class ApolloSchemaGeneratorTest {
     @TempDir
     lateinit var tempDir: Path
+
+    @Test
+    fun `identical generated definitions reconcile with developer and other generated definitions`() {
+        write("viaduct/central-schema/plugin/dev.apollo/source/directives.graphqls", DIRECTIVES)
+        write("viaduct/central-schema/application/source/query.graphqls", "type Query { product: Product }")
+        val product = "type Product @key(fields: \"id\") { id: ID! }"
+        write("viaduct/central-schema/module/catalog/source/product.graphqls", product)
+        write("viaduct/central-schema/module/catalog/generated/dev.first/product.graphqls", product)
+        write("viaduct/central-schema/module/catalog/generated/dev.second/product.graphqls", product)
+
+        val generated = ApolloSchemaGenerator.generate(tempDir.toFile())
+
+        assertTrue(generated.contains("union _Entity = Product"), generated)
+    }
+
+    @Test
+    fun `conflicting generated definitions retain canonical paths and plugin attribution`() {
+        write("viaduct/central-schema/plugin/dev.apollo/source/directives.graphqls", DIRECTIVES)
+        write("viaduct/central-schema/application/source/query.graphqls", "type Query { product: Product }")
+        val source = "viaduct/central-schema/module/catalog/source/product.graphqls"
+        val generated = "viaduct/central-schema/module/catalog/generated/dev.generator/product.graphqls"
+        write(source, "type Product { id: ID! }")
+        write(generated, "type Product { name: String }")
+
+        val failure = assertThrows<IllegalArgumentException> { ApolloSchemaGenerator.generate(tempDir.toFile()) }
+
+        assertTrue(failure.message.orEmpty().contains("Internal framework/plugin error from 'dev.generator'"), failure.message)
+        assertTrue(failure.message.orEmpty().contains(source), failure.message)
+        assertTrue(failure.message.orEmpty().contains(generated), failure.message)
+        assertFalse(failure.message.orEmpty().contains(tempDir.toString()), failure.message)
+    }
 
     @Test
     fun `schema without entities retains static protocol definitions`() {

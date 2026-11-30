@@ -11,19 +11,24 @@ import graphql.language.StringValue
 import graphql.language.TypeName
 import graphql.schema.idl.TypeDefinitionRegistry
 import java.io.File
-import viaduct.graphql.schema.graphqljava.readTypesFromFiles
+import viaduct.graphql.schema.graphqljava.SchemaDefinitionReconciler
 
 object ApolloSchemaGenerator {
     fun generate(
         centralSchemaDirectory: File,
         keyDirectiveName: String = "key"
     ): String {
-        val files = centralSchemaDirectory.walkTopDown()
+        val sources = centralSchemaDirectory.walkTopDown()
             .filter { it.isFile && it.extension == "graphqls" }
             .sortedBy { it.relativeTo(centralSchemaDirectory).invariantSeparatorsPath }
-            .toList()
-        return generate(readTypesFromFiles(files, centralSchemaDirectory), keyDirectiveName)
+            .map { it.relativeTo(centralSchemaDirectory).invariantSeparatorsPath to it.readText(Charsets.UTF_8) }
+        return generate(sources, keyDirectiveName)
     }
+
+    fun generate(
+        sources: Sequence<Pair<String, String>>,
+        keyDirectiveName: String = "key"
+    ): String = generate(SchemaDefinitionReconciler.parseSources(sources), keyDirectiveName)
 
     private fun generate(
         registry: TypeDefinitionRegistry,

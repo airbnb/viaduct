@@ -24,12 +24,12 @@ class ViaductModuleConventionsPluginTest {
         conventions.layout.fullTenantPackage shouldBe "com.example.test.resolvers"
         conventions.application.get().isCanBeConsumed shouldBe false
         conventions.application.get().isCanBeResolved shouldBe false
-        conventions.centralSchemaIn.get().extendsFrom shouldBe setOf(conventions.application.get())
-        conventions.centralSchemaIn.get().isTransitive shouldBe false
-        conventions.moduleManifests.get().run {
+        project.configurations.getByName("viaductCentralSchemaIn").extendsFrom shouldBe setOf(conventions.application.get())
+        project.configurations.getByName("viaductCentralSchemaIn").isTransitive shouldBe false
+        project.configurations.getByName("viaductModuleManifests").run {
             isCanBeConsumed shouldBe true
             isCanBeResolved shouldBe false
-            outgoing.artifacts.size shouldBe 0
+            outgoing.artifacts.size shouldBe 1
             attributes.getAttribute(ViaductArtifacts.KIND) shouldBe ViaductArtifacts.MODULE_MANIFEST
             attributes.getAttribute(Usage.USAGE_ATTRIBUTE)?.name shouldBe ViaductArtifacts.USAGE
         }
@@ -57,7 +57,7 @@ class ViaductModuleConventionsPluginTest {
         val contributions = project.tasks.named("assembleViaductSchemaContributions").get()
 
         module.application.get().dependencies.withType(ProjectDependency::class.java).size shouldBe 0
-        module.centralSchemaIn.get().files shouldBe setOf(centralSchema.outputDirectory.get().asFile)
+        module.centralSchemaFiles.buildDependencies.getDependencies(null) shouldBe setOf(centralSchema)
         centralSchema.schemaPartitions.files shouldBe setOf(partition.outputDirectory.get().asFile)
         centralSchema.schemaPartitions.buildDependencies.getDependencies(centralSchema) shouldBe setOf(partition)
         centralSchema.schemaContributionFiles.buildDependencies.getDependencies(centralSchema) shouldBe setOf(contributions)

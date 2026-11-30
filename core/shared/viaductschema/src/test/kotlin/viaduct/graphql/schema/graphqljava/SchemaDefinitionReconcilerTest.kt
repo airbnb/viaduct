@@ -1,5 +1,7 @@
 package viaduct.graphql.schema.graphqljava
 
+import graphql.language.SourceLocation
+import graphql.parser.InvalidSyntaxException
 import java.io.File
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -119,10 +121,17 @@ class SchemaDefinitionReconcilerTest {
         val first = source("viaduct/schema/plugin/dev.example.first/source/types.graphqls", "scalar FieldSet")
         val second = source("viaduct/schema/module/catalog/generated/dev.example.second/types.graphqls", "scalar FieldSet")
 
-        val error = assertThrows<IllegalArgumentException> { readTypesFromFiles(listOf(first, second), root) }
+        val error = assertThrows<SchemaDefinitionException> { readTypesFromFilesWithLocations(listOf(first, second), root) }
 
         assertTrue(error.message!!.contains("viaduct/schema/plugin/dev.example.first/source/types.graphqls"))
         assertTrue(error.message!!.contains("viaduct/schema/module/catalog/generated/dev.example.second/types.graphqls"))
+        assertEquals(
+            listOf(
+                SourceLocation(1, 1, "viaduct/schema/plugin/dev.example.first/source/types.graphqls"),
+                SourceLocation(1, 1, "viaduct/schema/module/catalog/generated/dev.example.second/types.graphqls"),
+            ),
+            error.locations,
+        )
     }
 
     @Test
@@ -152,10 +161,17 @@ class SchemaDefinitionReconcilerTest {
     fun `malformed plugin sources identify supplier and original line`() {
         listOf("viaduct/schema/plugin/dev.example.owner/source/bad.graphqls", "viaduct/schema/module/catalog/generated/dev.example.generator/bad.graphqls").forEach { name ->
             val file = source(name, "\n\ntype Broken { field: }\n")
-            val error = assertThrows<IllegalArgumentException> { readTypesFromFiles(listOf(file), root) }
+            val error = assertThrows<SchemaDefinitionException> { readTypesFromFilesWithLocations(listOf(file), root) }
             assertTrue(error.message!!.contains("Internal framework/plugin error"), error.message)
             assertTrue(error.message!!.contains(name), error.message)
             assertTrue(error.message!!.contains(":3:"), error.message)
+            assertEquals(listOf(SourceLocation(3, 22, name)), error.locations)
+            assertTrue(error.cause is InvalidSyntaxException)
+
+            val defaultError = assertThrows<IllegalArgumentException> { readTypesFromFiles(listOf(file), root) }
+            assertEquals(IllegalArgumentException::class.java, defaultError.javaClass)
+            assertEquals(error.message, defaultError.message)
+            assertTrue(defaultError.cause is InvalidSyntaxException)
         }
     }
 
@@ -163,10 +179,17 @@ class SchemaDefinitionReconcilerTest {
     fun `differing extension member claims identify both files`() {
         val developer = source("viaduct/schema/module/catalog/source/type.graphqls", "type Query { field: String }")
         val generated = source("viaduct/schema/module/catalog/generated/dev.example.defaults/extension.graphqls", "extend type Query { field: Int }")
-        val error = assertThrows<IllegalArgumentException> { readTypesFromFiles(listOf(developer, generated), root) }
+        val error = assertThrows<SchemaDefinitionException> { readTypesFromFilesWithLocations(listOf(developer, generated), root) }
         assertTrue(error.message!!.contains("Query.field"))
         assertTrue(error.message!!.contains("viaduct/schema/module/catalog/source/type.graphqls"))
         assertTrue(error.message!!.contains("viaduct/schema/module/catalog/generated/dev.example.defaults/extension.graphqls"))
+        assertEquals(
+            listOf(
+                SourceLocation(1, 14, "viaduct/schema/module/catalog/source/type.graphqls"),
+                SourceLocation(1, 21, "viaduct/schema/module/catalog/generated/dev.example.defaults/extension.graphqls"),
+            ),
+            error.locations,
+        )
     }
 
     @Test

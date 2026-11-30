@@ -1,20 +1,23 @@
 package viaduct.gradle.task
 
+import java.util.Properties
 import javax.inject.Inject
 import org.gradle.api.DefaultTask
 import org.gradle.api.GradleException
 import org.gradle.api.file.ConfigurableFileCollection
 import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.file.FileSystemOperations
+import org.gradle.api.file.RegularFileProperty
 import org.gradle.api.provider.Property
 import org.gradle.api.tasks.CacheableTask
 import org.gradle.api.tasks.Input
 import org.gradle.api.tasks.InputFiles
-import org.gradle.api.tasks.Internal
 import org.gradle.api.tasks.OutputDirectory
+import org.gradle.api.tasks.OutputFile
 import org.gradle.api.tasks.PathSensitive
 import org.gradle.api.tasks.PathSensitivity
 import org.gradle.api.tasks.TaskAction
+import org.gradle.work.DisableCachingByDefault
 import viaduct.apiannotations.InternalApi
 import viaduct.utils.resources.ViaductResourceClaims
 
@@ -32,19 +35,6 @@ abstract class AssembleSchemaPartitionTask
         @get:Input
         abstract val prefixPath: Property<String>
 
-        /**
-         * The schema source directory. Declared `@Internal` so Gradle does not perform its own
-         * "directory must exist" validation; our `@TaskAction` provides a Viaduct-specific error
-         * instead. File changes are tracked for caching via [schemaFiles].
-         */
-        @get:Internal
-        abstract val graphqlSrcDir: DirectoryProperty
-
-        /**
-         * The `.graphqls` files inside [graphqlSrcDir], used by Gradle for up-to-date checking
-         * and build caching. An empty collection is valid here; [taskAction] checks for and
-         * reports missing or empty schema directories explicitly.
-         */
         @get:InputFiles
         @get:PathSensitive(PathSensitivity.RELATIVE)
         abstract val schemaFiles: ConfigurableFileCollection
@@ -54,27 +44,18 @@ abstract class AssembleSchemaPartitionTask
 
         @TaskAction
         fun taskAction() {
-            val schemaDir = graphqlSrcDir.get().asFile
-            when {
-                !schemaDir.exists() ->
-                    throw GradleException(
-                        "Viaduct module does not have a schema directory at " +
-                            "'src/main/viaduct/schema'. " +
-                            "Every Viaduct module must define at least one .graphqls schema file. " +
-                            "Create the directory and add your schema."
-                    )
-                schemaDir.walkTopDown().none { it.isFile && it.extension == "graphqls" } ->
-                    throw GradleException(
-                        "Viaduct module has a schema directory at " +
-                            "'src/main/viaduct/schema' but it contains no .graphqls files. " +
-                            "Every Viaduct module must define at least one .graphqls schema file."
-                    )
+            val selected = schemaFiles.asFileTree.matching { it.include("**/*.graphqls") }
+            if (selected.isEmpty) {
+                throw GradleException(
+                    "Viaduct module has no configured .graphqls schema files. " +
+                        "Configure viaductModule.schemaSources (default: src/main/viaduct/schema) " +
+                        "with at least one schema file."
+                )
             }
             val claims = ViaductResourceClaims()
             fileSystemOperations.sync { spec ->
                 spec.eachFile { claims.claim(it.path, it.file.toString()) }
-                spec.from(graphqlSrcDir.get()) { copySpec ->
-                    copySpec.include("**/*.graphqls")
+                spec.from(selected) { copySpec ->
                     copySpec.into(prefixPath.get())
                 }
                 spec.into(outputDirectory.get())
@@ -82,3 +63,33 @@ abstract class AssembleSchemaPartitionTask
             }
         }
     }
+
+@InternalApi
+@DisableCachingByDefault(because = "Original source locations belong to this checkout only")
+abstract class GenerateSchemaSourceLocationsTask : DefaultTask() {
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val schemaFiles: ConfigurableFileCollection
+
+    @get:Input
+    abstract val prefixPath: Property<String>
+
+    @get:OutputFile
+    abstract val outputFile: RegularFileProperty
+
+    init {
+        outputs.upToDateWhen { false }
+    }
+
+    @TaskAction
+    fun generate() {
+        val locations = Properties()
+        schemaFiles.asFileTree.matching { it.include("**/*.graphqls") }.visit {
+            if (!it.isDirectory) locations.setProperty("${prefixPath.get()}/${it.relativePath.pathString}", it.file.absolutePath)
+        }
+        outputFile.get().asFile.apply {
+            parentFile.mkdirs()
+            writer(Charsets.UTF_8).use { locations.store(it, null) }
+        }
+    }
+}

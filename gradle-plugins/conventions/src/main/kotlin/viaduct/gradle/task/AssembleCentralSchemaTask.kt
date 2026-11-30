@@ -1,5 +1,6 @@
 package viaduct.gradle.task
 
+import graphql.schema.idl.errors.SchemaProblem
 import java.io.File
 import javax.inject.Inject
 import org.gradle.api.DefaultTask
@@ -12,6 +13,7 @@ import org.gradle.api.problems.Problems
 import org.gradle.api.tasks.CacheableTask
 import org.gradle.api.tasks.Classpath
 import org.gradle.api.tasks.InputFiles
+import org.gradle.api.tasks.Internal
 import org.gradle.api.tasks.OutputDirectory
 import org.gradle.api.tasks.PathSensitive
 import org.gradle.api.tasks.PathSensitivity
@@ -26,7 +28,8 @@ import viaduct.gradle.ViaductApplicationConventionsPlugin.Companion.BUILTIN_SCHE
 import viaduct.gradle.ViaductSchemaValidator
 import viaduct.gradle.ViaductScopesYaml
 import viaduct.graphql.schema.SchemaProvenance
-import viaduct.graphql.schema.graphqljava.readTypesFromFiles
+import viaduct.graphql.schema.graphqljava.SchemaDefinitionException
+import viaduct.graphql.schema.graphqljava.readTypesFromFilesWithLocations
 import viaduct.graphql.utils.DefaultSchemaFactory
 import viaduct.scoping.SchemaScopeDefinitions
 import viaduct.scoping.SchemaScoping
@@ -99,6 +102,9 @@ abstract class AssembleCentralSchemaTask
         @get:Classpath
         abstract val schemaValidationClasspath: ConfigurableFileCollection
 
+        @get:Internal
+        abstract val schemaSourceLocations: ConfigurableFileCollection
+
         @get:OutputDirectory
         abstract val outputDirectory: DirectoryProperty
 
@@ -155,7 +161,16 @@ abstract class AssembleCentralSchemaTask
             }
             val allSchemaFiles = outputDirectory.get().asFileTree.matching { include("**/*.graphqls") }.files
 
-            val sdl = DefaultSchemaFactory.getDefaultSDL(existingRegistry = readTypesFromFiles(allSchemaFiles.toList(), outputDirectory.get().asFile))
+            val reporting = SchemaValidationProblems(problems, outputDirectory.get().asFile, "central", originalSources = viaduct.gradle.readSchemaSourceLocations(schemaSourceLocations.files))
+            val sdl = try {
+                DefaultSchemaFactory.getDefaultSDL(existingRegistry = readTypesFromFilesWithLocations(allSchemaFiles.toList(), outputDirectory.get().asFile))
+            } catch (error: SchemaDefinitionException) {
+                reporting.reportParsing(error)
+                throw error
+            } catch (error: SchemaProblem) {
+                error.errors.forEach(reporting::reportStructural)
+                throw error
+            }
             val sdlFile = outputDirectory.get().asFile.resolve(BUILTIN_SCHEMA_FILE)
             check(!sdlFile.exists()) {
                 "Conflicting plugin SDL destination '$BUILTIN_SCHEMA_FILE': a plugin input and Viaduct built-ins both claim this path."
@@ -168,6 +183,7 @@ abstract class AssembleCentralSchemaTask
                 schemaFiles = completeSchemaFiles,
                 excludeFromViaductValidation = listOf(sdlFile),
                 scoping = scoping,
+                reporting = reporting,
             )
             validateDeclaredScopedSchemas(completeSchemaFiles, scoping)
         }
@@ -197,9 +213,9 @@ abstract class AssembleCentralSchemaTask
             schemaFiles: Collection<File>,
             excludeFromViaductValidation: Collection<File>,
             scoping: SchemaScoping,
+            reporting: SchemaValidationProblems,
         ) {
             val logger = LoggerFactory.getLogger(ViaductApplicationConventionsPlugin::class.java)
-            val reporting = SchemaValidationProblems(problems, outputDirectory.get().asFile, "central")
             val validator = ViaductSchemaValidator(
                 logger,
                 validateScopeConsistency = scoping.isScoped,

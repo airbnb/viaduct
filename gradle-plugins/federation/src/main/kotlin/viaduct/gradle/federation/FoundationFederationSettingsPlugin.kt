@@ -25,9 +25,12 @@ class FoundationFederationApplicationPlugin : Plugin<Project> {
         project.pluginManager.apply(ViaductApplicationConventionsPlugin::class.java)
         val conventions = project.extensions.getByType(ViaductApplicationConventions::class.java)
         val sdl = project.resources.text.fromUri(requireNotNull(javaClass.getResource("/viaduct/federation/foundation.graphqls")))
-        conventions.pluginSchema.into("com.airbnb.viaduct.foundation-federation/source/viaduct/federation") {
+        val contribution = conventions.pluginSchema.bundled("com.airbnb.viaduct.foundation-federation", "foundation")
+        val copy = project.tasks.register("prepareFoundationSchema", org.gradle.api.tasks.Sync::class.java) {
             from(sdl) { rename { "foundation.graphqls" } }
+            into(contribution.outputDirectory)
         }
+        contribution.from(project.files(copy.map { it.destinationDir }))
         val properties = Properties()
         requireNotNull(javaClass.getResourceAsStream("/viaduct-foundation-version.properties")).use { properties.load(it) }
         val version = requireNotNull(properties.getProperty("version"))

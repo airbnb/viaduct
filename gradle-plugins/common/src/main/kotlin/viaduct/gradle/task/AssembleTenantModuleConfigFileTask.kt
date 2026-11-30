@@ -31,7 +31,7 @@ import viaduct.utils.resources.ViaductResourcePaths
  * Assembles the tenant module config file by invoking the aggregation CLI.
  *
  * Reads per-source descriptor JSON files from [descriptorDir] and produces
- * a single `viaduct/execution-manifest/module/<module-id>/generated/<generator-plugin-id>/<tenantPackage>.json` in [outputDir].
+ * a single `<tenantPackage>.json` contribution in [outputDir].
  *
  * Gradle's up-to-date checking handles skipping this task when inputs haven't
  * changed. When the task does execute, it always reconciles outputs from the
@@ -127,6 +127,10 @@ abstract class AssembleTenantModuleConfigFileTask : DefaultTask(), IncrementalAc
     // ── IncrementalActions implementation ────────────────────────────────────
 
     override fun assembleConfig(descriptorRoot: File) {
+        val staged = temporaryDir.resolve("assembled").apply {
+            deleteRecursively()
+            mkdirs()
+        }
         val args = mutableListOf(
             "--descriptor-dir",
             descriptorRoot.absolutePath,
@@ -139,7 +143,7 @@ abstract class AssembleTenantModuleConfigFileTask : DefaultTask(), IncrementalAc
             "--generator-plugin-id",
             generatorPluginId.get(),
             "--output-dir",
-            outputDir.get().asFile.absolutePath,
+            staged.absolutePath,
         )
         tenantPackagePrefix.orNull?.let { prefix ->
             args.add("--tenant-package-prefix")
@@ -161,22 +165,31 @@ abstract class AssembleTenantModuleConfigFileTask : DefaultTask(), IncrementalAc
             CodegenWorkAction.MainClasses.ASSEMBLE_TENANT_MODULE_CONFIG_FILE,
             args,
         )
+        val generated = staged.resolve(
+            ViaductResourcePaths.manifest(
+                SchemaProvenance.moduleIdFromPackage(tenantPackage.get(), tenantPackagePrefix.orNull),
+                generatorPluginId.get(),
+                "${tenantPackage.get()}.json",
+            )
+        )
+        installGeneratedManifest(generated)
+    }
+
+    internal fun installGeneratedManifest(generated: File) {
+        check(generated.isFile) {
+            "Manifest assembly for module '${tenantPackage.get()}' completed without producing $generated."
+        }
+        generated.copyTo(outputDir.file(generated.name).get().asFile, overwrite = true)
     }
 
     override fun deleteConfig(pkg: String) {
-        val configFile = outputDir.get().asFile
-            .resolve(
-                ViaductResourcePaths.manifest(
-                    SchemaProvenance.moduleIdFromPackage(pkg, tenantPackagePrefix.orNull),
-                    generatorPluginId.get(),
-                    "$pkg.json",
-                )
-            )
+        val configFile = outputDir.get().asFile.resolve("$pkg.json")
         configFile.delete()
         logger.info("Removed config for package {}", pkg)
     }
 
     companion object {
+        const val CONTRIBUTION_NAME = "resolvers"
         const val GENERATOR_PLUGIN_ID = ViaductResourcePaths.KOTLIN_GENERATOR
         const val JAVA_GENERATOR_PLUGIN_ID = ViaductResourcePaths.JAVA_GENERATOR
 

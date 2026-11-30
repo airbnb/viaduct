@@ -25,7 +25,7 @@ class ApolloSchemaPackagingTest {
     @Test
     fun `validated additions are packaged and indexed without changing central SDL or GRTs`() {
         val buildDir = Path.of(System.getProperty("projectBuildDir"))
-        val relative = "plugin/com.airbnb.viaduct.apollo-schema/generated/com.airbnb.viaduct.apollo-schema/schema.graphqls"
+        val relative = "plugin/com.airbnb.viaduct.apollo-schema/generated/com.airbnb.viaduct.apollo-schema/protocol/schema.graphqls"
         val central = buildDir.resolve("viaduct/centralSchema/viaduct/central-schema")
         val final = buildDir.resolve("viaduct/finalSchema/viaduct/final-schema")
         assertFalse(central.resolve(relative).toFile().exists())

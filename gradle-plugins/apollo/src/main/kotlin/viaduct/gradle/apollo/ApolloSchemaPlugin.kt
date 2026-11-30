@@ -18,15 +18,14 @@ class ApolloSchemaApplicationPlugin : Plugin<Project> {
     override fun apply(project: Project) {
         project.pluginManager.apply(ViaductApplicationConventionsPlugin::class.java)
         val viaduct = project.extensions.getByType(ViaductApplicationConventions::class.java)
+        val contribution = viaduct.pluginFinalSchema.create(PLUGIN_ID, "protocol")
         val generate = project.tasks.register<GenerateApolloSchema>("generateApolloSchema") {
             group = "viaduct"
             description = "Generate Apollo protocol SDL for final-schema assembly. Runtime resolvers are supplied separately."
-            centralSchemaDirectory.set(viaduct.centralSchemaDirectory)
-            outputFile.set(project.layout.buildDirectory.file("generated/apollo/schema.graphqls"))
+            centralSchemaFiles.from(viaduct.centralSchemaFiles)
+            outputFile.set(contribution.outputDirectory.map { it.file("schema.graphqls") })
         }
-        viaduct.pluginFinalSchema.into("$PLUGIN_ID/generated/$PLUGIN_ID") {
-            from(generate.flatMap { task -> task.outputFile })
-        }
+        contribution.from(project.files(generate.flatMap { it.outputFile }))
     }
 }
 

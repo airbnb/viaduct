@@ -15,6 +15,7 @@ import graphql.language.SDLExtensionDefinition
 import graphql.language.ScalarTypeDefinition
 import graphql.language.SchemaDefinition
 import graphql.language.SchemaExtensionDefinition
+import graphql.language.SourceLocation
 import graphql.language.TypeDefinition
 import graphql.language.UnionTypeDefinition
 import graphql.parser.InvalidSyntaxException
@@ -26,13 +27,24 @@ import graphql.schema.idl.SchemaParser
 import graphql.schema.idl.TypeDefinitionRegistry
 import java.io.Reader
 import java.io.StringReader
+import viaduct.apiannotations.InternalApi
 import viaduct.graphql.schema.SchemaProvenance
 import viaduct.graphql.utils.DefaultSchemaFactory
 
-object SchemaDefinitionReconciler {
-    fun parse(reader: Reader): TypeDefinitionRegistry = reconcile(readDefinitions(reader))
+@InternalApi
+class SchemaDefinitionException(
+    message: String,
+    val locations: List<SourceLocation>,
+    cause: Throwable? = null,
+) : IllegalArgumentException(message, cause)
 
-    fun parseSources(sources: Sequence<Pair<String, String>>): TypeDefinitionRegistry =
+object SchemaDefinitionReconciler {
+    fun parse(reader: Reader): TypeDefinitionRegistry = withoutErrorLocations { reconcile(readDefinitions(reader)) }
+
+    fun parseSources(sources: Sequence<Pair<String, String>>): TypeDefinitionRegistry = withoutErrorLocations { parseSourcesWithLocations(sources) }
+
+    @InternalApi
+    fun parseSourcesWithLocations(sources: Sequence<Pair<String, String>>): TypeDefinitionRegistry =
         reconcile(
             sources.flatMap { (name, content) ->
                 if (content.lineSequence().all { line -> line.substringBefore('#').all { it in " \t,\uFEFF" } }) {
@@ -43,6 +55,13 @@ object SchemaDefinitionReconciler {
                 }
             }.toList()
         )
+
+    private inline fun withoutErrorLocations(parse: () -> TypeDefinitionRegistry): TypeDefinitionRegistry =
+        try {
+            parse()
+        } catch (e: SchemaDefinitionException) {
+            throw IllegalArgumentException(e.message, e.cause)
+        }
 
     private fun readDefinitions(reader: Reader): List<Definition<*>> =
         try {
@@ -56,7 +75,11 @@ object SchemaDefinitionReconciler {
             val source = e.location?.sourceName
             val plugin = SchemaProvenance.parse(source)?.supplyingPlugin
             val message = "at $source:${e.location?.line}:${e.location?.column}: ${e.message}"
-            throw IllegalArgumentException(if (plugin == null) "Invalid developer SDL $message" else SchemaProvenance.pluginError(listOf(plugin), message), e)
+            throw SchemaDefinitionException(
+                if (plugin == null) "Invalid developer SDL $message" else SchemaProvenance.pluginError(listOf(plugin), message),
+                listOfNotNull(e.location),
+                e,
+            )
         }
 
     private fun reconcile(definitions: List<Definition<*>>): TypeDefinitionRegistry {
@@ -79,7 +102,10 @@ object SchemaDefinitionReconciler {
                 val claims = (existing + candidate).joinToString(" and ") { "${it.sourceLocation?.sourceName}:${it.sourceLocation?.line}:${it.sourceLocation?.column}" }
                 val plugins = (existing + candidate).mapNotNull { provenance(it)?.supplyingPlugin }
                 val message = "Conflicting GraphQL definition '${(candidate as? NamedNode<*>)?.name ?: "schema"}' supplied by $claims"
-                throw IllegalArgumentException(if (plugins.isEmpty()) message else SchemaProvenance.pluginError(plugins, message))
+                throw SchemaDefinitionException(
+                    if (plugins.isEmpty()) message else SchemaProvenance.pluginError(plugins, message),
+                    (existing + candidate).mapNotNull { it.sourceLocation },
+                )
             }
             accepted += indexed
             existing += candidate
@@ -110,7 +136,10 @@ object SchemaDefinitionReconciler {
                     val claims = listOf(previous, node).joinToString(" and ") { "${it.sourceLocation?.sourceName}:${it.sourceLocation?.line}:${it.sourceLocation?.column}" }
                     val plugins = listOf(previous, node).mapNotNull { SchemaProvenance.parse(it.sourceLocation?.sourceName)?.supplyingPlugin }
                     val message = "Conflicting GraphQL member '$name.$member' supplied by $claims"
-                    throw IllegalArgumentException(if (plugins.isEmpty()) message else SchemaProvenance.pluginError(plugins, message))
+                    throw SchemaDefinitionException(
+                        if (plugins.isEmpty()) message else SchemaProvenance.pluginError(plugins, message),
+                        listOfNotNull(previous.sourceLocation, node.sourceLocation),
+                    )
                 }
             }
         }

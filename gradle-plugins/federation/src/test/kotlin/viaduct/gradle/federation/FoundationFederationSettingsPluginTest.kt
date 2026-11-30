@@ -42,7 +42,8 @@ class FoundationFederationSettingsPluginTest {
         assertEquals("federation-validation", dependency.name)
         assertTrue(!dependency.version.isNullOrBlank())
         val prepare = project.tasks.getByName("prepareViaductPluginSchema") as Sync
-        assertTrue(prepare.source.files.single().readText().contains("directive @key(fields: FieldSelectionSet!)"))
+        val producer = prepare.taskDependencies.getDependencies(prepare).single() as Sync
+        assertTrue(producer.source.files.single().readText().contains("directive @key(fields: FieldSelectionSet!)"))
     }
 
     @Test

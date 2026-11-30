@@ -17,8 +17,9 @@ dependencies {
 
 class TestSchemaContributionPlugin : Plugin<Project> {
     override fun apply(project: Project) {
+        val contribution = project.extensions.getByType(ViaductSchemaContributions::class.java).create("com.example.test-schema-contribution", "directives")
+        val output = contribution.outputDirectory.map { it.file("contribution.graphqls") }
         val prepareSchemaContribution = project.tasks.register("prepareTestSchemaContribution") {
-            val output = project.layout.buildDirectory.file("test-schema-contribution/contribution.graphqls")
             outputs.file(output)
             doLast {
                 output.get().asFile.apply {
@@ -28,10 +29,7 @@ class TestSchemaContributionPlugin : Plugin<Project> {
             }
         }
         val contributionFiles = project.objects.fileCollection().from(prepareSchemaContribution)
-        project.extensions.getByType(ViaductSchemaContributions::class.java).register(
-            "com.example.test-schema-contribution",
-            contributionFiles,
-        )
+        contribution.from(contributionFiles)
     }
 }
 

@@ -66,8 +66,8 @@ class ValidateSchemaExtensionsTaskTest {
         check.taskDependencies.getDependencies(check).contains(validation) shouldBe true
         final.taskDependencies.getDependencies(final).contains(central) shouldBe true
         central.taskDependencies.getDependencies(central).contains(final) shouldBe false
-        conventions.centralSchemaDirectory.get() shouldBe central.outputDirectory.get()
-        conventions.finalSchemaDirectory.get() shouldBe final.outputDirectory.get()
+        conventions.centralSchemaFiles.buildDependencies.getDependencies(central) shouldBe setOf(central)
+        conventions.finalSchemaFiles.buildDependencies.getDependencies(final) shouldBe setOf(final)
         val schemaResources = project.tasks.getByName("generateViaductSchemaResources")
         schemaResources.taskDependencies.getDependencies(schemaResources).contains(final) shouldBe true
     }
@@ -83,10 +83,10 @@ class ValidateSchemaExtensionsTaskTest {
 
     @Test
     fun `contribution registration rejects invalid provenance plugin IDs`() {
-        val contributions = DefaultViaductSchemaContributions(project.tasks.register("testContributions", Sync::class.java), "testmodule")
+        val contributions = DefaultViaductSchemaContributions(project, project.tasks.register("testContributions", Sync::class.java), "testmodule")
 
         listOf("", ".", "..", "dev/example", "dev\\example", "dev:example").forEach { pluginId ->
-            val error = assertThrows<IllegalArgumentException> { contributions.register(pluginId, project.files()) }
+            val error = assertThrows<IllegalArgumentException> { contributions.create(pluginId, "schema") }
             assert(error.message!!.contains(pluginId))
         }
     }

@@ -1,8 +1,9 @@
 # Viaduct Bootstrap Data Model
 
-This module holds the data model for Viaduct's **bootstrap data**: the module-index JSON that build
-tooling emits per tenant module (`META-INF/viaduct/execution-manifest/module/<module-id>/generated/<generator-plugin-id>/<tenantpkg>.json`) and that the engine
-reads when it bootstraps a dispatcher registry.
+This module holds the data model for Viaduct's **bootstrap data**, the module-index JSON that the
+engine reads when it bootstraps a dispatcher registry. Bazel packages it at
+`META-INF/viaduct/execution-manifest/module/<module-id>/generated/<generator-plugin-id>/<tenantpkg>.json`.
+The Gradle module plugins package it under the `resolvers/` contribution directory inside the generator's directory.
 
 Contents of `viaduct.bootstrap`:
 

@@ -6,12 +6,10 @@ import org.gradle.api.GradleException
 import org.gradle.api.Project
 import org.gradle.api.artifacts.Configuration
 import org.gradle.api.attributes.Attribute
-import org.gradle.api.file.Directory
 import org.gradle.api.file.FileCollection
 import org.gradle.api.file.FileVisitDetails
 import org.gradle.api.file.FileVisitor
 import org.gradle.api.plugins.JavaPluginExtension
-import org.gradle.api.provider.Provider
 import org.gradle.api.tasks.Sync
 import org.gradle.api.tasks.TaskProvider
 import org.gradle.api.tasks.bundling.Jar
@@ -26,17 +24,21 @@ import viaduct.utils.resources.ViaductResourceClaims
 object ViaductPluginCommon {
     fun wireManifestResources(
         project: Project,
-        output: Provider<Directory>
+        output: FileCollection,
+        taskName: String = "generateViaductModuleResources",
     ) {
         project.pluginManager.withPlugin("java") {
-            val resourceJar = project.tasks.register("generateViaductModuleResources", Jar::class.java) {
-                it.archiveClassifier.set("viaduct-resources")
+            val resourceJar = project.tasks.register(taskName, Jar::class.java) {
+                it.archiveClassifier.set(taskName)
+                it.setDuplicatesStrategy(org.gradle.api.file.DuplicatesStrategy.FAIL)
                 it.from(output) { spec -> spec.into("META-INF") }
                 it.setIncludeEmptyDirs(false)
             }
-            project.tasks.named("jar", Jar::class.java).configure {
+            project.tasks.withType(Jar::class.java).matching { it.name == "jar" || it.name == "shadowJar" }.configureEach {
                 it.from(output) { spec -> spec.into("META-INF") }
             }
+            project.tasks.named("classes").configure { it.dependsOn(resourceJar) }
+            project.configureIdeaIntegration(resourceJar)
             project.extensions.getByType(JavaPluginExtension::class.java).sourceSets.configureEach {
                 it.runtimeClasspath += project.files(resourceJar.flatMap { jar -> jar.archiveFile })
             }
@@ -72,6 +74,65 @@ object ViaductPluginCommon {
                 "Viaduct language integration in ${project.path} requires a Java/Kotlin JVM plugin (for example java-library or org.jetbrains.kotlin.jvm)."
             }
         }
+    }
+
+    fun manifestJvmArtifactValidator(project: Project): () -> Unit {
+        var registered = false
+        var evaluated = project.state.executed
+        val validate = {
+            require(project.extensions.findByType(JavaPluginExtension::class.java)?.sourceSets?.findByName("main") != null) {
+                "Viaduct manifest contributions in ${project.path} require a main JVM source set and owning JAR. Apply a JVM plugin."
+            }
+        }
+        if (!evaluated) {
+            project.afterEvaluate {
+                evaluated = true
+                if (registered) validate()
+            }
+        }
+        return {
+            registered = true
+            if (evaluated) validate()
+        }
+    }
+
+    @OptIn(viaduct.apiannotations.ExperimentalApi::class)
+    fun schemaScopingFiles(
+        project: Project,
+        topology: ViaductApplicationTopology,
+        application: Configuration,
+    ): FileCollection {
+        val local = project.configurations.dependencyScope("viaductSchemaScopingDependencies")
+        val incoming = project.configurations.resolvable("viaductSchemaScopingIn") {
+            it.extendsFrom(local.get())
+            it.isTransitive = false
+            if (topology.applicationProjectPath != project.path) {
+                it.extendsFrom(application)
+                it.attributes { attributes ->
+                    attributes.attribute(ViaductArtifacts.KIND, ViaductArtifacts.SCHEMA_SCOPING)
+                    attributes.attribute(org.gradle.api.attributes.Usage.USAGE_ATTRIBUTE, project.objects.named(org.gradle.api.attributes.Usage::class.java, ViaductArtifacts.USAGE))
+                }
+            }
+        }
+        if (topology.applicationProjectPath == project.path) {
+            project.configurations.matching { it.name == "viaductSchemaScoping" }.all { outgoing ->
+                project.dependencies.add(local.name, project.files(outgoing.outgoing.artifacts.files))
+            }
+        }
+        val prepared = project.tasks.register("prepareViaductSchemaScopingManifest", Sync::class.java) { task ->
+            task.from(incoming) { it.include("**/*.json") }
+            task.into(project.layout.buildDirectory.dir("viaduct/schemaScopingInput"))
+            task.setIncludeEmptyDirs(false)
+            validateResourcePaths(task)
+            task.doLast {
+                val manifests = task.destinationDir.walkTopDown().filter { it.isFile && it.extension == "json" }.toList()
+                require(manifests.size <= 1) { "Expected at most one schema-scoping manifest, found $manifests" }
+                manifests.singleOrNull()?.let { file ->
+                    file.inputStream().use { viaduct.scoping.SchemaScopingManifest.parse(it, file.toString()) }
+                }
+            }
+        }
+        return project.files(prepared.map { it.destinationDir }).asFileTree.matching { it.include("**/*.json") }
     }
 
     val VIADUCT_KIND: Attribute<String> =
@@ -171,6 +232,7 @@ object ViaductPluginCommon {
             ideaExtension?.project?.settings {
                 taskTriggers {
                     beforeSync(generateGRTsTask)
+                    beforeBuild(generateGRTsTask)
                 }
             }
         }

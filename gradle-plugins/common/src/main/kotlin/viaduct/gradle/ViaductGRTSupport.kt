@@ -15,6 +15,7 @@ import org.gradle.api.attributes.Usage
 import org.gradle.api.file.RegularFile
 import org.gradle.api.provider.Provider
 import org.gradle.api.provider.SetProperty
+import org.gradle.api.tasks.TaskProvider
 import org.gradle.api.tasks.bundling.Jar
 import viaduct.apiannotations.InternalApi
 
@@ -62,7 +63,7 @@ object ViaductGRTSupport {
         project: Project,
         modules: NamedDomainObjectProvider<out Configuration>,
         language: ViaductGRTLanguage,
-        artifact: Provider<RegularFile>,
+        artifactTask: TaskProvider<Jar>,
     ) {
         val incoming = project.configurations.resolvable("viaduct${language.configurationPrefix}GRTRequirementsIn") { configuration ->
             configuration.extendsFrom(modules.get())
@@ -76,9 +77,11 @@ object ViaductGRTSupport {
             }
             language.name in languages
         }.zip(localRequirements(project)) { fromModules, local -> fromModules || language.name in local }
-        val present = artifact.map { listOf(it) }
-        val absent = project.providers.provider { emptyList<RegularFile>() }
-        val selected = required.flatMap { if (it) present else absent }
+        // Packaging plugins resolve archive paths while constructing the task graph.
+        val archivePath = project.providers.provider { artifactTask.get().archiveFile.get().asFile }
+        val present = project.files(archivePath).builtBy(artifactTask)
+        val absent = project.files()
+        val selected = required.map { if (it) present else absent }
         project.configurations.matching { it.name == "api" }.configureEach { configuration ->
             project.dependencies.add(configuration.name, project.files(selected))
         }

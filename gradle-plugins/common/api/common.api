@@ -1,13 +1,12 @@
 public abstract interface class viaduct/gradle/ViaductApplicationConventions {
-	public abstract fun getAllModuleManifestsIn ()Lorg/gradle/api/NamedDomainObjectProvider;
-	public abstract fun getAllSchemaPartitionsIn ()Lorg/gradle/api/NamedDomainObjectProvider;
-	public abstract fun getCentralSchema ()Lorg/gradle/api/NamedDomainObjectProvider;
-	public abstract fun getCentralSchemaDirectory ()Lorg/gradle/api/provider/Provider;
-	public abstract fun getFinalSchemaDirectory ()Lorg/gradle/api/provider/Provider;
+	public abstract fun getApplicationManifests ()Lviaduct/gradle/ViaductResourceContributions;
+	public abstract fun getCentralSchemaFiles ()Lorg/gradle/api/file/FileTree;
+	public abstract fun getFinalSchemaFiles ()Lorg/gradle/api/file/FileTree;
 	public abstract fun getModulePackagePrefix ()Ljava/lang/String;
 	public abstract fun getModules ()Lorg/gradle/api/NamedDomainObjectProvider;
-	public abstract fun getPluginFinalSchema ()Lorg/gradle/api/file/CopySpec;
-	public abstract fun getPluginSchema ()Lorg/gradle/api/file/CopySpec;
+	public abstract fun getPluginFinalSchema ()Lviaduct/gradle/ViaductResourceContributions;
+	public abstract fun getPluginSchema ()Lviaduct/gradle/ViaductPluginSchemaContributions;
+	public abstract fun getSchemaScopingManifestFiles ()Lorg/gradle/api/file/FileCollection;
 	public abstract fun getSchemaValidationPlugins ()Lorg/gradle/api/NamedDomainObjectProvider;
 }
 
@@ -17,16 +16,18 @@ public final class viaduct/gradle/ViaductArtifacts {
 	public static final field MODULE_MANIFEST Ljava/lang/String;
 	public static final field SCHEMA_PARTITION Ljava/lang/String;
 	public static final field SCHEMA_RESOURCES Ljava/lang/String;
+	public static final field SCHEMA_SCOPING Ljava/lang/String;
 	public static final field USAGE Ljava/lang/String;
 	public final fun getKIND ()Lorg/gradle/api/attributes/Attribute;
 }
 
 public abstract interface class viaduct/gradle/ViaductModuleConventions {
 	public abstract fun getApplication ()Lorg/gradle/api/NamedDomainObjectProvider;
-	public abstract fun getCentralSchemaIn ()Lorg/gradle/api/NamedDomainObjectProvider;
+	public abstract fun getCentralSchemaFiles ()Lorg/gradle/api/file/FileTree;
 	public abstract fun getLayout ()Lviaduct/gradle/ViaductModulePackageLayout;
-	public abstract fun getModuleManifests ()Lorg/gradle/api/NamedDomainObjectProvider;
-	public abstract fun getSchemaPartition ()Lorg/gradle/api/NamedDomainObjectProvider;
+	public abstract fun getModuleManifests ()Lviaduct/gradle/ViaductResourceContributions;
+	public abstract fun getSchemaScopingManifestFiles ()Lorg/gradle/api/file/FileCollection;
+	public abstract fun getSchemaSources ()Lorg/gradle/api/file/SourceDirectorySet;
 }
 
 public abstract interface class viaduct/gradle/ViaductModulePackageLayout {
@@ -42,5 +43,21 @@ public abstract interface class viaduct/gradle/ViaductModulePackageLayout {
 public final class viaduct/gradle/ViaductPluginRegistrationKt {
 	public static final fun registerViaductPlugin (Lorg/gradle/api/initialization/Settings;Ljava/lang/String;Ljava/lang/Class;Ljava/lang/Class;)V
 	public static synthetic fun registerViaductPlugin$default (Lorg/gradle/api/initialization/Settings;Ljava/lang/String;Ljava/lang/Class;Ljava/lang/Class;ILjava/lang/Object;)V
+}
+
+public abstract interface class viaduct/gradle/ViaductPluginSchemaContributions : viaduct/gradle/ViaductResourceContributions {
+	public abstract fun bundled (Ljava/lang/String;Ljava/lang/String;)Lviaduct/gradle/ViaductResourceContribution;
+}
+
+public abstract interface class viaduct/gradle/ViaductResourceContribution {
+	public abstract fun from (Lorg/gradle/api/file/FileCollection;)V
+	public abstract fun getOutputDirectory ()Lorg/gradle/api/provider/Provider;
+}
+
+public abstract interface class viaduct/gradle/ViaductResourceContributions {
+	public abstract fun create (Ljava/lang/String;Ljava/lang/String;)Lviaduct/gradle/ViaductResourceContribution;
+}
+
+public abstract interface class viaduct/gradle/ViaductSchemaContributions : viaduct/gradle/ViaductResourceContributions {
 }
 
