@@ -316,10 +316,12 @@ class StoredSuiteSelectionExperimentTest : CorrectResolutionPostTestPolicy, Reso
     private fun ResolverCoverageMeasurement.vectorD0(): Int = interactionVectorObservations().mapTo(mutableSetOf()) { it.vector }.size
 
     companion object {
-        /** Suites with retained batches, or the one suite named by [SUITE_PROPERTY] to try selection on a suite not yet stored that way. */
+        /** Suites with retained batches reselected by default, or the comma-separated suites named by [SUITE_PROPERTY], including ones stored without default reselection. */
         @JvmStatic
         fun selectedDefinitions(): List<ResolverTestSuiteDefinition> {
-            val requested = System.getProperty(SUITE_PROPERTY) ?: return ResolverTestSuiteDefinition.entries.filter { it.retainedBatches.isNotEmpty() }
+            val requested =
+                System.getProperty(SUITE_PROPERTY)
+                    ?: return ResolverTestSuiteDefinition.entries.filter { it.retainedBatches.isNotEmpty() && it.reselectedByDefault }
             val ids = requested.split(',').map(String::trim)
             require(ids.all { it.isNotEmpty() }) { "$SUITE_PROPERTY must contain nonempty suite ids" }
             require(ids.distinct().size == ids.size) { "$SUITE_PROPERTY must not contain duplicate suite ids" }

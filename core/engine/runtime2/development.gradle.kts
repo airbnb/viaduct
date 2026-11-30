@@ -123,27 +123,6 @@ tasks.register<JavaExec>("generateResolverBenchmarkQueries") {
     }
 }
 
-val propertyTestBenchmarkCorpusDirectory =
-    layout.projectDirectory.dir("src/jmh/resources/viaduct/engine/runtime2/benchmark/property-test")
-
-tasks.register<JavaExec>("generatePropertyTestBenchmarkCorpus") {
-    group = "benchmark"
-    description = "Snapshots the historical Resolution property-test benchmark case."
-    dependsOn("testFixturesClasses")
-    classpath = sourceSets["testFixtures"].runtimeClasspath + files(sourceSets["test"].resources.srcDirs)
-    mainClass.set("viaduct.engine.runtime2.resolution.PropertyTestBenchmarkCorpusWriter")
-    maxHeapSize = "4g"
-    outputs.dir(propertyTestBenchmarkCorpusDirectory)
-    outputs.upToDateWhen { false }
-
-    doFirst {
-        args =
-            listOf(
-                propertyTestBenchmarkCorpusDirectory.asFile.absolutePath,
-            )
-    }
-}
-
 fun registerResolverBenchmarkTask(
     resolver: String,
     benchmark: String,
@@ -406,7 +385,7 @@ tasks.register<JavaExec>("correctResolutionProfile") {
 
 tasks.register<JavaExec>("propertyTestBenchmark") {
     group = "benchmark"
-    description = "Benchmarks one frozen Resolution property-test case and all of its oracles."
+    description = "Benchmarks one stored Resolution property-test case and all of its oracles."
     val benchmarkJar = tasks.named<org.gradle.jvm.tasks.Jar>("jmhJar")
     dependsOn(benchmarkJar)
     classpath = files(benchmarkJar.flatMap { jar -> jar.archiveFile })
@@ -426,7 +405,7 @@ tasks.register<JavaExec>("propertyTestBenchmark") {
 
 tasks.register<JavaExec>("propertyTestProfile") {
     group = "benchmark"
-    description = "Profiles one measured frozen Resolution property-test case with JFR."
+    description = "Profiles one measured stored Resolution property-test case with JFR."
     val benchmarkJar = tasks.named<org.gradle.jvm.tasks.Jar>("jmhJar")
     dependsOn(benchmarkJar)
     classpath = files(benchmarkJar.flatMap { jar -> jar.archiveFile })

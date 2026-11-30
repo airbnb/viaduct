@@ -8,31 +8,39 @@ import jdk.jfr.Label
 import jdk.jfr.Name
 import kotlinx.coroutines.runBlocking
 import org.openjdk.jmh.infra.Blackhole
-import viaduct.engine.runtime2.arbitrary.ResolutionWitness
-import viaduct.engine.runtime2.arbitrary.ResolverBenchmarkCorpus
-import viaduct.engine.runtime2.contract.registeredResolverApplicationIdentityCounts
+import viaduct.engine.runtime2.arbitrary.BoundedRecorder
+import viaduct.engine.runtime2.arbitrary.FieldCoordinate
+import viaduct.engine.runtime2.arbitrary.ResolutionOccurrenceWitness
+import viaduct.engine.runtime2.arbitrary.ResolverOccurrenceApplicationRecord
+import viaduct.engine.runtime2.arbitrary.ResolverTestCase
+import viaduct.engine.runtime2.arbitrary.SometimesPassiveFieldWeight
+import viaduct.engine.runtime2.contract.registeredResolverOccurrenceApplicationIdentityCounts
+import viaduct.engine.runtime2.contract.registeredResolverOccurrenceApplicationIdentityCountsFor
 import viaduct.engine.runtime2.contract.validateFromFieldBindings
+import viaduct.engine.runtime2.correctresolution.CorrectnessResolverObserver
 import viaduct.engine.runtime2.correctresolution.ValidatedResolution
 import viaduct.engine.runtime2.model.Fragment
 import viaduct.engine.runtime2.model.ObjectEngineResult
+import viaduct.engine.runtime2.model.ResolverOccurrenceId
 import viaduct.engine.runtime2.model.merge
 import viaduct.engine.runtime2.model.registry.Assumptions
 import viaduct.engine.runtime2.model.requireQueryTypeDef
+import viaduct.engine.runtime2.model.testing.TestWorld
 import viaduct.engine.runtime2.model.testing.fragmentFrom
 import viaduct.engine.runtime2.model.testing.objectOf
+import viaduct.engine.runtime2.propertytest.ResolverTestSuite
+import viaduct.engine.runtime2.propertytest.ResolverTestSuiteDefinition
+import viaduct.engine.runtime2.resolution.framework.ResolverInvocationObservation
 import viaduct.engine.runtime2.resolution.framework.SharedOperationContext
 import viaduct.engine.runtime2.resolution.framework.instantiateBindings
 import viaduct.engine.runtime2.resolvers.instantiateBindings
 
 internal const val DEFAULT_PROPERTY_TEST_LOOP_COUNT = 1
 
-private const val PROPERTY_TEST_SCHEMA_RESOURCE =
-    "viaduct/engine/runtime2/benchmark/property-test/schema.graphqls"
-private const val PROPERTY_TEST_REGISTRY_RESOURCE =
-    "viaduct/engine/runtime2/benchmark/property-test/registry.json"
-private const val PROPERTY_TEST_QUERY_RESOURCE =
-    "viaduct/engine/runtime2/benchmark/property-test/query.graphql"
-private const val RESOLVER_APPLICATIONS_METRIC = "resolverApplications"
+private val PROPERTY_TEST_SUITE = ResolverTestSuiteDefinition.PROPERTY_TEST_BENCHMARK
+
+// Guards against generator or registry changes silently swapping the measured workload.
+internal const val PROPERTY_TEST_RESOLVER_APPLICATIONS = 245_810
 
 @Name("viaduct.runtime2.PropertyTestPhase")
 @Label("Property Test Phase")
@@ -43,35 +51,21 @@ private class PropertyTestPhaseEvent : Event() {
 }
 
 /**
- * Runs the frozen Resolution property case through the same measured body as the broad campaign.
+ * Replays every case of the stored property-test benchmark suite through the same measured body as the broad campaign.
  */
 internal class PropertyTestBenchmarkSupport(
     private val subject: ResolverBenchmarkSubject,
 ) {
-    private lateinit var corpus: ResolverBenchmarkCorpus
-    private lateinit var testWorld: viaduct.engine.runtime2.model.testing.TestWorld
-    private lateinit var querySource: String
-    private var expectedResolverApplications: Int = 0
+    private val cases = mutableListOf<Pair<TestWorld, ResolverTestCase>>()
+
+    // Skipped sometimes-passive resolvers can keep unbound fragment variables, so only observed occurrences are reconstructed, as in the broad campaign.
+    private val sometimesPassive = PROPERTY_TEST_SUITE.config[SometimesPassiveFieldWeight] > 0.0
 
     fun prepareTrial() {
-        corpus =
-            ResolverBenchmarkCorpus.load(
-                PROPERTY_TEST_SCHEMA_RESOURCE,
-                PROPERTY_TEST_REGISTRY_RESOURCE,
-            )
-        testWorld = corpus.world()
-        querySource =
-            requireNotNull(
-                javaClass.classLoader.getResourceAsStream(PROPERTY_TEST_QUERY_RESOURCE),
-            ) {
-                "Missing property-test benchmark query resource $PROPERTY_TEST_QUERY_RESOURCE"
-            }.bufferedReader().use { reader -> reader.readText() }
-        expectedResolverApplications =
-            Math.toIntExact(
-                requireNotNull(corpus.metrics[RESOLVER_APPLICATIONS_METRIC]) {
-                    "Property-test benchmark corpus is missing $RESOLVER_APPLICATIONS_METRIC"
-                },
-            )
+        cases.clear()
+        runBlocking {
+            ResolverTestSuite.load(PROPERTY_TEST_SUITE).replay { world, case -> cases += world to case }
+        }
     }
 
     fun propertyTest(
@@ -83,76 +77,96 @@ internal class PropertyTestBenchmarkSupport(
             require(loopCount > 0) {
                 "Property-test benchmark loop count must be positive"
             }
-            check(expectedResolverApplications > 0) {
+            check(cases.isNotEmpty()) {
                 "Property-test benchmark trial was not prepared"
             }
             repeat(loopCount) {
-                val preparationEvent =
-                    profilePhaseEvent(profilePhases, "request preparation")
-                val world: Assumptions
-                val fragment: Fragment
-                try {
-                    world = testWorld.newAssumptions()
-                    fragment = testWorld.schemas.fragmentFrom(querySource)
-                } finally {
-                    preparationEvent?.finish()
+                var resolverApplications = 0
+                cases.forEach { (testWorld, testCase) ->
+                    resolverApplications += propertyCase(testWorld, testCase, blackhole, profilePhases)
                 }
-                val observer = corpus.registry.resolutionObserver()
-                val operation = SharedOperationContext.create(world, resolutionObserver = observer)
-                corpus.registry.clearResolutionWitness()
-                val result: ObjectEngineResult =
-                    profilePhase(profilePhases, "Resolution") {
-                        subject.resolve(
-                            operation = operation,
-                            root = world.objectOf("Query"),
-                            selections = fragment.subselections,
-                        )
-                    }
-                val witness: ResolutionWitness =
-                    profilePhase(profilePhases, "witness snapshot") {
-                        corpus.registry.resolutionWitness()
-                    }
-                check(witness.applications.size == expectedResolverApplications) {
-                    "Expected $expectedResolverApplications resolver applications, " +
-                        "observed ${witness.applications.size}"
+                check(resolverApplications == PROPERTY_TEST_RESOLVER_APPLICATIONS) {
+                    "Expected $PROPERTY_TEST_RESOLVER_APPLICATIONS resolver applications across ${cases.size} ${PROPERTY_TEST_SUITE.id} cases, " +
+                        "observed $resolverApplications"
                 }
-                val validation =
-                    profilePhase(profilePhases, "correctResolution") {
-                        checkNotNull(
-                            ValidatedResolution.create(
-                                result,
-                                operation,
-                                fragment.subselections
-                                    .merge(world.schema.requireQueryTypeDef())
-                                    .instantiateBindings(operation),
-                            ),
-                        )
-                    }
-                profilePhase(profilePhases, "application identity oracle") {
-                    check(
-                        result.registeredResolverApplicationIdentityCounts(operation, validation) == witness.applicationIdentityCounts(),
-                    )
-                }
-                profilePhase(profilePhases, "from-field binding oracle") {
-                    result.validateFromFieldBindings(operation, observer.invokedResolverOccurrences())
-                }
-                blackhole.consume(result)
             }
             loopCount
         }
 
-    private fun profilePhaseEvent(
-        enabled: Boolean,
-        phase: String,
-    ): PropertyTestPhaseEvent? =
-        if (enabled) {
-            PropertyTestPhaseEvent().apply {
-                this.phase = phase
-                begin()
+    private suspend fun propertyCase(
+        testWorld: TestWorld,
+        testCase: ResolverTestCase,
+        blackhole: Blackhole,
+        profilePhases: Boolean,
+    ): Int {
+        val request = profilePhase(profilePhases, "request preparation") { prepareRequest(testWorld, testCase) }
+        val resolved = resolve(request, testCase, profilePhases)
+        profilePhase(profilePhases, "correctResolution") { checkCorrectResolution(request, resolved) }
+        profilePhase(profilePhases, "application identity oracle") { checkApplicationIdentities(resolved) }
+        profilePhase(profilePhases, "from-field binding oracle") { checkFromFieldBindings(resolved) }
+        blackhole.consume(resolved.result)
+        return resolved.applications
+    }
+
+    private fun prepareRequest(
+        testWorld: TestWorld,
+        testCase: ResolverTestCase,
+    ): PreparedRequest = PreparedRequest(testWorld.newAssumptions(), testWorld.schemas.fragmentFrom(testCase.query.source))
+
+    private suspend fun resolve(
+        request: PreparedRequest,
+        testCase: ResolverTestCase,
+        profilePhases: Boolean,
+    ): ResolvedCase {
+        val observer = OccurrenceRecordingObserver(testCase.registry.resolutionObserver())
+        val operation = SharedOperationContext.create(request.world, resolutionObserver = observer)
+        testCase.registry.clearResolutionWitness()
+        val result =
+            profilePhase(profilePhases, "Resolution") {
+                subject.resolve(
+                    operation = operation,
+                    root = request.world.objectOf("Query"),
+                    selections = request.fragment.subselections,
+                )
             }
-        } else {
-            null
+        val (applications, occurrenceWitness) =
+            profilePhase(profilePhases, "witness snapshot") {
+                testCase.registry.resolutionWitness().applications.size to observer.occurrenceWitness()
+            }
+        check(applications == occurrenceWitness.applications.size) {
+            "${testCase.testCaseId}: occurrence instrumentation saw ${occurrenceWitness.applications.size} of $applications applications"
         }
+        return ResolvedCase(testCase.testCaseId, operation, result, occurrenceWitness, applications)
+    }
+
+    private fun checkCorrectResolution(
+        request: PreparedRequest,
+        resolved: ResolvedCase,
+    ) {
+        val selections =
+            request.fragment.subselections
+                .merge(request.world.schema.requireQueryTypeDef())
+                .instantiateBindings(resolved.operation)
+        checkNotNull(ValidatedResolution.create(resolved.result, resolved.operation, selections)) {
+            "${resolved.testCaseId}: correctResolution rejected the result"
+        }
+    }
+
+    private fun checkApplicationIdentities(resolved: ResolvedCase) {
+        val expected =
+            if (sometimesPassive) {
+                resolved.result.registeredResolverOccurrenceApplicationIdentityCountsFor(resolved.operation, resolved.observedOccurrences)
+            } else {
+                resolved.result.registeredResolverOccurrenceApplicationIdentityCounts(resolved.operation)
+            }
+        check(expected == resolved.occurrenceWitness.applicationIdentityCounts()) {
+            "${resolved.testCaseId}: reconstructed resolver application identities differ from the observed ones"
+        }
+    }
+
+    private fun checkFromFieldBindings(resolved: ResolvedCase) {
+        resolved.result.validateFromFieldBindings(resolved.operation, resolved.observedOccurrences)
+    }
 
     private inline fun <T> profilePhase(
         enabled: Boolean,
@@ -169,9 +183,42 @@ internal class PropertyTestBenchmarkSupport(
             event.commit()
         }
     }
+}
 
-    private fun PropertyTestPhaseEvent.finish() {
-        end()
-        commit()
+private class PreparedRequest(
+    val world: Assumptions,
+    val fragment: Fragment,
+)
+
+private class ResolvedCase(
+    val testCaseId: String?,
+    val operation: SharedOperationContext<*>,
+    val result: ObjectEngineResult,
+    val occurrenceWitness: ResolutionOccurrenceWitness,
+    val applications: Int,
+) {
+    val observedOccurrences: Set<ResolverOccurrenceId> = occurrenceWitness.applications.mapTo(mutableSetOf()) { application -> application.resolverOccurrenceId }
+}
+
+/** Feeds the registry's resolution witness and records each application with its occurrence for the identity oracle. */
+private class OccurrenceRecordingObserver(
+    private val witnessObserver: CorrectnessResolverObserver,
+) : CorrectnessResolverObserver() {
+    private val occurrenceLog = BoundedRecorder<ResolverOccurrenceApplicationRecord>()
+
+    override val onResolverInvocation: (ResolverInvocationObservation) -> Unit = { observation ->
+        super.onResolverInvocation(observation)
+        witnessObserver.onResolverInvocation(observation)
+        occurrenceLog.record(
+            ResolverOccurrenceApplicationRecord.capture(
+                resolverOccurrenceId = observation.resolverOccurrenceId,
+                occurrencePath = observation.occurrencePath,
+                field = FieldCoordinate(observation.field.containingDef.name, observation.field.name),
+                arguments = observation.arguments,
+                input = observation.input,
+            ),
+        )
     }
+
+    fun occurrenceWitness(): ResolutionOccurrenceWitness = ResolutionOccurrenceWitness(occurrenceLog.snapshot())
 }
