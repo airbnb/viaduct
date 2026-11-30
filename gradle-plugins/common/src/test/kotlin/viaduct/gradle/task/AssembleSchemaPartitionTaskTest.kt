@@ -76,8 +76,8 @@ class AssembleSchemaPartitionTaskTest {
         task.taskAction()
 
         val metadata = Properties().apply { locations.outputFile.get().asFile.reader().use { load(it) } }
-        assertEquals(directory.resolve("build/local/nested/input.graphqls").absolutePath, metadata.getProperty("viaduct/schema/module/catalog/source/nested/input.graphqls"))
-        assertFalse(task.outputDirectory.get().asFile.walkTopDown().filter { it.isFile }.any { directory.absolutePath in it.readText() })
+        assertEquals(project.projectDir.resolve("build/local/nested/input.graphqls").absolutePath, metadata.getProperty("viaduct/schema/module/catalog/source/nested/input.graphqls"))
+        assertFalse(task.outputDirectory.get().asFile.walkTopDown().filter { it.isFile }.any { project.projectDir.absolutePath in it.readText() })
     }
 
     @Test
