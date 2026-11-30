@@ -6,6 +6,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Tag
+import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.MethodSource
 import viaduct.engine.api.EngineObjectData
@@ -15,22 +16,24 @@ import viaduct.engine.runtime2.coverage.ResolverCoverageBatchSelection
 import viaduct.engine.runtime2.coverage.ResolverCoverageMeasurement
 import viaduct.engine.runtime2.coverage.ResolverCoverageReport
 import viaduct.engine.runtime2.coverage.ResolverCoverageRequirement
-import viaduct.engine.runtime2.coverage.ResolverCoverageRequirementKind
-import viaduct.engine.runtime2.coverage.ResolverCoverageScoringCriteria
 import viaduct.engine.runtime2.coverage.ResolverCoverageSignature
 import viaduct.engine.runtime2.coverage.ResolverInteractionVector
 import viaduct.engine.runtime2.coverage.compareCandidate
+import viaduct.engine.runtime2.coverage.coverageBatchId
 import viaduct.engine.runtime2.coverage.inapplicableObligationIds
 import viaduct.engine.runtime2.coverage.interactionVectorObservations
 import viaduct.engine.runtime2.coverage.measureCoverage
 import viaduct.engine.runtime2.coverage.resolverCoverageMetricCodes
 import viaduct.engine.runtime2.coverage.retainingBatches
 import viaduct.engine.runtime2.coverage.selectCoverageBatches
+import viaduct.engine.runtime2.coverage.selectionCriteria
 import viaduct.engine.runtime2.coverage.supports
 import viaduct.engine.runtime2.model.ObjectEngineResult
 import viaduct.engine.runtime2.model.SelectionForest
 import viaduct.engine.runtime2.propertytest.ResolverTestSuite
 import viaduct.engine.runtime2.propertytest.ResolverTestSuiteDefinition
+import viaduct.engine.runtime2.propertytest.StoredBatchFeature
+import viaduct.engine.runtime2.propertytest.batchesUsing
 import viaduct.engine.runtime2.resolution.framework.SharedOperationContext
 
 @Tag("IntegrationTest")
@@ -46,22 +49,18 @@ class StoredSuiteSelectionExperimentTest : CorrectResolutionPostTestPolicy, Reso
     @MethodSource("selectedDefinitions")
     fun `selecting batches from a candidate pool covers every pool combination and keeps every requirement the stored suite meets`(definition: ResolverTestSuiteDefinition): Unit =
         runBlocking {
-            val storedBatchIds = ResolverTestSuite.load(definition).batches.map { "${definition.id}/${it.id}" }
+            val stored = ResolverTestSuite.load(definition)
+            val storedBatchIds = stored.batches.map { coverageBatchId(definition.id, it.id) }
             val poolSchemas = Integer.getInteger(POOL_SCHEMAS_PROPERTY, definition.counts.schemas)
-            val measurement = measureCoverage(CoverageCandidate.Generated(definition, counts = definition.counts.copy(schemas = poolSchemas)))
+            // The pool gets its own generation ID, so its batches never pass for the archived ones the baseline replays.
+            val measurement = measureCoverage(CoverageCandidate.Generated(definition, counts = definition.counts.copy(schemas = poolSchemas), generation = stored.nextGenerationId()))
             val poolReport = measurement.report()
-            val storedMeasurement = measurement.retainingBatches(storedBatchIds)
+            val storedMeasurement = measureCoverage(CoverageCandidate.Stored(stored))
             val storedReport = storedMeasurement.report()
             val minimum = Integer.getInteger(MINIMUM_CASES_PROPERTY, definition.selectionMinimumCases)
-            // Obligations the config cannot generate are not requirements, so an infeasible requirement means the pool is too small.
             val inapplicable = inapplicableObligationIds(definition.config)
-            val requiredObligations = poolReport.metrics.map { it.id }.filterNot { it in inapplicable }
-            val requiredAttributes = poolReport.attributes.map { it.id }.filter { id -> definition.selectionAttributePrefixes.any(id::startsWith) }
-            val criteria =
-                ResolverCoverageScoringCriteria(
-                    requiredObligations.mapTo(linkedSetOf()) { ResolverCoverageRequirement(ResolverCoverageRequirementKind.OBLIGATION, it, minimum) } +
-                        requiredAttributes.map { ResolverCoverageRequirement(ResolverCoverageRequirementKind.ATTRIBUTE, it, minimum) },
-                )
+            // selectionCriteria leaves out obligations the config cannot generate, so an infeasible requirement means the pool is too small.
+            val criteria = definition.selectionCriteria(poolReport, minimum)
             val coverEveryCombination = System.getProperty(COVER_EVERY_COMBINATION_PROPERTY, "true").toBoolean()
             val minimumCombinationCases = Integer.getInteger(MINIMUM_COMBINATION_CASES_PROPERTY, definition.selectionMinimumCombinationCases)
             val selection =
@@ -85,16 +84,51 @@ class StoredSuiteSelectionExperimentTest : CorrectResolutionPostTestPolicy, Reso
             assertEquals(selection.infeasibleRequirements, selection.unmetRequirements)
             if (coverEveryCombination) assertEquals(emptySet<Set<String>>(), selection.underSupportedCombinations)
             assertEquals(emptySet<ResolverCoverageRequirement>(), selection.underspreadRequirements)
-            assertTrue(selection.poolCombinations.containsAll(storedReport.combinations()))
-            val storedMet = criteria.requirements.filter { comparison.baselineScore.supportFor(it) >= it.minimumDistinctCases }
-            assertTrue(storedMet.none { it in selection.unmetRequirements }, "Selection lost a requirement the stored suite meets")
             assertEquals(emptyList<String>(), selection.redundantBatches(poolReport.analysis.signatures, coverEveryCombination), "Every retained schema must be needed")
-            val definitionSettings = minimum == definition.selectionMinimumCases && minimumCombinationCases == definition.selectionMinimumCombinationCases
-            if (definition.retainedBatches.isNotEmpty() && poolSchemas == definition.counts.schemas && definitionSettings && coverEveryCombination) {
-                assertEquals(selection.poolCombinations, storedReport.combinations(), "The stored suite must cover every combination in its pool")
-                assertEquals(selection.selectedBatchIds, storedBatchIds, "Update ${definition.name} retainedBatches to the current selection")
+            // Comparing the stored suite with this pool's selection proves something only when the pool is the full one that suite was selected from.
+            if (stored.derivesFromDefinitionPool() && poolSchemas == definition.counts.schemas) {
+                assertTrue(selection.poolCombinations.containsAll(storedReport.combinations()))
+                val storedMet = criteria.requirements.filter { comparison.baselineScore.supportFor(it) >= it.minimumDistinctCases }
+                assertTrue(storedMet.none { it in selection.unmetRequirements }, "Selection lost a requirement the stored suite meets")
+                val definitionSettings = minimum == definition.selectionMinimumCases && minimumCombinationCases == definition.selectionMinimumCombinationCases
+                if (definition.retainedBatches.isNotEmpty() && definitionSettings && coverEveryCombination) {
+                    assertEquals(selection.poolCombinations, storedReport.combinations(), "The stored suite must cover every combination in its pool")
+                    // The pool regenerates the archived batches under a new generation ID; counting both copies would raise their attainable support.
+                    val archived = stored.batches.mapTo(mutableSetOf()) { it.schema to it.registry }
+                    val freshPool = poolReport.analysis.signatures.filterNot { (it.test.schemaId to it.test.registryId) in archived }
+                    val topUp =
+                        selectCoverageBatches(
+                            storedReport.analysis.signatures + freshPool,
+                            criteria,
+                            coverEveryCombination,
+                            definition.selectionMinimumBatches,
+                            minimumCombinationCases,
+                            stored = storedBatchIds.toSet(),
+                            newRequirementMinimumBatches = definition.selectionNewRequirementMinimumBatches,
+                        )
+                    assertEquals(emptyList<String>(), topUp.addedBatchIds, "Topping up ${definition.id} from its own pool must add nothing")
+                }
             }
         }
+
+    // Pins the checked-in archive, which maintenance changes, so it runs with the experiments rather than in CI.
+    @Test
+    fun `the feature index names the stored object-fragment batches each RFC removal scenario drops`() {
+        val suite = ResolverTestSuite.load(ResolverTestSuiteDefinition.OBJECT_FRAGMENT)
+
+        val affected = StoredBatchFeature.entries.associateWith { feature -> suite.batchesUsing(feature).size }
+
+        assertEquals(21, suite.batches.size)
+        assertEquals(
+            mapOf(
+                StoredBatchFeature.ABSTRACT_TYPE_RESOLVER_FRAGMENTS to 16,
+                StoredBatchFeature.ABSTRACT_TYPES to 21,
+                StoredBatchFeature.LIST_OUTPUTS to 21,
+                StoredBatchFeature.PARENT_READING_INPUTS to 0,
+            ),
+            affected,
+        )
+    }
 
     private fun ResolverCoverageBatchSelection.redundantBatches(
         signatures: List<ResolverCoverageSignature>,

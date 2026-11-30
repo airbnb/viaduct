@@ -55,22 +55,6 @@ object ResolverTestSuiteComparer {
         println("\nwrote $path")
     }
 
-    // Arguments before the first option are candidates (key null); each option takes the arguments up to the next option.
-    private fun List<String>.chunkedOptions(): Map<String?, List<String>> {
-        val options = linkedMapOf<String?, MutableList<String>>(null to mutableListOf())
-        var current: String? = null
-        for (arg in this) {
-            if (arg.startsWith("--")) {
-                require(arg !in options) { "Option $arg given twice" }
-                current = arg
-                options[arg] = mutableListOf()
-            } else {
-                options.getValue(current) += arg
-            }
-        }
-        return options
-    }
-
     fun compare(
         left: CoverageCandidate,
         right: CoverageCandidate,
@@ -87,10 +71,26 @@ object ResolverTestSuiteComparer {
     }
 }
 
-private class ResolutionContract(private val dispatcher: CoroutineContext) : ResolverContract {
+internal class ResolutionContract(private val dispatcher: CoroutineContext) : ResolverContract {
     override fun resolve(
         operation: SharedOperationContext<*>,
         root: EngineObjectData.Sync,
         selections: SelectionForest,
     ): ObjectEngineResult = operation.resolve(selections, dispatcher)
+}
+
+// Arguments before the first option are positional (key null); each option takes the arguments up to the next option.
+internal fun List<String>.chunkedOptions(): Map<String?, List<String>> {
+    val options = linkedMapOf<String?, MutableList<String>>(null to mutableListOf())
+    var current: String? = null
+    for (arg in this) {
+        if (arg.startsWith("--")) {
+            require(arg !in options) { "Option $arg given twice" }
+            current = arg
+            options[arg] = mutableListOf()
+        } else {
+            options.getValue(current) += arg
+        }
+    }
+    return options
 }

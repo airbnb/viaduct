@@ -18,6 +18,8 @@ import viaduct.engine.runtime2.propertytest.ResolverTestSuiteDefinition
 import viaduct.engine.runtime2.propertytest.checkNumberedBatch
 import viaduct.engine.runtime2.propertytest.generationBatchId
 import viaduct.engine.runtime2.propertytest.numberBatches
+import viaduct.engine.runtime2.propertytest.poolBatchOf
+import viaduct.engine.runtime2.propertytest.resolverTestBatchOrdinal
 
 data class CandidateBatch(
     val id: String,
@@ -82,6 +84,7 @@ sealed interface CoverageCandidate {
         val counts: TestCaseCount = definition.counts,
         val configOverrides: String = "",
         val generation: String = FIRST_GENERATION_ID,
+        private val excluding: (ResolverTestBatch) -> Boolean = { false },
     ) : CoverageCandidate {
         override val config: Config = definition.config.withOverrides(configOverrides)
 
@@ -97,17 +100,18 @@ sealed interface CoverageCandidate {
         private suspend fun numbered(): List<NumberedResolverTestBatch> =
             generated ?: definition
                 .numberBatches(generateResolverTestBatches(counts, config, seed))
+                .filterNot { excluding(it.batch) }
                 .map { numbered -> numbered.copy(id = generationBatchId(generation, numbered.id)) }
                 .also { generated = it }
 
         override suspend fun replay(property: suspend (TestWorld, ResolverTestCase, CoverageTestId) -> Unit): Int {
             val batches = numbered()
-            batches.forEachIndexed { offset, numbered ->
+            batches.forEach { numbered ->
                 definition.checkNumberedBatch(
                     batchId = numbered.id,
                     batch = numbered.batch,
                     queries = numbered.ids.queries,
-                    schemaIndex = offset + 1,
+                    schemaIndex = resolverTestBatchOrdinal(poolBatchOf(numbered.id)),
                     seed = seed,
                     counts = counts,
                     selectiveNodeResolvers = config[SelectiveNodeResolversEnabled],

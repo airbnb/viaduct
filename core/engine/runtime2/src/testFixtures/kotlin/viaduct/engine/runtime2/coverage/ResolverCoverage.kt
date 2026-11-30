@@ -35,6 +35,14 @@ enum class DeclaredOutputShape { SCALAR, OBJECT, LIST }
 
 enum class OutputKind { SCALAR, OBJECT, LIST, NULL, ERROR }
 
+fun coverageBatchId(
+    suite: String,
+    batch: String,
+): String = "$suite/$batch"
+
+fun suiteBatchIdOf(coverageBatchId: String): String =
+    coverageBatchId.substringAfter('/', missingDelimiterValue = "").also { batch -> require(batch.isNotEmpty()) { "Coverage batch ID $coverageBatchId is not <suite>/<batch>" } }
+
 /** Saved batch identity is suite-scoped; query IDs are batch-local, and each batch holds one registry. */
 data class CoverageTestId(val batchId: String, val schemaId: String, val registryId: String, val queryId: String) {
     companion object {
@@ -43,7 +51,7 @@ data class CoverageTestId(val batchId: String, val schemaId: String, val registr
             batch: ResolverTestShardIds,
         ): CoverageTestId =
             CoverageTestId(
-                batchId = "${testCaseId.suite}/${testCaseId.batch}",
+                batchId = coverageBatchId(testCaseId.suite, testCaseId.batch),
                 schemaId = batch.schema,
                 registryId = batch.registry,
                 queryId = testCaseId.query,

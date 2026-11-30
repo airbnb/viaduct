@@ -1,5 +1,7 @@
 package viaduct.engine.runtime2.coverage
 
+import viaduct.engine.runtime2.propertytest.ResolverTestSuiteDefinition
+
 /**
  * The batches chosen from a candidate pool, the distinct-case and distinct-batch support they keep for each requirement,
  * and the cases they keep for each obligation combination the pool produced.
@@ -15,7 +17,13 @@ data class ResolverCoverageBatchSelection(
     val poolCombinationSupport: Map<Set<String>, Int>,
     val minimumBatches: Int = 1,
     val minimumCombinationCases: Int = 1,
+    val storedBatchIds: Set<String> = emptySet(),
+    val newRequirements: Set<ResolverCoverageRequirement> = emptySet(),
+    val newRequirementMinimumBatches: Int = minimumBatches,
 ) {
+    /** The selected batches that were not already stored. */
+    val addedBatchIds: List<String> get() = selectedBatchIds.filterNot { it in storedBatchIds }
+
     val poolCombinations: Set<Set<String>> get() = poolCombinationSupport.keys
 
     val coveredCombinations: Set<Set<String>> get() = combinationSupport.filterValues { it > 0 }.keys
@@ -33,9 +41,20 @@ data class ResolverCoverageBatchSelection(
     val underSupportedCombinations: Set<Set<String>>
         get() = poolCombinations.filterTo(linkedSetOf()) { combinationSupport.getValue(it) < minOf(minimumCombinationCases, poolCombinationSupport.getValue(it)) }
 
-    /** Requirements held by fewer batches than [minimumBatches] although the pool has enough batches holding them. */
+    /** Requirements held by fewer batches than their batch minimum although the pool has enough batches holding them. */
     val underspreadRequirements: Set<ResolverCoverageRequirement>
-        get() = batchSupport.filterTo(linkedMapOf()) { (requirement, batches) -> batches < minOf(minimumBatches, poolBatchSupport.getValue(requirement)) }.keys
+        get() = batchSupport.filterTo(linkedMapOf()) { (requirement, batches) -> batches < minOf(minimumBatchesFor(requirement), poolBatchSupport.getValue(requirement)) }.keys
+
+    /** Requirements held by fewer batches than their batch floor, including those the pool could not spread further. */
+    val batchFloorShortfalls: Set<ResolverCoverageRequirement>
+        get() = batchSupport.filterTo(linkedMapOf()) { (requirement, batches) -> batches < minimumBatchesFor(requirement) }.keys
+
+    /** The [newRequirements] the pool supports when [newRequirementMinimumBatches] is below [minimumBatches], so the top-up gave them a lower floor. */
+    val loweredFloorRequirements: Set<ResolverCoverageRequirement>
+        get() = if (newRequirementMinimumBatches < minimumBatches) newRequirements.filterTo(linkedSetOf()) { poolSupport.getValue(it) > 0 } else emptySet()
+
+    /** [newRequirements], which no stored batch supports, including any whose support a drop removed, need only [newRequirementMinimumBatches], so a new feature costs a few batches. */
+    fun minimumBatchesFor(requirement: ResolverCoverageRequirement): Int = minimumBatchesFor(requirement, newRequirements, minimumBatches, newRequirementMinimumBatches)
 }
 
 /**
@@ -43,6 +62,8 @@ data class ResolverCoverageBatchSelection(
  * and finally drops any picked batch whose removal keeps every goal's attainable support. Each requirement is a goal of
  * its minimum distinct cases and a goal of [minimumBatches] distinct batches, so one rich batch cannot carry it alone.
  * With [coverEveryCombination], each obligation combination observed in the pool is a goal of [minimumCombinationCases] cases.
+ * A top-up passes the [stored] batch IDs: they are selected first and never dropped, and a requirement none of them supports
+ * needs only [newRequirementMinimumBatches] distinct batches.
  */
 fun selectCoverageBatches(
     signatures: List<ResolverCoverageSignature>,
@@ -50,12 +71,21 @@ fun selectCoverageBatches(
     coverEveryCombination: Boolean = false,
     minimumBatches: Int = 1,
     minimumCombinationCases: Int = 1,
+    stored: Set<String> = emptySet(),
+    newRequirementMinimumBatches: Int = minimumBatches,
 ): ResolverCoverageBatchSelection {
     require(minimumCombinationCases > 0) { "Each combination needs at least one case" }
     val requirements = criteria.requirements.sortedWith(compareBy({ it.kind }, { it.id }))
     val poolCombinationSupport = signatures.groupingBy { it.obligations }.eachCount()
+    val unknownStored = stored - signatures.mapTo(mutableSetOf()) { it.test.batchId }
+    require(unknownStored.isEmpty()) { "Stored batches $unknownStored have no measured cases" }
+    val storedCases = signatures.filter { it.test.batchId in stored }
+    val newRequirements = if (stored.isEmpty()) emptySet() else requirements.filterTo(linkedSetOf()) { requirement -> storedCases.none { it.supports(requirement) } }
     val caseGoals = requirements.map { requirement -> SelectionGoal(requirement, requirement.minimumDistinctCases) { it.supporting(requirement) } }
-    val spreadGoals = requirements.map { requirement -> SelectionGoal(Spread(requirement), minimumBatches) { minOf(1, it.supporting(requirement)) } }
+    val spreadGoals =
+        requirements.map { requirement ->
+            SelectionGoal(Spread(requirement), minimumBatchesFor(requirement, newRequirements, minimumBatches, newRequirementMinimumBatches)) { minOf(1, it.supporting(requirement)) }
+        }
     val combinationGoals =
         if (coverEveryCombination) poolCombinationSupport.keys.map { combination -> SelectionGoal(combination, minimumCombinationCases) { it.combinations[combination] ?: 0 } } else emptyList()
     val goals: List<SelectionGoal<*>> = caseGoals + spreadGoals + combinationGoals
@@ -66,9 +96,9 @@ fun selectCoverageBatches(
         }.sortedBy { it.batchId }
     val target = goals.associateWith { goal -> minOf(goal.minimum, candidates.sumOf { it.support.getValue(goal) }) }
 
-    val selected = mutableListOf<BatchCandidate>()
-    val totals = goals.associateWithTo(mutableMapOf()) { 0 }
-    val remaining = candidates.toMutableList()
+    val selected = candidates.filterTo(mutableListOf()) { it.batchId in stored }
+    val totals = goals.associateWithTo(mutableMapOf()) { goal -> selected.sumOf { it.support.getValue(goal) } }
+    val remaining = candidates.filterTo(mutableListOf()) { it.batchId !in stored }
     while (remaining.isNotEmpty()) {
         val gains = remaining.associateWith { candidate -> goals.sumOf { goal -> minOf(target.getValue(goal) - totals.getValue(goal), candidate.support.getValue(goal)).coerceAtLeast(0) } }
         val best = remaining.maxWith(compareBy<BatchCandidate> { gains.getValue(it) }.thenByDescending { it.cases }.thenByDescending { it.batchId })
@@ -77,7 +107,7 @@ fun selectCoverageBatches(
         remaining -= best
         goals.forEach { goal -> totals[goal] = totals.getValue(goal) + best.support.getValue(goal) }
     }
-    for (candidate in selected.reversed()) {
+    for (candidate in selected.reversed().filterNot { it.batchId in stored }) {
         if (goals.all { goal -> totals.getValue(goal) - candidate.support.getValue(goal) >= target.getValue(goal) }) {
             selected -= candidate
             goals.forEach { goal -> totals[goal] = totals.getValue(goal) - candidate.support.getValue(goal) }
@@ -98,6 +128,26 @@ fun selectCoverageBatches(
         poolCombinationSupport = poolCombinationSupport,
         minimumBatches = minimumBatches,
         minimumCombinationCases = minimumCombinationCases,
+        storedBatchIds = stored,
+        newRequirements = newRequirements,
+        newRequirementMinimumBatches = newRequirementMinimumBatches,
+    )
+}
+
+/**
+ * The requirements selecting batches for this suite: every obligation its config can generate, and every attribute of [pool]
+ * starting with one of [ResolverTestSuiteDefinition.selectionAttributePrefixes], each needing [minimumCases] distinct cases.
+ */
+fun ResolverTestSuiteDefinition.selectionCriteria(
+    pool: ResolverCoverageReport,
+    minimumCases: Int = selectionMinimumCases,
+): ResolverCoverageScoringCriteria {
+    val inapplicable = inapplicableObligationIds(config)
+    val obligations = pool.metrics.map { it.id }.filterNot { it in inapplicable }
+    val attributes = pool.attributes.map { it.id }.filter { id -> selectionAttributePrefixes.any(id::startsWith) }
+    return ResolverCoverageScoringCriteria(
+        obligations.mapTo(linkedSetOf()) { ResolverCoverageRequirement(ResolverCoverageRequirementKind.OBLIGATION, it, minimumCases) } +
+            attributes.map { ResolverCoverageRequirement(ResolverCoverageRequirementKind.ATTRIBUTE, it, minimumCases) },
     )
 }
 
@@ -108,6 +158,7 @@ fun ResolverCoverageMeasurement.retainingBatches(batchIds: Collection<String>): 
         executions = executions.filter { it.test.batchId in retained },
         rows = rows.filter { it.batchId in retained },
         dependencies = dependencies.filter { it.batchId in retained },
+        checkerOccurrences = checkerOccurrences.filter { it.execution.test.batchId in retained },
     )
 }
 
@@ -139,3 +190,10 @@ private class BatchCandidate(
     val support: Map<SelectionGoal<*>, Int>,
     val combinations: Map<Set<String>, Int>,
 )
+
+private fun minimumBatchesFor(
+    requirement: ResolverCoverageRequirement,
+    newRequirements: Set<ResolverCoverageRequirement>,
+    minimumBatches: Int,
+    newRequirementMinimumBatches: Int,
+): Int = if (requirement in newRequirements) newRequirementMinimumBatches else minimumBatches

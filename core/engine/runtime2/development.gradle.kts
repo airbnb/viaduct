@@ -594,6 +594,19 @@ tasks.register<JavaExec>("compareResolverTestSuites") {
     args(providers.gradleProperty("resolverSuiteCompare").orElse("").get().split(" ").filter(String::isNotBlank))
 }
 
+tasks.register<JavaExec>("resolverTestSuiteMaintenance") {
+    group = "verification"
+    description = "Drops or adds batches in a stored resolver test suite; pass -PresolverSuiteMaintenance=\"drop-using <feature> <suite-id>\" or \"add <suite-id> --seed <n> --schemas <S> [--without <feature>]\"."
+    dependsOn("testFixturesClasses")
+    classpath = sourceSets["testFixtures"].runtimeClasspath
+    mainClass.set("viaduct.engine.runtime2.coverage.ResolverTestSuiteMaintenance")
+    maxHeapSize = "4g"
+    val resourcesRoot = layout.projectDirectory.dir("src/testFixtures/resources")
+    outputs.dir(resourcesRoot.dir("viaduct/engine/runtime2/property-tests/suites"))
+    outputs.upToDateWhen { false }
+    args(listOf(resourcesRoot.asFile.absolutePath) + providers.gradleProperty("resolverSuiteMaintenance").orElse("").get().split(" ").filter(String::isNotBlank))
+}
+
 val propertyTestLauncherJar =
     tasks.register<Jar>("propertyTestLauncherJar") {
         dependsOn("testFixturesClasses")

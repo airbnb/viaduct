@@ -67,7 +67,9 @@ import viaduct.engine.runtime2.resolution.rootFieldReferenceFocusedConfig
  * A nonempty [retainedBatches] names the pool positions, of all [counts] generated batches, that materializing keeps; coverage selection chooses them.
  * Selection also requires every pool attribute starting with one of [selectionAttributePrefixes]; each requirement needs
  * [selectionMinimumCases] cases across [selectionMinimumBatches] batches, and each obligation combination the pool produces
- * needs [selectionMinimumCombinationCases] cases so one regenerated schema cannot drop it.
+ * needs [selectionMinimumCombinationCases] cases so one regenerated schema cannot drop it. Topping up a stored suite asks a
+ * requirement no stored batch supports for only [selectionNewRequirementMinimumBatches] batches. That includes a requirement
+ * whose supporting batches a drop removed, since the suite keeps no history to tell it from a new feature's.
  */
 enum class ResolverTestSuiteDefinition(
     val id: String,
@@ -83,6 +85,7 @@ enum class ResolverTestSuiteDefinition(
     val selectionMinimumCases: Int = 3,
     val selectionMinimumBatches: Int = 1,
     val selectionMinimumCombinationCases: Int = 1,
+    val selectionNewRequirementMinimumBatches: Int = minOf(3, selectionMinimumBatches),
 ) {
     EMPTY_OBJECT_FRAGMENT(
         id = "empty-object-fragment",

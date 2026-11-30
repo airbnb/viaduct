@@ -178,6 +178,21 @@ class ResolverTestSuiteTest {
         }
 
     @Test
+    fun `retaining keeps a schema a dropped batch shared with a kept one and removes a schema only dropped batches used`(): Unit =
+        runBlocking {
+            val definition = ResolverTestSuiteDefinition.OBJECT_FRAGMENT
+            val (shared, other) = generateResolverTestBatches(TestCaseCount(2, 2), ResolutionBroadStressProfile.entries.first().config, seed = 7L)
+            val suite = ResolverTestSuite.fromGenerated(definition, listOf(shared.copy(queries = listOf(shared.queries[0])), shared.copy(queries = listOf(shared.queries[1])), other))
+            val (dropped, kept, orphaning) = suite.batches
+            assertEquals(dropped.schema, kept.schema)
+            assertTrue(orphaning.schema != kept.schema)
+
+            val entries = readResolverTestSuiteArchive(suite.retaining(listOf(kept.id)).parts().single())
+
+            assertEquals(setOf(MANIFEST_ENTRY, sdlEntry(kept.schema), shardEntry(kept.id)), entries.keys)
+        }
+
+    @Test
     fun `a generation whose batches were all dropped stays recorded and generations must be listed in order`(): Unit =
         runBlocking {
             val definition = ResolverTestSuiteDefinition.OBJECT_FRAGMENT
@@ -238,9 +253,51 @@ class ResolverTestSuiteTest {
             assertEquals(suite.batches, ResolverTestSuite.fromEntries(definition, otherDefault).batches)
             val driftFailure = assertFailsWith<IllegalArgumentException> { ResolverTestSuite.fromEntries(definition, drifted) }.message.orEmpty()
             assertContains(driftFailure, "resolverFragmentDepth=3 (recorded 1)")
-            assertContains(driftFailure, "latest generation g1")
+            assertContains(driftFailure, "latest generation with batches, g1")
+            assertContains(driftFailure, "ResolverTestSuiteMaintenance add")
+            // The maintenance tool loads a drifted suite so it can record the definition's config as a new generation, after which it loads normally.
+            val behind = ResolverTestSuite.fromEntries(definition, drifted, checkConfigDrift = false)
+            val counts = TestCaseCount(schemas = 1, queriesPerSchema = 2)
+            val caughtUp = behind.appending(
+                ResolverTestSuiteGeneration.of(definition, behind.nextGenerationId()).copy(seed = 7L, counts = counts),
+                generateResolverTestBatches(counts, definition.config, 7L),
+                listOf("b001")
+            )
+            assertEquals(suite.batches.size + 1, ResolverTestSuite.fromEntries(definition, readResolverTestSuiteArchive(caughtUp.parts().single())).batches.size)
             // A record that predates a key the definition sets reads as the key's default, so the definition's value is drift.
             assertContains(assertFailsWith<IllegalArgumentException> { ResolverTestSuite.fromEntries(definition, missingExplicit) }.message.orEmpty(), "resolverFragmentDepth=3 (recorded 2)")
+        }
+
+    @Test
+    fun `config drift compares against the newest generation that still holds batches`(): Unit =
+        runBlocking {
+            val definition = ResolverTestSuiteDefinition.OBJECT_FRAGMENT
+            val suite = generatedSuite(definition, schemas = 3, queriesPerSchema = 2)
+            val counts = TestCaseCount(schemas = 1, queriesPerSchema = 2)
+            val recorded = GeneratorConfigData.from(definition.id, definition.config).let { config -> config.copy(integers = config.integers + (ResolverFragmentDepth.wireName to 1)) }
+            val drifted = suite.appending(ResolverTestSuiteGeneration(suite.nextGenerationId(), 7L, counts, recorded), generateResolverTestBatches(counts, definition.config, 7L), listOf("b001"))
+
+            val driftFailure = assertFailsWith<IllegalArgumentException> { ResolverTestSuite.fromEntries(definition, readResolverTestSuiteArchive(drifted.parts().single())) }.message.orEmpty()
+            val orphaned = ResolverTestSuite.fromEntries(definition, readResolverTestSuiteArchive(drifted.retaining(suite.batches.map(ResolverTestSuiteBatch::id)).parts().single()))
+
+            assertContains(driftFailure, "latest generation with batches, g2")
+            assertEquals(listOf("g1", "g2"), orphaned.generations.map(ResolverTestSuiteGeneration::id))
+            assertEquals("g1", orphaned.latestStoredGeneration.id)
+        }
+
+    @Test
+    fun `a stored suite derives from its definition's pool until a batch is dropped or a generation added`(): Unit =
+        runBlocking {
+            val definition = ResolverTestSuiteDefinition.EMPTY_OBJECT_FRAGMENT
+            val stored = generatedSuite(definition, schemas = definition.counts.schemas)
+            val counts = TestCaseCount(schemas = 1, queriesPerSchema = 2)
+            val generation = ResolverTestSuiteGeneration(stored.nextGenerationId(), 7L, counts, GeneratorConfigData.from(definition.id, definition.config))
+
+            val appended = stored.appending(generation, generateResolverTestBatches(counts, definition.config, 7L), listOf("b001"))
+
+            assertTrue(stored.derivesFromDefinitionPool())
+            assertFalse(stored.retaining(stored.batches.drop(1).map(ResolverTestSuiteBatch::id)).derivesFromDefinitionPool())
+            assertFalse(appended.derivesFromDefinitionPool())
         }
 
     @Test
@@ -253,6 +310,60 @@ class ResolverTestSuiteTest {
             val failure = assertFailsWith<IllegalArgumentException> { ResolverTestSuite.fromEntries(definition, version3) }.message.orEmpty()
 
             assertContains(failure, "formatVersion 3; expected $RESOLVER_TEST_SUITE_FORMAT_VERSION")
+        }
+
+    @Test
+    fun `appending a generation keeps every stored entry byte for byte and names its batches by generation`(): Unit =
+        runBlocking {
+            val definition = ResolverTestSuiteDefinition.OBJECT_FRAGMENT
+            val suite = generatedSuite(definition, schemas = 3, queriesPerSchema = 2)
+            val counts = TestCaseCount(schemas = 2, queriesPerSchema = 2)
+            val generated = generateResolverTestBatches(counts, definition.config, 7L)
+            val generation = ResolverTestSuiteGeneration(suite.nextGenerationId(), 7L, counts, GeneratorConfigData.from(definition.id, definition.config))
+
+            val appended = suite.appending(generation, generated, listOf("b001", "b002"))
+
+            assertEquals("g2", generation.id)
+            assertEquals(suite.batches, appended.batches.take(suite.batches.size))
+            assertEquals(listOf("g2-b001", "g2-b002"), appended.batches.drop(suite.batches.size).map(ResolverTestSuiteBatch::id))
+            assertEquals(suite.generations + generation, appended.generations)
+            val before = readResolverTestSuiteArchive(suite.parts().single())
+            val after = readResolverTestSuiteArchive(appended.parts().single())
+            before.filterKeys { it != MANIFEST_ENTRY }.forEach { (name, bytes) -> assertTrue(bytes.contentEquals(after.getValue(name)), name) }
+            val reloaded = ResolverTestSuite.fromEntries(definition, after)
+            generated.forEachIndexed { offset, batch ->
+                assertEquals(ResolverTestShardCodec.ids(ResolverTestShardCodec.withoutDuplicates(batch)), ResolverTestShardCodec.ids(reloaded.loadShard("g2-b00${offset + 1}")))
+            }
+            val appendedCase = ResolverTestCaseId(definition.id, "g2-b002", reloaded.batches.last().queries.last())
+            val coordinates = mutableListOf<String>()
+            reloaded.replay(appendedCase) { _, testCase -> coordinates += testCase.coordinates?.summary().orEmpty() }
+            // An appended case replays at its own pool coordinates, not its archive position, so growing a suite never puts it out of bounds.
+            assertEquals(listOf<String>("profile=object-fragment seed=7 S=2 Q=2"), coordinates)
+            // A first-generation case in the same suite still replays with its own generation's seed.
+            val storedCase = ResolverTestCaseId(definition.id, "g1-b003", reloaded.batches[2].queries.first())
+            val storedCoordinates = mutableListOf<String>()
+            reloaded.replay(storedCase) { _, testCase -> storedCoordinates += testCase.coordinates?.summary().orEmpty() }
+            assertEquals(listOf<String>("profile=object-fragment seed=${definition.seed} S=3 Q=1"), storedCoordinates)
+            assertEquals("g3", reloaded.nextGenerationId())
+            val withoutG2 = reloaded.retaining(suite.batches.map(ResolverTestSuiteBatch::id))
+            assertEquals(suite.batches, withoutG2.batches)
+            assertEquals(appended.generations, withoutG2.generations)
+            assertEquals("g3", withoutG2.nextGenerationId(), "a generation whose batches were all dropped must not be reused")
+            assertContains(assertFailsWith<IllegalArgumentException> { appended.appending(generation, generated, listOf("b001")) }.message.orEmpty(), "already holds generation g2")
+        }
+
+    @Test
+    fun `the feature index reads from the stored shards the features their generated batches use`(): Unit =
+        runBlocking {
+            val definition = ResolverTestSuiteDefinition.OBJECT_FRAGMENT
+            val generated = generateResolverTestBatches(TestCaseCount(8, 1), definition.config, definition.seed)
+            val suite = ResolverTestSuite.fromGenerated(definition, generated)
+
+            val expected = StoredBatchFeature.entries.associateWith { feature -> suite.batches.zip(generated).filter { (_, batch) -> feature.uses(batch) }.map { (stored, _) -> stored.id } }
+
+            assertEquals(generated.size, suite.batches.size)
+            assertEquals(expected, StoredBatchFeature.entries.associateWith { feature -> suite.batchesUsing(feature) })
+            assertTrue(expected.values.any { it.isNotEmpty() && it.size < suite.batches.size }, "the fixture must have a feature some batches use and others do not")
         }
 
     @Test
@@ -476,12 +587,6 @@ private fun ArbitraryRegistry.snapshot(): List<Any?> =
     )
 
 private fun ArbitraryQuery.snapshot(): List<Any?> = listOf(source, permutationEquivalentSource, selectionDepth, features)
-
-private fun Map<String, ByteArray>.withGenerationConfig(transform: (GeneratorConfigData) -> GeneratorConfigData): Map<String, ByteArray> {
-    val manifest = PropertyTestJson.read<ResolverTestSuiteManifest>(getValue(MANIFEST_ENTRY).inputStream())
-    val generations = manifest.generations.map { generation -> generation.copy(generatorConfig = transform(generation.generatorConfig)) }
-    return this + (MANIFEST_ENTRY to PropertyTestJson.write(manifest.copy(generations = generations)).toByteArray())
-}
 
 private suspend fun generatedSuite(
     definition: ResolverTestSuiteDefinition,

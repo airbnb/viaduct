@@ -2,6 +2,7 @@ package viaduct.engine.runtime2.resolution
 
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
+import viaduct.engine.runtime2.coverage.CheckerCoverageOccurrence
 import viaduct.engine.runtime2.coverage.CoverageExecution
 import viaduct.engine.runtime2.coverage.CoverageTestId
 import viaduct.engine.runtime2.coverage.ResolverCoverageMeasurement
@@ -11,6 +12,7 @@ import viaduct.engine.runtime2.coverage.ResolverCoverageScoringCriteria
 import viaduct.engine.runtime2.coverage.ResolverCoverageSignature
 import viaduct.engine.runtime2.coverage.retainingBatches
 import viaduct.engine.runtime2.coverage.selectCoverageBatches
+import viaduct.engine.runtime2.resolution.framework.CheckerKind
 
 class ResolverCoverageBatchSelectionTest {
     @Test
@@ -148,16 +150,57 @@ class ResolverCoverageBatchSelectionTest {
         assertEquals(mapOf(requirements.getValue("o1") to 3, requirements.getValue("o2") to 1), spread.batchSupport)
         assertEquals(emptySet<ResolverCoverageRequirement>(), spread.underspreadRequirements)
         assertEquals(setOf(requirements.getValue("o1")), dense.copy(minimumBatches = 3).underspreadRequirements)
+        assertEquals(setOf(requirements.getValue("o2")), spread.batchFloorShortfalls, "o2 has one batch, below its floor of three, though the pool holds no other")
+        assertEquals(setOf(requirements.getValue("o1"), requirements.getValue("o2")), dense.copy(minimumBatches = 3).batchFloorShortfalls)
     }
 
     @Test
-    fun `retaining batches keeps only their executions`() {
+    fun `retaining batches keeps only their executions and checker occurrences`() {
         val kept = CoverageExecution("run", "execution-1", test("b001", "q1"))
         val dropped = CoverageExecution("run", "execution-2", test("b002", "q1"))
+        val checkers = listOf(kept, dropped).map { execution -> CheckerCoverageOccurrence(execution, "checker-1", "Query.a", CheckerKind.FIELD, "Query.a", emptySet(), 0, null) }
 
-        val retained = ResolverCoverageMeasurement(listOf(kept, dropped), emptyList()).retainingBatches(setOf("suite/b001"))
+        val retained = ResolverCoverageMeasurement(listOf(kept, dropped), emptyList(), checkerOccurrences = checkers).retainingBatches(setOf("suite/b001"))
 
         assertEquals(listOf(kept), retained.executions)
+        assertEquals(checkers.take(1), retained.checkerOccurrences)
+    }
+
+    @Test
+    fun `a top-up keeps every stored batch, even a redundant one, and adds only what closes a shortfall`() {
+        val signatures =
+            listOf(
+                case("g1-b001", "q1", "o1"),
+                case("g1-b002", "q1", "o1"),
+                case("g2-b001", "q1", "o1"),
+                case("g2-b002", "q1", "o2"),
+                case("g2-b003", "q1", "o3"),
+            )
+
+        val selection = selectCoverageBatches(signatures, criteria(mapOf("o1" to 1, "o2" to 1)), stored = setOf("suite/g1-b001", "suite/g1-b002"))
+
+        assertEquals(listOf("suite/g1-b001", "suite/g1-b002", "suite/g2-b002"), selection.selectedBatchIds)
+        assertEquals(listOf("suite/g2-b002"), selection.addedBatchIds)
+        assertEquals(emptySet<ResolverCoverageRequirement>(), selection.unmetRequirements)
+    }
+
+    @Test
+    fun `a requirement no stored batch supports needs only the new-requirement batch minimum`() {
+        val stored = (1..3).map { case("g1-b00$it", "q1", "o1") }
+        val pool = (1..3).map { case("g2-b00$it", "q1", "o2") }
+        val storedIds = stored.mapTo(mutableSetOf()) { it.test.batchId }
+        val criteria = criteria(mapOf("o1" to 1, "o2" to 1, "o3" to 1))
+
+        val topUp = selectCoverageBatches(stored + pool, criteria, minimumBatches = 3, stored = storedIds, newRequirementMinimumBatches = 1)
+        val fullFloor = selectCoverageBatches(stored + pool, criteria, minimumBatches = 3, stored = storedIds)
+
+        val (o2, o3) = listOf("o2", "o3").map { id -> criteria.requirements.single { it.id == id } }
+        assertEquals(setOf(o2, o3), topUp.newRequirements)
+        assertEquals(setOf(o2), topUp.loweredFloorRequirements, "a requirement nothing supports gets no floor to lower")
+        assertEquals(emptySet<ResolverCoverageRequirement>(), fullFloor.loweredFloorRequirements)
+        assertEquals(1, topUp.addedBatchIds.size)
+        assertEquals(emptySet<ResolverCoverageRequirement>(), topUp.underspreadRequirements)
+        assertEquals(3, fullFloor.addedBatchIds.size)
     }
 
     private fun criteria(minimums: Map<String, Int>) =

@@ -303,6 +303,48 @@ class ResolverTestSuite private constructor(
         return retaining(batches.filter { batch -> batch.poolBatch in definition.retainedBatches }.map(ResolverTestSuiteBatch::id))
     }
 
+    /** The newest generation that still holds batches; the stored batches are authoritative, so its config is the baseline for config drift. */
+    val latestStoredGeneration: ResolverTestSuiteGeneration
+        get() = generations.last { generation -> batches.any { batch -> batch.generation == generation.id } }
+
+    /** Whether this suite still holds exactly its definition's first-generation pool, or that pool's retained batches, with no batch dropped or added since. */
+    fun derivesFromDefinitionPool(): Boolean {
+        val generation = generations.singleOrNull() ?: return false
+        val poolBatches = definition.retainedBatches.ifEmpty { (1..definition.counts.schemas).map(::resolverTestBatchId) }
+        return generation.seed == definition.seed && generation.counts == definition.counts && batches.mapTo(mutableSetOf()) { it.poolBatch } == poolBatches.toSet()
+    }
+
+    /** The ID for a generation added after every recorded one, including generations whose batches were all dropped. */
+    fun nextGenerationId(): String = "g${(generations.maxOf { it.id.removePrefix("g").toInt() }) + 1}"
+
+    /**
+     * Adds the [poolBatches] positions of [generated], the pool of [generation], after the stored batches; stored entries keep
+     * their bytes, and an SDL already stored is shared rather than stored again.
+     */
+    fun appending(
+        generation: ResolverTestSuiteGeneration,
+        generated: List<ResolverTestBatch>,
+        poolBatches: Collection<String>,
+    ): ResolverTestSuite {
+        require(poolBatches.isNotEmpty()) { "Resolver test suite ${definition.id} generation ${generation.id} must add at least one batch" }
+        val numbered = definition.numberBatches(generated).filter { it.id in poolBatches }
+        val missing = poolBatches - numbered.mapTo(mutableSetOf()) { it.id }
+        require(missing.isEmpty()) { "Resolver test suite ${definition.id} generation ${generation.id} pool holds no batches $missing" }
+        require(generation.id !in generationsById) { "Resolver test suite ${definition.id} already holds generation ${generation.id}" }
+        val storedSdl = manifest.schemas.associateTo(linkedMapOf()) { schema -> schema.id to entries.getValue(sdlEntry(schema.id)) }
+        val sdlBySchema = LinkedHashMap(storedSdl)
+        val shards = linkedMapOf<String, ByteArray>()
+        val added = definition.encodeBatches(generation.id, numbered, sdlBySchema, shards)
+        val addedSchemas = (sdlBySchema - storedSdl.keys).map { (schemaId, sdl) -> ResolverTestSuiteSchema(schemaId, sdl.sha256Hash()) }
+        val appended =
+            manifest.copy(
+                generations = manifest.generations + generation,
+                schemas = manifest.schemas + addedSchemas,
+                batches = manifest.batches + added,
+            )
+        return of(definition, appended, entries + addedSchemas.associate { schema -> sdlEntry(schema.id) to sdlBySchema.getValue(schema.id) } + shards)
+    }
+
     fun parts(partBytes: Int = RESOLVER_TEST_SUITE_PART_BYTES): List<ByteArray> = writeResolverTestSuiteParts(entries, partBytes)
 
     fun writeTo(
@@ -324,17 +366,40 @@ class ResolverTestSuite private constructor(
     companion object {
         fun load(definition: ResolverTestSuiteDefinition): ResolverTestSuite = fromEntries(definition, readResolverTestSuiteParts(definition.id, PropertyTestJson::readResourceBytesOrNull))
 
+        /** Loads [definition]'s suite from archives under [resourcesRoot], as [writeTo] lays them out. */
+        fun load(
+            definition: ResolverTestSuiteDefinition,
+            resourcesRoot: Path,
+            checkConfigDrift: Boolean = true,
+        ): ResolverTestSuite =
+            fromEntries(
+                definition,
+                readResolverTestSuiteParts(definition.id, resourcesRoot),
+                checkConfigDrift,
+            )
+
         /** Validates archive [entries] holding [definition]'s suite in the current format. */
         fun fromEntries(
             definition: ResolverTestSuiteDefinition,
             entries: Map<String, ByteArray>,
+            checkConfigDrift: Boolean = true,
         ): ResolverTestSuite {
             val manifest = PropertyTestJson.mapper.readTree(definition.readEntry(entries, MANIFEST_ENTRY))
             val formatVersion = manifest.path("formatVersion").asInt()
             require(formatVersion == RESOLVER_TEST_SUITE_FORMAT_VERSION) {
                 "Resolver test suite ${definition.id} has manifest formatVersion $formatVersion; expected $RESOLVER_TEST_SUITE_FORMAT_VERSION; $FORMAT_HINT"
             }
-            return validated(definition, PropertyTestJson.mapper.treeToValue(manifest, ResolverTestSuiteManifest::class.java), entries)
+            val suite = validated(definition, PropertyTestJson.mapper.treeToValue(manifest, ResolverTestSuiteManifest::class.java), entries)
+            // Adding a generation is how a definition's new config gets recorded, so the maintenance tool loads before it matches.
+            if (checkConfigDrift) {
+                val latest = suite.latestStoredGeneration
+                val drift = definition.configDrift(latest)
+                require(drift.isEmpty()) {
+                    "Resolver test suite ${definition.id} definition sets ${drift.joinToString()} differently from its latest generation with batches, ${latest.id}; " +
+                        "add a generation with that config through ResolverTestSuiteMaintenance add, or restore the definition"
+                }
+            }
+            return suite
         }
 
         /** Stores every batch as the first generation, including batches that share a schema; their SDL is stored once. */
@@ -343,26 +408,34 @@ class ResolverTestSuite private constructor(
             generated: List<ResolverTestBatch>,
         ): ResolverTestSuite {
             val generation = ResolverTestSuiteGeneration.of(definition, FIRST_GENERATION_ID)
-            val shards = linkedMapOf<String, ByteArray>()
             val sdlBySchema = linkedMapOf<String, ByteArray>()
-            val batches =
-                definition.numberBatches(generated).map { (poolBatch, batch, ids) ->
-                    val batchId = generationBatchId(generation.id, poolBatch)
-                    val shard = ResolverTestShardCodec.encode(poolBatch, batch)
-                    val reencoded = ResolverTestShardCodec.encode(poolBatch, ResolverTestShardCodec.decode(poolBatch, shard.sdl, shard.json))
-                    check(reencoded.sdl.contentEquals(shard.sdl) && reencoded.json.contentEquals(shard.json)) {
-                        "Suite ${definition.id} batch $batchId does not round-trip through the shard codec"
-                    }
-                    check(sdlBySchema.getOrPut(ids.schema) { shard.sdl }.contentEquals(shard.sdl)) {
-                        "Suite ${definition.id} has distinct schemas whose IDs collide at ${ids.schema}"
-                    }
-                    shards[shardEntry(batchId)] = shard.json
-                    ResolverTestSuiteBatch(batchId, generation.id, poolBatch, ids.schema, shard.json.sha256Hash(), ids.registry, ids.queries)
-                }
+            val shards = linkedMapOf<String, ByteArray>()
+            val batches = definition.encodeBatches(generation.id, definition.numberBatches(generated), sdlBySchema, shards)
             val schemas = sdlBySchema.map { (schemaId, sdl) -> ResolverTestSuiteSchema(schemaId, sdl.sha256Hash()) }
             val manifest = definition.manifest(listOf(generation), schemas, batches)
             return of(definition, manifest, sdlBySchema.mapKeys { (schemaId, _) -> sdlEntry(schemaId) } + shards)
         }
+
+        /** Encodes [numbered] as [generationId] batches, adding each new SDL to [sdlBySchema] and each shard to [shards]. */
+        private fun ResolverTestSuiteDefinition.encodeBatches(
+            generationId: String,
+            numbered: List<NumberedResolverTestBatch>,
+            sdlBySchema: MutableMap<String, ByteArray>,
+            shards: MutableMap<String, ByteArray>,
+        ): List<ResolverTestSuiteBatch> =
+            numbered.map { (poolBatch, batch, ids) ->
+                val batchId = generationBatchId(generationId, poolBatch)
+                val shard = ResolverTestShardCodec.encode(poolBatch, batch)
+                val reencoded = ResolverTestShardCodec.encode(poolBatch, ResolverTestShardCodec.decode(poolBatch, shard.sdl, shard.json))
+                check(reencoded.sdl.contentEquals(shard.sdl) && reencoded.json.contentEquals(shard.json)) {
+                    "Suite $id batch $batchId does not round-trip through the shard codec"
+                }
+                check(sdlBySchema.getOrPut(ids.schema) { shard.sdl }.contentEquals(shard.sdl)) {
+                    "Suite $id has distinct schemas whose IDs collide at ${ids.schema}"
+                }
+                shards[shardEntry(batchId)] = shard.json
+                ResolverTestSuiteBatch(batchId, generationId, poolBatch, ids.schema, shard.json.sha256Hash(), ids.registry, ids.queries)
+            }
 
         private fun of(
             definition: ResolverTestSuiteDefinition,
@@ -389,7 +462,6 @@ class ResolverTestSuite private constructor(
                     "but its definition runs ${definition.fieldCheckerMode}/${definition.typeCheckerMode}; checker modes define a suite, so add a new suite for them"
             }
             val generationIds = manifest.generations.map(ResolverTestSuiteGeneration::id)
-            // Generations are only appended, so the last one is the newest and is the baseline for config drift.
             require(generationIds.isNotEmpty() && generationIds == generationIds.indices.map { index -> "g${index + 1}" }) {
                 "Resolver test suite ${definition.id} must list its generations in order as g1, g2, ...; it lists $generationIds"
             }
@@ -413,12 +485,6 @@ class ResolverTestSuite private constructor(
                 require(batch.queries.isNotEmpty() && batch.queries.allDistinct()) {
                     "Resolver test suite ${definition.id} batch ${batch.id} must list queries, each with a distinct ID"
                 }
-            }
-            val latest = manifest.generations.last()
-            val drift = definition.configDrift(latest)
-            require(drift.isEmpty()) {
-                "Resolver test suite ${definition.id} definition sets ${drift.joinToString()} differently from its latest generation ${latest.id}; " +
-                    "restore the definition, or materialize the suite again with --regenerate"
             }
             return ResolverTestSuite(definition, manifest, entries)
         }
@@ -460,6 +526,15 @@ internal fun generationBatchId(
     poolBatch: String,
 ): String = "$generation-$poolBatch"
 
+/** The pool position [generationBatchId] named, such as `b004` for `g2-b004`. */
+internal fun poolBatchOf(generationBatchId: String): String {
+    val parts = generationBatchId.split('-', limit = 2)
+    require(parts.size == 2 && parts[0].matches(GENERATION_ID)) { "Batch ID $generationBatchId is not <generation>-<pool position>" }
+    return parts[1]
+}
+
+private val GENERATION_ID = Regex("g[1-9][0-9]*")
+
 internal fun List<String>.allDistinct(): Boolean = toSet().size == size
 
 /** Part 1 is `<id>.zip`; a suite too large for one part continues in `<id>.part2.zip`, `<id>.part3.zip`, and so on. */
@@ -497,6 +572,19 @@ fun readResolverTestSuiteParts(
     return requireNotNull(entries.takeIf(Map<String, ByteArray>::isNotEmpty)) {
         "Missing resolver test suite resource ${suiteArchiveResource(suiteId)}; $MATERIALIZE_HINT"
     }
+}
+
+/** Reads [suiteId]'s archive parts from under [resourcesRoot], as [writeResolverTestSuiteArchives] lays them out. */
+fun readResolverTestSuiteParts(
+    suiteId: String,
+    resourcesRoot: Path,
+): Map<String, ByteArray> = readResolverTestSuiteParts(suiteId) { resource -> resourcesRoot.resolve(resource).takeIf(Files::exists)?.let(Files::readAllBytes) }
+
+/** Archive entries whose manifest records every generation's generator config through [transform]. */
+fun Map<String, ByteArray>.withGenerationConfig(transform: (GeneratorConfigData) -> GeneratorConfigData): Map<String, ByteArray> {
+    val manifest = PropertyTestJson.read<ResolverTestSuiteManifest>(getValue(MANIFEST_ENTRY).inputStream())
+    val generations = manifest.generations.map { generation -> generation.copy(generatorConfig = transform(generation.generatorConfig)) }
+    return this + (MANIFEST_ENTRY to PropertyTestJson.write(manifest.copy(generations = generations)).toByteArray())
 }
 
 /** Writes [entries] as [suiteId]'s archive parts under [resourcesRoot], deleting trailing parts left by a larger earlier archive. */
