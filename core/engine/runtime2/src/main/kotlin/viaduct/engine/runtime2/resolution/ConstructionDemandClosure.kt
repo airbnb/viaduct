@@ -9,6 +9,7 @@ import viaduct.engine.runtime2.model.ObjectSelection
 import viaduct.engine.runtime2.model.ObjectSelectionForest
 import viaduct.engine.runtime2.model.PathComponent
 import viaduct.engine.runtime2.model.ResolverOccurrenceId
+import viaduct.engine.runtime2.model.Selection
 import viaduct.engine.runtime2.model.SelectionForest
 import viaduct.engine.runtime2.model.VariableInstanceId
 import viaduct.engine.runtime2.model.concatenateSelectionForests
@@ -321,6 +322,10 @@ internal data class NewKeyInclusions(
     val checkerKeys: List<Pair<ObjectEngineResult.ObjectKey, InclusionCondition>>,
 )
 
+/**
+ * Records this demand's selections in the occurrence's resolver and checker contexts and returns the keys whose inclusions are new.
+ * Mutates [resolverContexts], [checkerContexts] and [expansionState].
+ */
 internal fun Demand<SelectionForest>.newKeyInclusions(
     world: Assumptions,
     occurrence: OEROccurrence,
@@ -332,58 +337,36 @@ internal fun Demand<SelectionForest>.newKeyInclusions(
 ): NewKeyInclusions {
     val resolverKeys = mutableListOf<Pair<ObjectEngineResult.ObjectKey, InclusionCondition>>()
     val checkerKeys = mutableListOf<Pair<ObjectEngineResult.ObjectKey, InclusionCondition>>()
-    val type = occurrence.target.type
-
-    fun processResolverKey(
-        key: ObjectEngineResult.ObjectKey,
-        inclusion: InclusionCondition
-    ) {
-        if (key.field !in world.resolverRegistry || !requiresStandardResolution(key)) return
-        val resolverContext = resolverContexts.getOrPut(key) { createResolverContext(world, occurrence, key, engineExecutionContext) }
-        if (key is ObjectEngineResult.GroundKey && key.arguments.argumentsContainErrorValue()) return
-        if (inclusion === InclusionCondition.Never || !resolverContext.accumulatedKeyInclusions.add(inclusion)) return
-        if (resolverContext.accumulatedKeyInclusions.size == 1) {
-            expansionState.register(occurrence.root, key, checker = false, resolverContext.variableDefinitions)
-        }
-        resolverKeys += key to inclusion
-    }
-
-    fun processCheckerKey(
-        key: ObjectEngineResult.ObjectKey,
-        inclusion: InclusionCondition
-    ) {
-        if (key is ObjectEngineResult.ParentKey) return
-        val checker = world.resolverRegistry.fieldChecker(key.field) ?: return
-        if (inclusion === InclusionCondition.Never) return
-        val checkerContext = checkerContexts.getOrPut(key) {
-            CheckerContext(checker, checker.instantiateFragmentsAt(occurrence.root, occurrence.coordinate(key))).also { context ->
-                expansionState.register(
-                    occurrence.root,
-                    key,
-                    checker = true,
-                    context.fragments.objectFragment.variableDefinitions + context.fragments.queryFragment.variableDefinitions,
-                )
-            }
-        }
-        if (key is ObjectEngineResult.GroundKey && key.arguments.argumentsContainErrorValue()) return
-        if (checkerContext.accumulatedKeyInclusions.add(inclusion)) checkerKeys += key to inclusion
-    }
+    val includeResolverKey = resolverKeyStep(
+        world = world,
+        occurrence = occurrence,
+        resolverContexts = resolverContexts,
+        expansionState = expansionState,
+        requiresStandardResolution = requiresStandardResolution,
+        engineExecutionContext = engineExecutionContext,
+        newKeys = resolverKeys,
+    )
+    val includeCheckerKey = checkerKeyStep(
+        world = world,
+        occurrence = occurrence,
+        checkerContexts = checkerContexts,
+        expansionState = expansionState,
+        newKeys = checkerKeys,
+    )
 
     checked.forEach { selection ->
-        if (type !in selection.possibleTypes) return@forEach
-        val key = selection.objectKey(type)
-        val inclusion = selection.inclusionCondition
-        processResolverKey(key, inclusion)
-        processCheckerKey(key, inclusion)
+        includeResolverKey(selection)
+        includeCheckerKey(selection)
     }
-    unchecked.forEach { selection ->
-        if (type !in selection.possibleTypes) return@forEach
-        val key = selection.objectKey(type)
-        processResolverKey(key, selection.inclusionCondition)
-    }
+    unchecked.forEach(includeResolverKey)
+
     return NewKeyInclusions(resolverKeys, checkerKeys)
 }
 
+/**
+ * Records this demand's selections in the occurrence's resolver contexts and returns the keys whose resolver inclusions are new.
+ * Mutates [resolverContexts] and [expansionState].
+ */
 internal fun Demand<SelectionForest>.newResolverKeyInclusions(
     world: Assumptions,
     occurrence: OEROccurrence,
@@ -393,27 +376,22 @@ internal fun Demand<SelectionForest>.newResolverKeyInclusions(
     engineExecutionContext: EngineExecutionContext?,
 ): List<Pair<ObjectEngineResult.ObjectKey, InclusionCondition>> =
     buildList {
-        values.forEach { selection ->
-            if (occurrence.target.type !in selection.possibleTypes) return@forEach
-            val key = selection.objectKey(occurrence.target.type)
-            val inclusion = selection.inclusionCondition
-            if (key.field !in world.resolverRegistry || !requiresStandardResolution(key)) {
-                return@forEach
-            }
-            val resolverContext = resolverContexts.getOrPut(key) { createResolverContext(world, occurrence, key, engineExecutionContext) }
-            if (key is ObjectEngineResult.GroundKey && key.arguments.argumentsContainErrorValue()) {
-                return@forEach
-            }
-            if (inclusion === InclusionCondition.Never || !resolverContext.accumulatedKeyInclusions.add(inclusion)) {
-                return@forEach
-            }
-            if (resolverContext.accumulatedKeyInclusions.size == 1) {
-                expansionState.register(occurrence.root, key, checker = false, resolverContext.variableDefinitions)
-            }
-            add(key to inclusion)
-        }
+        val includeResolverKey = resolverKeyStep(
+            world = world,
+            occurrence = occurrence,
+            resolverContexts = resolverContexts,
+            expansionState = expansionState,
+            requiresStandardResolution = requiresStandardResolution,
+            engineExecutionContext = engineExecutionContext,
+            newKeys = this,
+        )
+        values.forEach(includeResolverKey)
     }
 
+/**
+ * Records this demand's checked selections in the occurrence's checker contexts and returns the keys whose checker inclusions are new.
+ * Mutates [checkerContexts] and [expansionState].
+ */
 internal fun Demand<SelectionForest>.newCheckerKeyInclusions(
     world: Assumptions,
     occurrence: OEROccurrence,
@@ -421,26 +399,88 @@ internal fun Demand<SelectionForest>.newCheckerKeyInclusions(
     expansionState: SymbolicExpansionState,
 ): List<Pair<ObjectEngineResult.ObjectKey, InclusionCondition>> =
     buildList {
-        checked.forEach { selection ->
-            if (occurrence.target.type !in selection.possibleTypes) return@forEach
-            val key = selection.objectKey(occurrence.target.type)
-            val inclusion = selection.inclusionCondition
-            if (key is ObjectEngineResult.ParentKey) return@forEach
-            val checker = world.resolverRegistry.fieldChecker(key.field) ?: return@forEach
-            if (inclusion === InclusionCondition.Never) return@forEach
-            val checkerContext = checkerContexts.getOrPut(key) {
-                CheckerContext(checker, checker.instantiateFragmentsAt(occurrence.root, occurrence.coordinate(key))).also { context ->
-                    expansionState.register(
-                        occurrence.root,
-                        key,
-                        checker = true,
-                        context.fragments.objectFragment.variableDefinitions + context.fragments.queryFragment.variableDefinitions,
-                    )
-                }
-            }
-            if (key is ObjectEngineResult.GroundKey && key.arguments.argumentsContainErrorValue()) return@forEach
-            if (checkerContext.accumulatedKeyInclusions.add(inclusion)) add(key to inclusion)
+        val includeCheckerKey = checkerKeyStep(
+            world = world,
+            occurrence = occurrence,
+            checkerContexts = checkerContexts,
+            expansionState = expansionState,
+            newKeys = this,
+        )
+        checked.forEach(includeCheckerKey)
+    }
+
+/**
+ * Returns a step that records a selection's inclusion in its key's [ResolverContext] and appends the key to [newKeys] when that inclusion is new and satisfiable.
+ * The step mutates [resolverContexts] and [expansionState], and reserves a context for every key with a standard resolver, even when it rejects the inclusion.
+ */
+private fun resolverKeyStep(
+    world: Assumptions,
+    occurrence: OEROccurrence,
+    resolverContexts: MutableMap<ObjectEngineResult.ObjectKey, ResolverContext>,
+    expansionState: SymbolicExpansionState,
+    requiresStandardResolution: (ObjectEngineResult.ObjectKey) -> Boolean,
+    engineExecutionContext: EngineExecutionContext?,
+    newKeys: MutableList<Pair<ObjectEngineResult.ObjectKey, InclusionCondition>>,
+): (Selection) -> Unit =
+    fun(selection: Selection) {
+        val type = occurrence.target.type
+        if (type !in selection.possibleTypes) return
+        val key = selection.objectKey(type)
+        val inclusion = selection.inclusionCondition
+
+        val hasStandardResolver = key.field in world.resolverRegistry && requiresStandardResolution(key)
+        if (!hasStandardResolver) return
+
+        // Reserve the key's context before rejecting the inclusion, so finalization retains excluded and error keys.
+        val resolverContext = resolverContexts.getOrPut(key) {
+            createResolverContext(world, occurrence, key, engineExecutionContext)
         }
+
+        val hasErrorArguments = key is ObjectEngineResult.GroundKey && key.arguments.argumentsContainErrorValue()
+        if (hasErrorArguments || inclusion === InclusionCondition.Never) return
+        val isNewInclusion = resolverContext.accumulatedKeyInclusions.add(inclusion)
+        if (!isNewInclusion) return
+
+        val isFirstInclusion = resolverContext.accumulatedKeyInclusions.size == 1
+        if (isFirstInclusion) {
+            expansionState.register(occurrence.root, key, checker = false, resolverContext.variableDefinitions)
+        }
+        newKeys += key to inclusion
+    }
+
+/**
+ * Returns a step that records a selection's inclusion in its key's [CheckerContext] and appends the key to [newKeys] when that inclusion is new.
+ * The step mutates [checkerContexts] and [expansionState], and reserves a context for every checked key with a satisfiable inclusion, even when the key's arguments contain an error.
+ */
+private fun checkerKeyStep(
+    world: Assumptions,
+    occurrence: OEROccurrence,
+    checkerContexts: MutableMap<ObjectEngineResult.ObjectKey, CheckerContext>,
+    expansionState: SymbolicExpansionState,
+    newKeys: MutableList<Pair<ObjectEngineResult.ObjectKey, InclusionCondition>>,
+): (Selection) -> Unit =
+    fun(selection: Selection) {
+        val type = occurrence.target.type
+        if (type !in selection.possibleTypes) return
+        val key = selection.objectKey(type)
+        val inclusion = selection.inclusionCondition
+
+        if (key is ObjectEngineResult.ParentKey) return
+        val checker = world.resolverRegistry.fieldChecker(key.field) ?: return
+        if (inclusion === InclusionCondition.Never) return
+
+        // Reserve the key's context and register its checker for expansion before rejecting error arguments, so finalization retains error keys.
+        val checkerContext = checkerContexts.getOrPut(key) {
+            val fragments = checker.instantiateFragmentsAt(occurrence.root, occurrence.coordinate(key))
+            val variableDefinitions = fragments.objectFragment.variableDefinitions + fragments.queryFragment.variableDefinitions
+            expansionState.register(occurrence.root, key, checker = true, variableDefinitions)
+            CheckerContext(checker, fragments)
+        }
+
+        val hasErrorArguments = key is ObjectEngineResult.GroundKey && key.arguments.argumentsContainErrorValue()
+        if (hasErrorArguments) return
+        val isNewInclusion = checkerContext.accumulatedKeyInclusions.add(inclusion)
+        if (isNewInclusion) newKeys += key to inclusion
     }
 
 private fun List<Pair<ObjectEngineResult.ObjectKey, InclusionCondition>>.resolverInputDemand(
