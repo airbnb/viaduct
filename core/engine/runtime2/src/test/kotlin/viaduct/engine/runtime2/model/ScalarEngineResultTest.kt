@@ -1,5 +1,7 @@
 package viaduct.engine.runtime2.model
 
+import java.time.LocalTime
+import java.time.OffsetTime
 import kotlin.test.assertIs
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -20,10 +22,33 @@ class ScalarEngineResultTest {
           backing: BackingData
           int: Int
           byte: Byte
+          time: Time
+          dateTime: DateTime
           jsons: [JSON]
         }
         """.trimIndent(),
     ).schema
+
+    @Test
+    fun `Time scalar values retain their offset and precision across input output and result domains`() {
+        val type = schema.requireObjectField("Query", "time").outputType
+        val scalar = type.baseTypeDef as ViaductSchema.Scalar
+        for (text in listOf("03:04:05Z", "10:15:30.123456789+01:00", "23:59:59.987654321-05:30")) {
+            val value = OffsetTime.parse(text)
+            assertTrue(value.conformsToScalarInput("Time"))
+            assertTrue(value.conformsToOutputSchemaType(type))
+            assertSame(value, value.toScalarInput("Time"))
+            val result = value.toEngineResult(scalar)
+            assertSame(value, result)
+            assertTrue(result.conformsToResultSchemaType(type))
+            assertSame(value, result.toEngineOutputData(scalar))
+            assertSame(value, result.toEngineSimpleData(scalar))
+            assertFalse(result.conformsToResultSchemaType(schema.requireObjectField("Query", "dateTime").outputType))
+        }
+        assertFalse(LocalTime.NOON.conformsToScalarInput("Time"))
+        assertThrows<ClassCastException> { LocalTime.NOON.toScalarInput("Time") }
+        assertThrows<ClassCastException> { "10:15:30+01:00".toScalarInput("Time") }
+    }
 
     @Test
     fun `scalar wrappers distinguish JSON and backing payloads from GraphQL containers`() {

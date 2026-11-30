@@ -1,16 +1,40 @@
 package viaduct.engine.runtime2.schema
 
+import graphql.GraphQLContext
+import graphql.Scalars.GraphQLString
+import graphql.language.StringValue
 import graphql.parser.Parser
+import graphql.schema.Coercing
+import graphql.schema.CoercingParseValueException
+import graphql.schema.GraphQLArgument
+import graphql.schema.GraphQLFieldDefinition
+import graphql.schema.GraphQLInputObjectField
+import graphql.schema.GraphQLInputObjectType
+import graphql.schema.GraphQLInputType
+import graphql.schema.GraphQLList
+import graphql.schema.GraphQLObjectType
+import graphql.schema.GraphQLScalarType
+import graphql.schema.GraphQLSchema
+import graphql.schema.InputValueWithState
+import graphql.schema.idl.RuntimeWiring
+import graphql.schema.idl.SchemaGenerator
 import graphql.schema.idl.SchemaParser
 import graphql.schema.idl.UnExecutableSchemaGenerator
 import java.math.BigDecimal
 import java.math.BigInteger
+import java.time.Instant
+import java.time.LocalDate
+import java.time.OffsetDateTime
+import java.time.OffsetTime
 import java.util.Collections
 import java.util.IdentityHashMap
+import java.util.Locale
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.DynamicTest
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.TestFactory
 import org.junit.jupiter.api.assertThrows
 import viaduct.engine.runtime2.bootstrap.fromObjectField
 import viaduct.engine.runtime2.bootstrap.fromQueryField
@@ -27,6 +51,237 @@ import viaduct.engine.runtime2.model.testing.fromSDL
 import viaduct.engine.runtime2.model.usedVariables
 
 class FragmentSelectionParsingTest {
+    @Test
+    fun `Time scalar bindings normalize strings and preserve canonical values`() {
+        val times = ViaductAndGJSchema.fromSDL("type Query { echo(value: Time): String }")
+        for (text in listOf("03:04:05Z", "10:15:30.123456789+01:00", "23:59:59.987654321-05:30")) {
+            val expected = OffsetTime.parse(text)
+            for (value in listOf(text, expected)) {
+                val (_, selections) = times.materializeSelectionsFrom(
+                    "fragment Input on Query { echo(value: \$value) }",
+                    bindings = mapOf("value" to value),
+                )
+                assertEquals(mapOf("value" to expected), selections.single().key.arguments.fieldExpressions())
+            }
+        }
+        assertThrows<CoercingParseValueException> {
+            times.materializeSelectionsFrom("fragment Input on Query { echo(value: \$value) }", bindings = mapOf("value" to "invalid"))
+        }
+    }
+
+    @Test
+    fun `bound variables normalize dates recursively while retaining canonical input values`() {
+        val dates = ViaductAndGJSchema.fromSDL(
+            """
+            type Query { dates(input: [TripInput!]!): String }
+            input TripInput { dateRange: DateRange! }
+            input DateRange { start: Date! end: Date! }
+            """.trimIndent(),
+        )
+        val start = LocalDate.of(2026, 11, 19)
+        val end = LocalDate.of(2026, 11, 23)
+        val expected = mapOf("input" to listOf(mapOf("dateRange" to mapOf("start" to start, "end" to end))))
+        for ((startValue, endValue) in listOf(start.toString() to end.toString(), start to end)) {
+            val bindings = mapOf(
+                "input" to listOf(mapOf("dateRange" to mapOf("start" to startValue, "end" to endValue))),
+                "start" to startValue,
+                "end" to endValue,
+            )
+            for (selection in listOf("dates(input: \$input)", "dates(input: [{dateRange: {start: \$start, end: \$end}}])")) {
+                val fragment = dates.specFragmentFromDocument(
+                    Parser.parse("fragment Dates on Query { $selection }"),
+                    bindings = bindings,
+                ).fragment
+                assertEquals(expected, fragment.subselections.single().key.arguments.fieldExpressions())
+            }
+        }
+    }
+
+    @Test
+    fun `bound variables use schema directed representations for supported scalar inputs`() {
+        val date = LocalDate.of(2026, 11, 19)
+        val instant = Instant.parse("2026-11-19T12:34:56Z")
+        val cases = listOf(
+            Triple("Int", 3, 3),
+            Triple("Float", 3, 3.0),
+            Triple("Float", 3.0, 3.0),
+            Triple("Float", 2.5f, 2.5),
+            Triple("Float", 16093.44f, 16093.44),
+            Triple("Boolean", true, true),
+            Triple("String", "text", "text"),
+            Triple("ID", 3, "3"),
+            Triple("ID", "id", "id"),
+            Triple("Byte", "3", 3.toByte()),
+            Triple("Byte", 3.toByte(), 3.toByte()),
+            Triple("Short", "3", 3.toShort()),
+            Triple("Short", 3.toShort(), 3.toShort()),
+            Triple("Long", "3", 3L),
+            Triple("Long", 3L, 3L),
+            Triple("Long", 3, 3L),
+            Triple("BigInteger", "12345678901234567890", BigInteger("12345678901234567890")),
+            Triple("BigInteger", BigInteger.TEN, BigInteger.TEN),
+            Triple("BigDecimal", "1.25", BigDecimal("1.25")),
+            Triple("BigDecimal", BigDecimal.TEN, BigDecimal.TEN),
+            Triple("Date", date.toString(), date),
+            Triple("Date", date, date),
+            Triple("DateTime", instant.toString(), instant),
+            Triple("DateTime", instant, instant),
+            Triple("DateTime", OffsetDateTime.parse("2026-11-19T14:34:56+02:00"), instant),
+            Triple("Time", "10:15:30+01:00", OffsetTime.parse("10:15:30+01:00")),
+            Triple("Time", OffsetTime.parse("10:15:30+01:00"), OffsetTime.parse("10:15:30+01:00")),
+        )
+        for ((type, value, expected) in cases) {
+            val scalarSchemas = ViaductAndGJSchema.fromSDL("type Query { echo(value: $type): String }")
+            val (_, selections) = scalarSchemas.materializeSelectionsFrom(
+                "fragment Input on Query { echo(value: \$value) }",
+                bindings = mapOf("value" to value),
+            )
+            assertEquals(mapOf("value" to expected), selections.single().key.arguments.fieldExpressions(), "$type: $value")
+        }
+    }
+
+    @Test
+    fun `bound input objects coerce Kotlin Float and Int leaves to their GraphQL scalars`() {
+        val requests = ViaductAndGJSchema.fromSDL(
+            "type Query { search(request: Request): String } input Request { radius: Float guests: Int priceMin: Long limit: Int }",
+        )
+        val (_, selections) = requests.materializeSelectionsFrom(
+            "fragment Search on Query { search(request: \$request) }",
+            bindings = mapOf("request" to mapOf("radius" to 16093.44f, "guests" to 2, "priceMin" to 50, "limit" to 16)),
+        )
+        assertEquals(
+            mapOf("request" to mapOf("radius" to 16093.44, "guests" to 2, "priceMin" to 50L, "limit" to 16)),
+            selections.single().key.arguments.fieldExpressions(),
+        )
+    }
+
+    @Test
+    fun `bound input objects reject unknown fields and retain defaults and singleton lists`() {
+        val inputs = ViaductAndGJSchema.fromSDL(
+            "type Query { echo(value: Input): String } input Input { values: [Long!]! label: String = \"default\" }",
+        )
+        val type = inputs.graphQLSchema.queryType.getFieldDefinition("echo").getArgument("value").type
+        assertThrows<IllegalArgumentException> {
+            canonicalizeBoundInputValue(type, mapOf("values" to listOf(1L), "unknown" to true), inputs.loweredSchema)
+        }
+        val (_, selections) = inputs.materializeSelectionsFrom(
+            "fragment Input on Query { echo(value: \$value) }",
+            bindings = mapOf("value" to mapOf("values" to "3")),
+        )
+        assertEquals(
+            mapOf("value" to mapOf("values" to listOf(3L), "label" to "default")),
+            selections.single().key.arguments.fieldExpressions(),
+        )
+    }
+
+    @Test
+    fun `bound variables reject invalid dates and non null values`() {
+        val dates = ViaductAndGJSchema.fromSDL("type Query { echo(value: Date!): String }")
+        assertThrows<CoercingParseValueException> {
+            dates.materializeSelectionsFrom("fragment Input on Query { echo(value: \$value) }", bindings = mapOf("value" to "not-a-date"))
+        }
+        assertThrows<ClassCastException> {
+            dates.materializeSelectionsFrom("fragment Input on Query { echo(value: \$value) }", bindings = mapOf("value" to null))
+        }
+    }
+
+    @Test
+    fun `schema defaults distinguish literal external and already coerced values`() {
+        val dates = ViaductAndGJSchema.fromSDL("type Query { echo(value: Date): String }")
+        val type = dates.graphQLSchema.queryType.getFieldDefinition("echo").getArgument("value").type
+        val date = LocalDate.of(2026, 11, 19)
+        for (value in listOf(
+            InputValueWithState.newLiteralValue(StringValue(date.toString())),
+            InputValueWithState.newExternalValue(date.toString()),
+            InputValueWithState.newInternalValue(date),
+        )) {
+            assertEquals(date, decodeInputValue(type, value, emptyMap(), dates.loweredSchema))
+        }
+        assertThrows<ClassCastException> {
+            decodeInputValue(type, InputValueWithState.newInternalValue(date.toString()), emptyMap(), dates.loweredSchema)
+        }
+        assertThrows<IllegalArgumentException> {
+            decodeInputValue(type, InputValueWithState.NOT_SET, emptyMap(), dates.loweredSchema)
+        }
+    }
+
+    @TestFactory
+    fun `programmatic temporal defaults survive schema loading and fragment parsing`(): List<DynamicTest> {
+        val cases = listOf(
+            Triple("Date", "2026-11-19", LocalDate.of(2026, 11, 19)),
+            Triple("DateTime", "2026-11-19T12:34:56.123456789Z", Instant.parse("2026-11-19T12:34:56.123456789Z")),
+            Triple("Time", "10:15:30.123456789-05:30", OffsetTime.parse("10:15:30.123456789-05:30")),
+        )
+        return cases.flatMap { (typeName, text, canonical) ->
+            val scalar = ViaductAndGJSchema.fromSDL("type Query { echo(value: $typeName): String }")
+                .graphQLSchema.getType(typeName) as GraphQLScalarType
+            listOf(text, canonical).flatMap { value ->
+                listOf(false, true).map { isList ->
+                    val description = "$typeName ${value.javaClass.simpleName} ${if (isList) "list" else "scalar"}"
+                    DynamicTest.dynamicTest(description) {
+                        val type: GraphQLInputType = if (isList) GraphQLList.list(scalar) else scalar
+                        val default: Any = if (isList) listOf(value, null) else value
+                        val expected: Any = if (isList) listOf(canonical, null) else canonical
+                        val argument = GraphQLArgument.newArgument()
+                            .name("value").type(type).defaultValueProgrammatic(default).build()
+                        val input = GraphQLInputObjectType.newInputObject().name("Input")
+                            .field(
+                                GraphQLInputObjectField.newInputObjectField()
+                                    .name("value").type(type).defaultValueProgrammatic(default),
+                            ).build()
+                        val query = GraphQLObjectType.newObject().name("Query")
+                            .field(GraphQLFieldDefinition.newFieldDefinition().name("echo").type(GraphQLString).argument(argument))
+                            .field(
+                                GraphQLFieldDefinition.newFieldDefinition().name("echoInput").type(GraphQLString)
+                                    .argument(GraphQLArgument.newArgument().name("input").type(input)),
+                            ).build()
+                        val source = GraphQLSchema.newSchema().query(query).build()
+
+                        val schemas = ViaductAndGJSchema.fromGraphQLSchema(source)
+                        val (_, selections) = schemas.materializeSelectionsFrom("fragment Defaults on Query { echo echoInput(input: {}) }")
+                        val arguments = buildMap {
+                            selections.forEach { put(it.key.field.name, it.key.arguments.fieldExpressions()) }
+                        }
+
+                        assertEquals(mapOf("value" to expected), arguments.getValue("echo"))
+                        assertEquals(mapOf("input" to mapOf("value" to expected)), arguments.getValue("echoInput"))
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `operation arguments are not parsed again after GraphQL Java variable coercion`() {
+        val reference = ViaductAndGJSchema.fromSDL("type Query { echo(value: DateTime): String }")
+        val original = reference.graphQLSchema.getType("DateTime") as GraphQLScalarType
+        @Suppress("UNCHECKED_CAST")
+        val coercing = original.coercing as Coercing<Any, Any>
+        val parsed = mutableListOf<Any>()
+        val observed = original.transform { scalar ->
+            scalar.coercing(object : Coercing<Any, Any> by coercing {
+                override fun parseValue(
+                    input: Any,
+                    graphQLContext: GraphQLContext,
+                    locale: Locale
+                ): Any? {
+                    parsed += input
+                    return coercing.parseValue(input, graphQLContext, locale)
+                }
+            })
+        }
+        val dates = ViaductAndGJSchema.fromGraphQLSchema(
+            SchemaGenerator().makeExecutableSchema(
+                SchemaParser().parse("scalar DateTime type Query { echo(value: DateTime): String }"),
+                RuntimeWiring.newRuntimeWiring().scalar(observed).build(),
+            ),
+        )
+        val raw = "2026-11-19T14:34:56+02:00"
+        val selections = dates.operationSelectionsFrom("query(\$value: DateTime) { echo(value: \$value) }", mapOf("value" to raw))
+        assertEquals(listOf(raw), parsed)
+        assertEquals(mapOf("value" to Instant.parse("2026-11-19T12:34:56Z")), selections.single().key.arguments.fieldExpressions())
+    }
+
     @Test
     fun `shared fragments below fields retain bounded selection structure`() {
         val nestedSchemas = ViaductAndGJSchema.fromSDL("type Query { value: Value } type Value { left: Value right: Value text: String }")
@@ -183,7 +438,12 @@ class FragmentSelectionParsingTest {
             listOf(listOf(1, 2), null),
         )
         for (value in values) {
-            assertEquals(value, decodeExternalInputValue(type, value, jsonSchemas.loweredSchema))
+            assertEquals(value, canonicalizeBoundInputValue(type, value, jsonSchemas.loweredSchema))
+            val (_, selections) = jsonSchemas.materializeSelectionsFrom(
+                "fragment Json on Query { echo(value: \$value) }",
+                bindings = mapOf("value" to value),
+            )
+            assertEquals(mapOf("value" to value), selections.single().key.arguments.fieldExpressions())
         }
     }
 
@@ -377,10 +637,10 @@ class FragmentSelectionParsingTest {
     @Test
     fun `bindings accept input data not symbolic variables or argument errors`() {
         for (invalid in listOf(ArgumentResolutionError, Arguments.Variable.of(owner, "other"))) {
-            assertThrows<ClassCastException> {
+            assertThrows<CoercingParseValueException> {
                 schemas.materializeSelectionsFrom("fragment Input on Query { echo(value: \$value) }", bindings = mapOf("value" to invalid))
             }
-            assertThrows<ClassCastException> {
+            assertThrows<CoercingParseValueException> {
                 schemas.materializeSelectionsFrom(
                     "fragment Input on Query { nested(value: \$value) }",
                     bindings = mapOf("value" to mapOf("values" to listOf(invalid))),

@@ -26,7 +26,6 @@ import java.util.IdentityHashMap
 import java.util.Locale
 import viaduct.engine.api.FieldDirectives
 import viaduct.engine.runtime2.model.Arguments
-import viaduct.engine.runtime2.model.EngineInputData
 import viaduct.engine.runtime2.model.Fragment
 import viaduct.engine.runtime2.model.InclusionCondition
 import viaduct.engine.runtime2.model.MaterializeSelectionForest
@@ -50,7 +49,7 @@ import viaduct.graphql.utils.SelectionsParserUtils
 internal class GJSelectionParser(
     private val sourceSchema: GraphQLSchema,
     private val schema: ViaductSchema,
-    private val variableValues: Map<String, EngineInputData?>,
+    private val variableValues: Map<String, BoundInputData?>,
     private val variableTarget: ResolverTarget? = null,
     private val preserveSourceResponseKeys: Boolean = false,
 ) {
@@ -129,7 +128,7 @@ internal class GJSelectionParser(
             decodeSelectionSet(
                 selectionSet = definition.selectionSet,
                 typeInScope = graphQLTypeCondition,
-                argumentDecoder = LiteralArgumentDecoder(),
+                argumentDecoder = FragmentArgumentDecoder(),
                 mode = TranslationMode.INTERNAL_FRAGMENT,
                 fragmentsByName = fragmentsByName,
             )
@@ -327,7 +326,7 @@ internal class GJSelectionParser(
         INTERNAL_FRAGMENT,
     }
 
-    private inner class LiteralArgumentDecoder : ArgumentDecoder() {
+    private inner class FragmentArgumentDecoder : ArgumentDecoder() {
         override fun decode(
             field: Field,
             fieldDefinition: GraphQLFieldDefinition,
@@ -339,7 +338,7 @@ internal class GJSelectionParser(
                     when {
                         suppliedArgument != null ->
                             argumentDefinition.name to
-                                decodeLiteral(
+                                decodeArgumentAst(
                                     type = argumentDefinition.type,
                                     value = suppliedArgument.value,
                                     variableValues = variableValues,
@@ -429,8 +428,9 @@ internal class GJSelectionParser(
                     if (argumentDefinition.name !in values) {
                         null
                     } else {
+                        // GraphQL Java already coerced these arguments; only adapt their engine representation.
                         argumentDefinition.name to
-                            decodeExternalInputValue(
+                            adaptCoercedInputValue(
                                 type = argumentDefinition.type,
                                 value = values[argumentDefinition.name],
                                 schema = schema,

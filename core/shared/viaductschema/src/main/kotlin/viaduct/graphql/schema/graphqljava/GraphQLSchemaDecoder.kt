@@ -119,8 +119,8 @@ internal class GraphQLSchemaDecoder(
         val appliedArg = appliedDirective.getArgument(argDef.name)
         val type = decodeTypeExpr(argDef.type)
         val convertedValue = when {
-            appliedArg != null -> ValueConverter.convert(type, appliedArg.argumentValue)
-            argDef.hasSetDefaultValue() -> ValueConverter.convert(type, argDef.argumentDefaultValue)
+            appliedArg != null -> ValueConverter.convert(argDef.type, appliedArg.argumentValue)
+            argDef.hasSetDefaultValue() -> ValueConverter.convert(argDef.type, argDef.argumentDefaultValue)
             else -> null
         }
         return convertedValue ?: ViaductSchema.NULL.also {
@@ -143,7 +143,7 @@ internal class GraphQLSchemaDecoder(
 
     fun decodeDefaultValue(arg: GraphQLArgument): ViaductSchema.Literal? =
         if (arg.hasSetDefaultValue()) {
-            ValueConverter.convert(decodeTypeExpr(arg.type), arg.argumentDefaultValue)
+            ValueConverter.convert(arg.type, arg.argumentDefaultValue)
         } else {
             null
         }
@@ -311,7 +311,7 @@ internal class GraphQLSchemaDecoder(
     ): SchemaWithData.Field {
         val hasDefault = fieldDef.hasSetDefaultValue()
         val defaultValue = if (hasDefault) {
-            ValueConverter.convert(decodeTypeExpr(fieldDef.type), fieldDef.inputFieldDefaultValue)
+            ValueConverter.convert(fieldDef.type, fieldDef.inputFieldDefaultValue)
         } else {
             null
         }

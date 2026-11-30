@@ -87,7 +87,7 @@ Configured resolver instrumentation currently uses `InstrumentedEngineObjectData
 
 `ExecutorVariableDeclarations` consumes argument, object-field, Query-field, and function-provider declarations from a field executor. It compiles `FromArgument`, `FromObjectField`, `FromQueryField`, and `FromProvider` definitions through the same main-source fragment and path construction used by Runtime2 registries. Object and Query provider identity remains explicit even when both fragments contain identical paths.
 
-Every variable used by either fragment requires exactly one declaration. Missing, unused, overlapping, or duplicate declarations fail registry construction. A function variables provider runs once per active resolver occurrence, must return exactly its declared names, and may supply variables consumed by either fragment. Function providers with their own additional required selections remain outside the supported declarative SPI.
+Every variable used by either fragment requires exactly one declaration. Missing, unused, overlapping, or duplicate declarations fail registry construction. A function variables provider runs once per active resolver occurrence, must return exactly its declared names, and may supply variables consumed by either fragment. Engine2 infers each provider variable's input type from its usages in the declaring selection sets, as the `runtime` engine does. Provider values use the same canonicalization as bound `ctx.query` variables, including parsing non-canonical scalar leaves with the registered coercer. A variable whose inferred types differ across selection sets keeps its raw value. Function providers with their own additional required selections remain outside the supported declarative SPI.
 
 Lossy abstract-type traversal in a provider path is rejected through the production-facing `InvalidVariableException`. Runtime inclusion conditions remain attached to compiled path elements so an excluded path binds null without reading its OER cell.
 
@@ -132,7 +132,7 @@ The execution layer supports:
 - field- and type-checker dispatchers, including named inputs, supported variable definitions, execution conditions, denial, and errors;
 - object- and Query-rooted required selections, aliases, arguments, fragments, transitive demand, and occurrence-local variables;
 - `FromArgument`, supported singular `FromObjectField` and `FromQueryField` paths, and no-RSS function providers;
-- synchronous scalar, enum, list, object, error, node-reference, and root-field-reference outputs, including `Byte`, `Short`, `Long`, `BigInteger`, `BigDecimal`, `Date`, `DateTime`, `JSON`, and opaque internal `BackingData`;
+- synchronous scalar, enum, list, object, error, node-reference, and root-field-reference outputs, including `Byte`, `Short`, `Long`, `BigInteger`, `BigDecimal`, `Date`, `DateTime`, `Time`, `JSON`, and opaque internal `BackingData`;
 - namespace traversal, built-in `Query.node` and `Query.nodes`, and canonical `__typename` lowering;
 - scoped public schemas with full-schema resolver inputs;
 - nested `ctx.query()` and `ctx.mutation()` execution;

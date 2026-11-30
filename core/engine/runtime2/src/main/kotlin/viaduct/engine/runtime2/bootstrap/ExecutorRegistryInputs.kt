@@ -76,9 +76,12 @@ import viaduct.engine.runtime2.resolution.currentVariablesProviderResolutionCont
 import viaduct.engine.runtime2.schema.ParsedSpecFragment
 import viaduct.engine.runtime2.schema.SourceSchemaAdapter
 import viaduct.engine.runtime2.schema.ViaductAndGJSchema
+import viaduct.engine.runtime2.schema.canonicalizeProvidedVariables
+import viaduct.engine.runtime2.schema.inferVariableTypes
 import viaduct.engine.runtime2.schema.specFragmentFromDocument
 import viaduct.errors.resultOfTenantCallSuspend
 import viaduct.graphql.schema.ViaductSchema
+import viaduct.graphql.utils.ParsedSelections
 
 /** Airbnb-only conversion of resolver results to canonical runtime2 values. */
 @Deprecated("Airbnb use only")
@@ -576,6 +579,7 @@ private class CheckerInputCompiler(
             addAll(variableDefinitions.fromFunction?.variableNames.orEmpty())
         }
     private var nextConditionVariable = 0
+    private val parsedSelections = mutableListOf<ParsedSelections>()
 
     fun add(required: RequiredSelectionSet): CheckerInputRoot {
         val outerRoot = rootOf(required)
@@ -588,6 +592,7 @@ private class CheckerInputCompiler(
         required: RequiredSelectionSet,
         enclosingCondition: InclusionCondition = InclusionCondition.Always,
     ) {
+        parsedSelections += required.selections
         val fragment =
             schemas.specFragmentFromDocument(
                 document = required.selections.toDocument(),
@@ -641,6 +646,7 @@ private class CheckerInputCompiler(
         val conditions = conditionProviders.filterKeys { it in retainedNames }
         val provider = variableDefinitions.fromFunction?.retainCheckerVariables(retainedNames)
         val providedNames = provider?.variableNames.orEmpty().intersect(retainedNames)
+        val providerTypes = if (providedNames.isEmpty()) emptyMap() else schemas.inferVariableTypes(parsedSelections)
         return ResolverFragmentTemplates(
             objectFragmentTemplate = objectSelections,
             queryFragmentTemplate = querySelections,
@@ -676,7 +682,7 @@ private class CheckerInputCompiler(
                                 "Checker variables provider $inputName returned invalid variables: " +
                                     "expected ${it.variableNames}, got ${resolved.keys}"
                             }
-                            resolved
+                            schemas.canonicalizeProvidedVariables(resolved, providerTypes)
                         }.orEmpty()
                         buildMap {
                             putAll(conditionValues)

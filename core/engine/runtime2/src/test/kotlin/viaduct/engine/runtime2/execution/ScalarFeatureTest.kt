@@ -6,6 +6,7 @@ import java.math.BigInteger
 import java.time.Instant
 import java.time.LocalDate
 import java.time.OffsetDateTime
+import java.time.OffsetTime
 import java.time.ZonedDateTime
 import java.util.stream.Stream
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -63,6 +64,7 @@ class ScalarFeatureTest {
                 ScalarCase("BigInteger", "123456789012345678901234567890", "123456789012345678901234567890", BigInteger("123456789012345678901234567890")),
                 ScalarCase("BigDecimal", "123.45678901234567890123456789", "123.45678901234567890123456789", BigDecimal("123.45678901234567890123456789")),
                 ScalarCase("Date", "\"2024-10-29\"", "2024-10-29", LocalDate.parse("2024-10-29"), serialized = "2024-10-29"),
+                ScalarCase("Time", "\"10:15:30.123+01:00\"", "10:15:30.123+01:00", OffsetTime.parse("10:15:30.123+01:00"), serialized = "10:15:30.123+01:00"),
                 ScalarCase(
                     "DateTime",
                     "\"2024-10-29T14:30:00Z\"",
@@ -82,7 +84,7 @@ class ScalarFeatureTest {
     @Test
     fun `covers every supported framework scalar`() {
         assertEquals(
-            Scalars.viaductStandardScalars.map { it.name }.toSet() - setOf("BackingData", "Time"),
+            Scalars.viaductStandardScalars.map { it.name }.toSet() - setOf("BackingData"),
             scalars().map { it.name }.toList().toSet() - setOf("Int", "Float", "String", "Boolean", "ID"),
         )
     }

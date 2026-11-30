@@ -4,6 +4,7 @@ package viaduct.engine.runtime2.schema
 
 import graphql.GraphQLContext
 import graphql.execution.CoercedVariables
+import graphql.execution.TypeFromAST
 import graphql.language.ArrayValue
 import graphql.language.EnumValue
 import graphql.language.NullValue
@@ -17,51 +18,57 @@ import graphql.schema.GraphQLList
 import graphql.schema.GraphQLNamedType
 import graphql.schema.GraphQLNonNull
 import graphql.schema.GraphQLScalarType
+import graphql.schema.GraphQLTypeUtil
 import graphql.schema.InputValueWithState
 import java.util.Locale
 import viaduct.engine.runtime2.model.Arguments
 import viaduct.engine.runtime2.model.EngineInputData
 import viaduct.engine.runtime2.model.EngineInputObjectData
-import viaduct.engine.runtime2.model.EngineSimpleData
 import viaduct.engine.runtime2.model.ResolverTarget
 import viaduct.engine.runtime2.model.coerceArgumentExpression
+import viaduct.engine.runtime2.model.conformsToScalarInput
 import viaduct.engine.runtime2.model.requireType
 import viaduct.engine.runtime2.model.toEngineInputData
 import viaduct.graphql.schema.ViaductSchema
+import viaduct.graphql.utils.ParsedSelections
+import viaduct.graphql.utils.collectVariableDefinitions
 import viaduct.utils.collections.BitVector
 
 internal fun decodeInputValue(
     type: GraphQLInputType,
     value: InputValueWithState,
-    variableValues: Map<String, EngineInputData?>,
+    variableValues: Map<String, BoundInputData?>,
     schema: ViaductSchema,
     variableTarget: ResolverTarget? = null,
 ): Any? =
-    if (value.isLiteral) {
-        decodeLiteral(
-            type,
-            value.value as GraphQLValue<*>,
-            variableValues,
-            schema,
-            variableTarget,
-        )
-    } else {
-        coerceArgumentExpression(
-            decodeModelInputType(type, schema),
-            decodeExternal(type, value.value, variableValues, schema),
-        )
+    when {
+        value.isLiteral ->
+            decodeArgumentAst(
+                type,
+                value.value as GraphQLValue<*>,
+                variableValues,
+                schema,
+                variableTarget,
+            )
+        value.isExternal ->
+            coerceArgumentExpression(
+                decodeModelInputType(type, schema),
+                coerceBoundInput(type, value.value, variableValues, schema),
+            )
+        value.isInternal -> adaptCoercedInputValue(type, value.value, schema)
+        else -> throw IllegalArgumentException("Input value is not set")
     }
 
-internal fun decodeLiteral(
+internal fun decodeArgumentAst(
     type: GraphQLInputType,
     value: GraphQLValue<*>,
-    variableValues: Map<String, EngineInputData?>,
+    variableValues: Map<String, BoundInputData?>,
     schema: ViaductSchema,
     variableTarget: ResolverTarget? = null,
 ): Any? {
     if (value is VariableReference) {
         return if (variableValues.containsKey(value.name)) {
-            toEngineInputData(decodeModelInputType(type, schema), variableValues.getValue(value.name))
+            canonicalizeBoundInputValue(type, variableValues.getValue(value.name), schema)
         } else {
             requireNotNull(variableTarget) {
                 "Unbound fragment variable \$${value.name} requires an explicit resolver target"
@@ -73,7 +80,7 @@ internal fun decodeLiteral(
 
     return when (type) {
         is GraphQLNonNull ->
-            decodeLiteral(
+            decodeArgumentAst(
                 type.wrappedType as GraphQLInputType,
                 value,
                 variableValues,
@@ -85,7 +92,7 @@ internal fun decodeLiteral(
             coerceArgumentExpression(
                 decodeModelInputType(type, schema),
                 values.map {
-                    decodeLiteral(
+                    decodeArgumentAst(
                         type.wrappedType as GraphQLInputType,
                         it,
                         variableValues,
@@ -114,8 +121,8 @@ internal fun decodeLiteral(
 private fun decodeScalarLiteral(
     type: GraphQLScalarType,
     value: GraphQLValue<*>,
-    variableValues: Map<String, EngineInputData?>,
-): EngineSimpleData =
+    variableValues: Map<String, BoundInputData?>,
+): Any =
     requireNotNull(
         type.coercing.parseLiteral(
             value,
@@ -129,7 +136,7 @@ private inline fun decodeInputObjectFields(
     type: GraphQLInputObjectType,
     isFieldSupplied: (String) -> Boolean,
     decodeSupplied: (GraphQLInputType, String) -> Any?,
-    variableValues: Map<String, EngineInputData?>,
+    variableValues: Map<String, BoundInputData?>,
     schema: ViaductSchema,
 ): Any {
     val fields =
@@ -164,7 +171,7 @@ private inline fun decodeInputObjectFields(
 private fun decodeObjectLiteral(
     type: GraphQLInputObjectType,
     value: ObjectValue,
-    variableValues: Map<String, EngineInputData?>,
+    variableValues: Map<String, BoundInputData?>,
     schema: ViaductSchema,
     variableTarget: ResolverTarget?,
 ): Any {
@@ -173,7 +180,7 @@ private fun decodeObjectLiteral(
         type = type,
         isFieldSupplied = suppliedFields::containsKey,
         decodeSupplied = { fieldType, fieldName ->
-            decodeLiteral(
+            decodeArgumentAst(
                 fieldType,
                 suppliedFields.getValue(fieldName).value,
                 variableValues,
@@ -186,21 +193,22 @@ private fun decodeObjectLiteral(
     )
 }
 
-private fun decodeExternal(
+/** Coerces supplied input forms; engine representation conversion may still be required. */
+private fun coerceBoundInput(
     type: GraphQLInputType,
-    value: Any?,
-    variableValues: Map<String, EngineInputData?>,
+    value: BoundInputData?,
+    variableValues: Map<String, BoundInputData?>,
     schema: ViaductSchema,
-): EngineInputData? {
+): BoundInputData? {
     if (value == null) return null
 
     return when (type) {
         is GraphQLNonNull ->
-            decodeExternal(type.wrappedType as GraphQLInputType, value, variableValues, schema)
+            coerceBoundInput(type.wrappedType as GraphQLInputType, value, variableValues, schema)
         is GraphQLList -> {
             val values = if (value is Iterable<*>) value.toList() else listOf(value)
             values.map {
-                decodeExternal(
+                coerceBoundInput(
                     type.wrappedType as GraphQLInputType,
                     it,
                     variableValues,
@@ -208,27 +216,61 @@ private fun decodeExternal(
                 )
             }
         }
-        is GraphQLScalarType -> decodeScalarExternal(type, value)
-        is GraphQLEnumType -> value.toString()
-        is GraphQLInputObjectType -> decodeObjectExternal(type, value, variableValues, schema)
+        is GraphQLScalarType -> coerceScalarInput(type, value)
+        is GraphQLEnumType -> value as String
+        is GraphQLInputObjectType -> coerceObjectInput(type, value, variableValues, schema)
         else -> error("Unexpected input type: $type")
     }
 }
 
-internal fun decodeExternalInputValue(
+/** Converts a bound value to canonical [EngineInputData] for [type], applying input coercion where needed. */
+internal fun canonicalizeBoundInputValue(
+    type: GraphQLInputType,
+    value: BoundInputData?,
+    schema: ViaductSchema,
+): EngineInputData? =
+    coerceArgumentExpression(
+        decodeModelInputType(type, schema),
+        coerceBoundInput(type, value, emptyMap(), schema),
+    )
+
+/** Infers each variable's input type from its usages in [selections], as the legacy engine does for provider values. */
+internal fun ViaductAndGJSchema.inferVariableTypes(selections: List<ParsedSelections>): Map<String, GraphQLInputType> {
+    val types = selections.map { parsed ->
+        parsed.selections.collectVariableDefinitions(graphQLSchema, parsed.typeName, parsed.fragmentMap)
+            .associate { it.name to TypeFromAST.getTypeFromAST(graphQLSchema, it.type) as GraphQLInputType }
+    }
+    // A variable whose usages disagree across selection sets keeps its raw value; grounding still checks each use.
+    return types.flatMap { it.entries }.groupBy({ it.key }, { it.value })
+        .filterValues { candidates -> candidates.distinctBy(GraphQLTypeUtil::simplePrint).size == 1 }
+        .mapValues { it.value.first() }
+}
+
+/** Canonicalizes function-provider values like bound `ctx.query` variables, using types from [inferVariableTypes]. */
+internal fun ViaductAndGJSchema.canonicalizeProvidedVariables(
+    values: Map<String, BoundInputData?>,
+    types: Map<String, GraphQLInputType>,
+): Map<String, EngineInputData?> =
+    values.mapValues { (name, value) ->
+        val type = types[name]
+        if (value == null || type == null) value else canonicalizeBoundInputValue(type, value, loweredSchema)
+    }
+
+private fun coerceScalarInput(
+    type: GraphQLScalarType,
+    value: BoundInputData,
+): BoundInputData =
+    when {
+        // Viaduct's fixed scalar set admits canonical JVM values as well as external bindings.
+        value.conformsToScalarInput(type.name) -> value
+        else -> requireNotNull(type.coercing.parseValue(value, GraphQLContext.getDefault(), Locale.getDefault()))
+    }
+
+internal fun adaptCoercedInputValue(
     type: GraphQLInputType,
     value: Any?,
     schema: ViaductSchema,
-): Any? =
-    coerceArgumentExpression(
-        decodeModelInputType(type, schema),
-        decodeExternal(type, value, emptyMap(), schema),
-    )
-
-private fun decodeScalarExternal(
-    type: GraphQLScalarType,
-    value: Any,
-): EngineSimpleData = requireNotNull(type.coercing.parseValue(value, GraphQLContext.getDefault(), Locale.getDefault()))
+): EngineInputData? = toEngineInputData(decodeModelInputType(type, schema), value)
 
 private fun decodeModelInputType(
     type: GraphQLInputType,
@@ -264,13 +306,15 @@ private fun decodeModelInputType(
     }
 }
 
-private fun decodeObjectExternal(
+private fun coerceObjectInput(
     type: GraphQLInputObjectType,
-    value: Any,
-    variableValues: Map<String, EngineInputData?>,
+    value: BoundInputData,
+    variableValues: Map<String, BoundInputData?>,
     schema: ViaductSchema,
 ): EngineInputObjectData {
     val valueMap = value as Map<*, *>
+    val unknownFields = valueMap.keys - type.fieldDefinitions.map { it.name }.toSet()
+    require(unknownFields.isEmpty()) { "Unknown fields for input ${type.name}: $unknownFields" }
     val decoded =
         decodeInputObjectFields(
             type = type,
@@ -278,7 +322,7 @@ private fun decodeObjectExternal(
             decodeSupplied = { fieldType, fieldName ->
                 coerceArgumentExpression(
                     decodeModelInputType(fieldType, schema),
-                    decodeExternal(fieldType, valueMap[fieldName], variableValues, schema),
+                    coerceBoundInput(fieldType, valueMap[fieldName], variableValues, schema),
                 )
             },
             variableValues = variableValues,

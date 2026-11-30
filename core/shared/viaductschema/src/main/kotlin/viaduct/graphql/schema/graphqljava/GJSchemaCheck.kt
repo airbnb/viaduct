@@ -174,8 +174,8 @@ class GJSchemaCheck(
         val appliedArg = appliedDirective.getArgument(argDef.name)
         val type = schema.toTypeExpr(argDef.type)
         val convertedValue = when {
-            appliedArg != null -> ValueConverter.convert(type, appliedArg.argumentValue)
-            argDef.hasSetDefaultValue() -> ValueConverter.convert(type, argDef.argumentDefaultValue)
+            appliedArg != null -> ValueConverter.convert(argDef.type, appliedArg.argumentValue)
+            argDef.hasSetDefaultValue() -> ValueConverter.convert(argDef.type, argDef.argumentDefaultValue)
             else -> null
         }
         return convertedValue ?: ViaductSchema.NULL.also {

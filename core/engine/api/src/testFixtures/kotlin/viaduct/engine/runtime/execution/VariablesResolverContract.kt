@@ -1,7 +1,10 @@
 package viaduct.engine.runtime.execution
 
+import java.time.LocalDate
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
@@ -95,6 +98,103 @@ interface VariablesResolverContract : QueryExecutionContract {
     @Test
     fun `variable resolver required selection with aliased typename does not hang`() {
         assertQueryWithTimeout(aliasedTypenameModule(), "{ query { flag } }", "{data: {query: {flag: true}}}")
+    }
+
+    @Test
+    fun `variables provider -- Kotlin Float is coerced to Float`() {
+        assertQuery(scalarProviderModule("Float", 2.5f), "{ foo }", "{data: {foo: \"Double:2.5\"}}")
+    }
+
+    @Test
+    fun `variables provider -- Int is coerced to Long`() {
+        assertQuery(scalarProviderModule("Long", 3), "{ foo }", "{data: {foo: \"Long:3\"}}")
+    }
+
+    @Test
+    fun `variables provider -- Int is coerced to Float`() {
+        assertQuery(scalarProviderModule("Float", 3), "{ foo }", "{data: {foo: \"Double:3.0\"}}")
+    }
+
+    @Test
+    fun `variables provider -- ISO string is coerced to Date`() {
+        assertQuery(scalarProviderModule("Date", "2026-11-19"), "{ foo }", "{data: {foo: \"LocalDate:2026-11-19\"}}")
+    }
+
+    @Test
+    fun `variables provider -- scalar values inside input objects and lists are coerced`() {
+        val received = AtomicReference<Any?>()
+        val request = mapOf("radius" to 16093.44f, "priceMin" to 50, "checkIn" to "2026-11-19")
+        val result = executeQuery(scalarProviderModule("[Request!]", request, received), "{ foo }")
+        assertEquals(emptyList<Any>(), result.errors)
+        assertEquals(listOf(mapOf("radius" to 16093.44, "priceMin" to 50L, "checkIn" to LocalDate.of(2026, 11, 19))), received.get())
+    }
+
+    @Test
+    fun `variables provider -- canonical values pass through unchanged`() {
+        val date = LocalDate.of(2026, 11, 19)
+        val received = AtomicReference<Any?>()
+        assertQuery(scalarProviderModule("Date", date, received), "{ foo }", "{data: {foo: \"LocalDate:2026-11-19\"}}")
+        assertSame(date, received.get())
+    }
+
+    @Test
+    fun `variables provider -- invalid scalar value fails at the resolver field`() {
+        val result = executeQuery(scalarProviderModule("Date", "not-a-date"), "{ foo }")
+        assertEquals(mapOf("foo" to null), result.getData<Any?>())
+        assertEquals(listOf("foo"), result.errors.single().path)
+        assertTrue(result.errors.single().message.contains("not-a-date"), result.errors.single().message)
+    }
+
+    @Test
+    fun `checker variables provider -- scalar values are coerced`() {
+        val received = AtomicReference<Any?>()
+        assertQuery(
+            EngineTestModule("extend type Query { foo: String, bar(x: Float): String }") {
+                field("Query" to "foo") {
+                    value("ok")
+                    checker {
+                        objectSelections("key", "fragment _ on Query { bar(x: \$varx) }") {
+                            variables("varx") { _, _ -> mapOf("varx" to 2.5f) }
+                        }
+                        fn { _, objectDataMap -> received.set(objectDataMap["key"]?.fetch("bar")) }
+                    }
+                }
+                field("Query" to "bar") {
+                    resolver { fn { args, _, _, _, _ -> args["x"].let { "${it?.javaClass?.simpleName}:$it" } } }
+                }
+            },
+            "{ foo }",
+            "{data: {foo: \"ok\"}}",
+        )
+        assertEquals("Double:2.5", received.get())
+    }
+
+    fun scalarProviderModule(
+        type: String,
+        value: Any?,
+        received: AtomicReference<Any?> = AtomicReference(),
+    ) = EngineTestModule(
+        """
+        extend type Query { foo: String, bar(x: $type): String }
+        input Request { radius: Float priceMin: Long checkIn: Date }
+        """.trimIndent(),
+    ) {
+        field("Query" to "foo") {
+            resolver {
+                objectSelections("bar(x:\$varx)") {
+                    variables("varx") { _, _ -> mapOf("varx" to value) }
+                }
+                fn { _, obj, _, _, _ -> obj.fetchAs<String>("bar") }
+            }
+        }
+        field("Query" to "bar") {
+            resolver {
+                fn { args, _, _, _, _ ->
+                    received.set(args["x"])
+                    args["x"].let { "${it?.javaClass?.simpleName}:$it" }
+                }
+            }
+        }
     }
 
     fun constantProviderModule() =

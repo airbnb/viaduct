@@ -18,6 +18,12 @@ import viaduct.engine.runtime2.model.SelectionForest
 import viaduct.engine.runtime2.model.registry.Assumptions
 import viaduct.graphql.schema.ViaductSchema
 
+/**
+ * A fragment-variable binding value before conversion to canonical [EngineInputData] for the expected schema type.
+ * It may contain external input forms, previously coerced values, or values already in canonical engine form.
+ */
+typealias BoundInputData = Any
+
 fun ViaductAndGJSchema.selectionsFrom(fragment: String): Pair<ViaductSchema.CompositeTypeDef, SelectionForest> = selectionParser().selectionsFrom(fragment)
 
 /**
@@ -87,10 +93,10 @@ fun ViaductAndGJSchema.operationSelectionsFrom(
     )
 }
 
-/** Unbound fragment variables require an explicit owner; bindings contain only ordinary input data. */
+/** Bindings accept external or canonical scalar inputs; unbound fragment variables require an explicit owner. */
 fun ViaductAndGJSchema.materializeSelectionsFrom(
     source: String,
-    bindings: Map<String, EngineInputData?> = emptyMap(),
+    bindings: Map<String, BoundInputData?> = emptyMap(),
     variableField: ViaductSchema.ObjectField? = null,
     variableTarget: ResolverTarget? = null,
     preserveSourceResponseKeys: Boolean = false,
@@ -107,7 +113,7 @@ fun ViaductAndGJSchema.materializeSelectionsFrom(
 
 internal fun ViaductAndGJSchema.specFragmentFromDocument(
     document: Document,
-    bindings: Map<String, EngineInputData?> = emptyMap(),
+    bindings: Map<String, BoundInputData?> = emptyMap(),
     variableField: ViaductSchema.ObjectField? = null,
     variableTarget: ResolverTarget? = null,
 ): ParsedSpecFragment =

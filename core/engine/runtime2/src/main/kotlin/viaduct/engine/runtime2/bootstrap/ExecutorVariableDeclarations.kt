@@ -16,6 +16,8 @@ import viaduct.engine.runtime2.model.usedVariables
 import viaduct.engine.runtime2.resolution.currentVariablesProviderResolutionContext
 import viaduct.engine.runtime2.schema.ParsedSpecFragment
 import viaduct.engine.runtime2.schema.ViaductAndGJSchema
+import viaduct.engine.runtime2.schema.canonicalizeProvidedVariables
+import viaduct.engine.runtime2.schema.inferVariableTypes
 import viaduct.graphql.schema.ViaductSchema
 
 /** Compiles explicit executor declarations into canonical variable sources. */
@@ -104,6 +106,12 @@ internal fun FieldResolverExecutor.compileVariableDeclarations(
     }
 
     val providerNames = functionProvider?.variableNames.orEmpty()
+    val providerTypes =
+        if (functionProvider == null) {
+            emptyMap()
+        } else {
+            schema.inferVariableTypes(listOfNotNull(objectSelectionSet?.selections, querySelectionSet?.selections))
+        }
 
     suspend fun provideVariables(
         declaredProvider: VariableFromFunctionDefinitions,
@@ -118,7 +126,7 @@ internal fun FieldResolverExecutor.compileVariableDeclarations(
         check(values.keys == providerNames) {
             "Variables provider for $coordinate must return exactly its declared names"
         }
-        return values
+        return schema.canonicalizeProvidedVariables(values, providerTypes)
     }
 
     val provider: VariablesProviderFunction? = functionProvider?.let { declaredProvider ->

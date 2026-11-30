@@ -23,8 +23,12 @@ typealias EngineInputListData = List<EngineInputData?>
 typealias EngineInputObjectData = Map<String, EngineInputData?>
 
 /**
- * Input-compatible [EngineSimpleData], [EngineInputListData], or [EngineInputObjectData].
- * The expected schema type distinguishes JSON scalar containers from input lists and objects.
+ * Canonical engine input data for the expected schema type: input-compatible [EngineSimpleData],
+ * [EngineInputListData], or [EngineInputObjectData]. Canonical means scalar values use the engine's
+ * expected JVM representation, recursively through lists and input-object fields; for example,
+ * Date uses `LocalDate` and DateTime uses `Instant`. External input forms must be converted to these
+ * representations before model use. The expected schema type distinguishes JSON scalar containers
+ * from input lists and objects.
  */
 typealias EngineInputData = Any
 

@@ -1,5 +1,6 @@
 package viaduct.graphql.schema.graphqljava
 
+import graphql.Scalars.GraphQLString
 import graphql.language.ArrayValue
 import graphql.language.BooleanValue
 import graphql.language.EnumValue
@@ -11,8 +12,16 @@ import graphql.language.ObjectValue
 import graphql.language.ScalarValue
 import graphql.language.StringValue
 import graphql.language.Value
+import graphql.schema.GraphQLArgument
+import graphql.schema.GraphQLFieldDefinition
+import graphql.schema.GraphQLInputObjectField
+import graphql.schema.GraphQLInputType
+import graphql.schema.GraphQLObjectType
+import graphql.schema.GraphQLSchema
 import graphql.schema.InputValueWithState
-import graphql.schema.idl.UnExecutableSchemaGenerator
+import graphql.schema.idl.RuntimeWiring
+import graphql.schema.idl.SchemaGenerator
+import graphql.schema.validation.InvalidSchemaException
 import java.time.Instant
 import java.time.LocalDate
 import java.time.OffsetTime
@@ -25,6 +34,7 @@ import org.junit.jupiter.api.DynamicTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestFactory
 import org.junit.jupiter.api.TestInstance
+import viaduct.graphql.Scalars
 import viaduct.graphql.schema.ViaductSchema
 import viaduct.graphql.schema.graphqljava.extensions.fromGraphQLSchema
 
@@ -73,7 +83,7 @@ internal class ValueConverterTest {
                 boolean: Boolean = true,
                 float: Float! = 1,
                 int: Int = 2,
-                long: Long = 3.0,
+                long: Long = 3,
                 short: Short = 4,
                 string: String = "hello",
                 rstring: String! = "world",
@@ -143,7 +153,10 @@ internal class ValueConverterTest {
     @BeforeAll
     fun setup() {
         val registry = readTypes(schema)
-        val graphQLSchema = UnExecutableSchemaGenerator.makeUnExecutableSchema(registry)
+        val graphQLSchema = SchemaGenerator().makeExecutableSchema(
+            registry,
+            RuntimeWiring.newRuntimeWiring().apply { Scalars.viaductStandardScalars.forEach { scalar(it) } }.build(),
+        )
         viaductSchema = ViaductSchema.fromGraphQLSchema(graphQLSchema)
 
         defaultValues = mapOf(
@@ -225,9 +238,14 @@ internal class ValueConverterTest {
         assertEquals(xform(expected), xform(actual))
     }
 
-    private fun typeOf(key: String): ViaductSchema.TypeExpr<*> = viaductSchema.cases(allElements = true).find { it.key == key }!!.type
+    private fun typeOf(key: String): GraphQLInputType =
+        when (val definition = viaductSchema.cases(allElements = true).find { it.key == key }!!) {
+            is ViaductSchema.Field -> (definition.gjDef as GraphQLInputObjectField).type
+            is ViaductSchema.FieldArg -> (definition.gjDef as GraphQLArgument).type
+            else -> error("Unexpected default: $key")
+        }
 
-    private fun expr(name: String): ViaductSchema.TypeExpr<*> = viaductSchema.types[name]!!.asTypeExpr()
+    private fun expr(name: String): GraphQLInputType = viaductSchema.types[name]!!.gjDef as GraphQLInputType
 
     @TestFactory
     fun `test default and effective-default functions`(): List<DynamicTest> =
@@ -287,7 +305,11 @@ internal class ValueConverterTest {
             "SubjectConstants.long" to 3,
             "SubjectConstants.short" to 4,
             "SubjectConstants.string" to "hello",
-            "SubjectConstants.rstring" to "world"
+            "SubjectConstants.rstring" to "world",
+            "SubjectConstants.longList" to listOf(listOf(1L, 2L, 3L)),
+            "SubjectConstants.in" to mapOf("f1" to 1L, "f2" to listOf(2.toShort(), 3.toShort())),
+            "SubjectConstants.enumA" to "A",
+            "SubjectConstants.explicitNull" to null,
         )
         return inputs.map { (coord, external) ->
             DynamicTest.dynamicTest(coord) {
@@ -299,14 +321,14 @@ internal class ValueConverterTest {
     }
 
     @Test
-    fun `externalToLiteral converts scalar types`() {
+    fun `convert external scalar values using registered coercers`() {
         fun assertConverts(
             typeName: String,
             value: Any?,
             expected: Value<*>
         ) {
             val type = expr(typeName)
-            assertValueEquals(ValueConverter.externalToLiteral(type, value), expected)
+            assertValueEquals(expected, ValueConverter.convert(type, InputValueWithState.newExternalValue(value))!!.toGraphQLJavaValue())
         }
 
         assertConverts("String", null, NullValue.of())
@@ -315,9 +337,11 @@ internal class ValueConverterTest {
         LocalDate.MAX.let { date ->
             assertConverts("Date", date, StringValue(date.toString()))
         }
-        Instant.MAX.let { inst ->
-            assertConverts("DateTime", inst, StringValue(inst.toString()))
+        assertConverts("Date", "2026-11-19", StringValue("2026-11-19"))
+        Instant.parse("2026-11-19T12:34:56.123456789Z").let { instant ->
+            assertConverts("DateTime", instant, StringValue(instant.toString()))
         }
+        assertConverts("DateTime", "2026-11-19T14:34:56.123456789+02:00", StringValue("2026-11-19T14:34:56.123456789+02:00"))
         assertConverts("Float", 3.14, FloatValue.of(3.14))
         assertConverts("Int", 42, IntValue.of(42))
         assertConverts("Long", 42L, IntValue.of(42))
@@ -325,6 +349,38 @@ internal class ValueConverterTest {
         assertConverts("ID", "a", StringValue.of("a"))
         OffsetTime.MAX.let { time ->
             assertConverts("Time", time, StringValue(time.toString()))
+        }
+        assertConverts("Time", "10:15:30.123456789-05:30", StringValue("10:15:30.123456789-05:30"))
+    }
+
+    @Test
+    fun `GraphQL Java validates programmatic temporal defaults`() {
+        for (typeName in listOf("Date", "DateTime", "Time")) {
+            for (value in listOf("invalid", 123)) {
+                val query = GraphQLObjectType.newObject().name("Query")
+                    .field(
+                        GraphQLFieldDefinition.newFieldDefinition().name("echo").type(GraphQLString)
+                            .argument(GraphQLArgument.newArgument().name("value").type(expr(typeName)).defaultValueProgrammatic(value)),
+                    ).build()
+                assertThrows(InvalidSchemaException::class.java) {
+                    GraphQLSchema.newSchema().query(query).build()
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `convert distinguishes unset null literal external and internal defaults`() {
+        val type = expr("String")
+        assertNull(ValueConverter.convert(type, InputValueWithState.NOT_SET))
+        assertEquals(ViaductSchema.NULL, ValueConverter.convert(type, InputValueWithState.newExternalValue(null)))
+        assertEquals(ViaductSchema.NULL, ValueConverter.convert(type, InputValueWithState.newInternalValue(null)))
+        for (value in listOf(
+            InputValueWithState.newLiteralValue(StringValue("hello")),
+            InputValueWithState.newExternalValue("hello"),
+            InputValueWithState.newInternalValue("hello"),
+        )) {
+            assertEquals(ViaductSchema.StringLiteral.of("hello"), ValueConverter.convert(type, value))
         }
     }
 }

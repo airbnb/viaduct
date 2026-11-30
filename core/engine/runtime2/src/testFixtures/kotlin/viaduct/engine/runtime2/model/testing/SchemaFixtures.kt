@@ -22,7 +22,7 @@ import viaduct.engine.runtime2.schema.lowering.isSyntheticName
 import viaduct.graphql.Scalars
 import viaduct.graphql.schema.graphqljava.toGraphQLSchema
 
-private val VIADUCT_SCALARS = Scalars.viaductStandardScalars.filterNot { it.name == "Time" }.associateBy { it.name }
+private val VIADUCT_SCALARS = Scalars.viaductStandardScalars.associateBy { it.name }
 private val STANDARD_SCALAR_NAMES = setOf("Int", "Float", "String", "Boolean", "ID") + VIADUCT_SCALARS.keys
 private val SCALARS_REQUIRING_REGISTRATION = setOf("Int", "Float", "ID")
 private val STANDARD_DIRECTIVE_NAMES =

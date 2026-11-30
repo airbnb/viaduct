@@ -5,6 +5,7 @@ import java.math.BigInteger
 import java.time.Instant
 import java.time.LocalDate
 import java.time.OffsetDateTime
+import java.time.OffsetTime
 
 /** Native scalar leaves admitted to the result domain. */
 internal fun Any.isNativeScalarResult(): Boolean = nativeScalarTypeNameOrNull() != null
@@ -44,6 +45,7 @@ private fun Any.nativeScalarTypeNameOrNull(): String? =
         is BigDecimal -> "BigDecimal"
         is LocalDate -> "Date"
         is Instant -> "DateTime"
+        is OffsetTime -> "Time"
         else -> null
     }
 

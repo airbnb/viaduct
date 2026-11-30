@@ -1,5 +1,8 @@
 package viaduct.engine.runtime.execution
 
+import java.time.Instant
+import java.time.LocalDate
+import java.time.OffsetDateTime
 import java.util.concurrent.ConcurrentLinkedQueue
 import kotlinx.coroutines.yield
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -27,6 +30,57 @@ import viaduct.engine.api.spi.VariableFromFieldDefinitions
 import viaduct.graphql.test.assertJson
 
 interface FromFieldVariablesContract : QueryExecutionContract {
+    @Test
+    fun `field derived variables retain supported scalar values for object and query bindings`() {
+        val date = LocalDate.of(2026, 11, 19)
+        val values = listOf(
+            "Date" to date,
+            "DateTime" to Instant.parse("2026-11-19T12:34:56Z"),
+            "Long" to 42L,
+            "ID" to "opaque-id",
+            "Choice" to "A",
+            "JSON" to mapOf("nested" to listOf(2L, "text", null)),
+            "[Date]" to listOf(date, null),
+        )
+        for ((type, expected) in values) {
+            EngineTestModule(
+                """
+                enum Choice { A B }
+                type Obj { source: $type consume(value: $type): Boolean result: Boolean }
+                extend type Query { obj: Obj source: $type }
+                """.trimIndent(),
+            ) {
+                field("Query" to "obj") {
+                    resolver { fn { _, _, _, _, _ -> createEngineObjectData(schema.schema.getObjectType("Obj"), emptyMap()) } }
+                }
+                fieldWithValue("Obj" to "source", expected)
+                fieldWithValue("Query" to "source", expected)
+                field("Obj" to "consume") {
+                    resolver {
+                        fn { args, _, _, _, _ ->
+                            val actual = args["value"].let { if (it is OffsetDateTime) it.toInstant() else it }
+                            assertEquals(expected, actual, type)
+                            true
+                        }
+                    }
+                }
+                fieldWithFromFieldVariables(
+                    coord = "Obj" to "result",
+                    objectSelectionsText = "objectSource: source objectResult: consume(value: \$objectValue) queryResult: consume(value: \$queryValue)",
+                    querySelectionsText = "querySource: source",
+                    variables = listOf(
+                        FromObjectFieldVariable("objectValue", "objectSource"),
+                        FromQueryFieldVariable("queryValue", "querySource"),
+                    ),
+                ) { _, obj, _, _, _ ->
+                    obj.getAs<Boolean>("objectResult") && obj.getAs<Boolean>("queryResult")
+                }
+            }.runContractTest {
+                runQuery("{ obj { result } }").assertJson("{data: {obj: {result: true}}}")
+            }
+        }
+    }
+
     @Test
     fun `field variables use source response keys for typename through named fragments`() {
         fun selections(type: String) =
