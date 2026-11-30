@@ -281,9 +281,13 @@ private fun Config.generatesNestedArgumentPaths(): Boolean =
 /** Obligations whose evidence [config] cannot generate, so a suite built from it reports them as not applicable rather than not exercised. */
 fun inapplicableObligationIds(config: Config): Set<String> = resolverCoverageMetricCatalog.filterNot { it.applicableTo(config) }.mapTo(sortedSetOf()) { it.id }
 
+/** Resolver attributes [config] cannot produce, so selection never requires them and comparisons report them as not applicable. */
+fun inapplicableAttributeIds(config: Config): Set<String> = resolverCoverageAttributeDefinitions.filterNot { it.applicableTo(config) }.mapTo(sortedSetOf()) { it.id }
+
 internal class ResolverCoverageAttributeDefinition(
     val id: String,
     val description: String,
+    val applicableTo: (Config) -> Boolean = { true },
     val support: (ResolverCoverageMeasurement) -> CoverageSupport,
 ) {
     fun measure(measurement: ResolverCoverageMeasurement): ResolverCoverageAttribute = ResolverCoverageAttribute(id, description, support(measurement))
@@ -292,10 +296,12 @@ internal class ResolverCoverageAttributeDefinition(
 private fun resolverAttribute(
     id: String,
     description: String,
+    applicableTo: (Config) -> Boolean = { true },
     matches: (ResolverCoverageRow) -> Boolean,
 ) = ResolverCoverageAttributeDefinition(
     id = id,
     description = description,
+    applicableTo = applicableTo,
     support = { measurement -> measurement.rows.filter { it.resolutionRole == ResolutionRole.INVOKED && matches(it) }.support() },
 )
 
@@ -346,7 +352,7 @@ internal val resolverCoverageAttributeDefinitions =
         OutputKind.values().forEach { kind ->
             add(resolverAttribute("output_kind:${kind.name.lowercase()}", "An invoked resolver returns a ${kind.name.lowercase()} result.") { it.outputKind == kind })
         }
-        objectFragmentTraits.forEach { trait -> add(resolverAttribute(trait.id, trait.description) { trait.matches(it.objectFragment) }) }
+        objectFragmentTraits.forEach { trait -> add(resolverAttribute(trait.id, trait.description, trait.applicableTo) { trait.matches(it.objectFragment) }) }
     }
 
 internal val resolverCoverageMetricCatalog =
@@ -1016,7 +1022,7 @@ data class ResolverCoverageMeasurement(
                 ResolverBindingSource.OBJECT_FIELD in it.bindingSources && it.outputKind == OutputKind.ERROR
         }
 
-    internal fun resolverOutputContainsDescendantEvidence(): ResolverCoverageEvidence = ResolverCoverageEvidence(rows = resultTreeDescendantPairs().flatMap { listOf(it.first, it.second) }.toSet())
+    internal fun resolverOutputContainsDescendantEvidence(): ResolverCoverageEvidence = ResolverCoverageEvidence(rows = resultTreeDescendantPairs.flatMap { listOf(it.first, it.second) }.toSet())
 
     internal fun descendantReadsAncestorEvidence(): ResolverCoverageEvidence = dependencyEvidence(descendantReadEdges())
 
@@ -1037,18 +1043,23 @@ data class ResolverCoverageMeasurement(
         dependencyGroups = dependencies.groupBy(key).values.filter(qualifies),
     )
 
-    internal fun resultTreeDescendantPairs(): List<Pair<ResolverCoverageRow, ResolverCoverageRow>> {
+    // Each row looks up only the rows at its own ancestor paths, instead of comparing every pair of rows in an execution.
+    internal val resultTreeDescendantPairs: List<Pair<ResolverCoverageRow, ResolverCoverageRow>> by lazy {
         val byExecution = rows.filter { it.resolutionRole == ResolutionRole.INVOKED }.groupBy { it.runId to it.executionId }
-        return buildList {
+        buildList {
             byExecution.values.forEach { executionRows ->
-                val paths = executionRows.associateWith(ResolverCoverageRow::parsedResultPath)
-                executionRows.forEach { ancestor ->
-                    executionRows.forEach { descendant ->
-                        if (ancestor != descendant && paths.getValue(ancestor).isStrictAncestorOf(paths.getValue(descendant))) {
-                            add(ancestor to descendant)
+                val paths = executionRows.map(ResolverCoverageRow::parsedResultPath)
+                val indicesByPath = paths.withIndex().groupBy({ it.value }, { it.index })
+                executionRows.indices
+                    .flatMap { descendant ->
+                        val path = paths[descendant]
+                        (0 until path.components.size).flatMap { length ->
+                            indicesByPath[path.copy(components = path.components.take(length))].orEmpty().map { ancestor -> ancestor to descendant }
                         }
                     }
-                }
+                    .filter { (ancestor, descendant) -> executionRows[ancestor] != executionRows[descendant] }
+                    .sortedWith(compareBy({ it.first }, { it.second }))
+                    .forEach { (ancestor, descendant) -> add(executionRows[ancestor] to executionRows[descendant]) }
             }
         }
     }
@@ -1198,7 +1209,7 @@ fun ResolverCoverageMeasurement.interactionVectorObservations(): List<ResolverIn
 
             CoverageEvidenceKind.RESULT_TREE_PATH -> {
                 val evidenceRows = evidence.rows
-                resultTreeDescendantPairs().filter { (ancestor, descendant) -> ancestor in evidenceRows && descendant in evidenceRows }
+                resultTreeDescendantPairs.filter { (ancestor, descendant) -> ancestor in evidenceRows && descendant in evidenceRows }
                     .forEach { (ancestor, descendant) ->
                         append(
                             ResolverInteractionVector(

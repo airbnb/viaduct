@@ -122,9 +122,10 @@ object ResolverTestSuiteMaintenance {
             }
             val afterMeasurement = runBlocking { contract.measureCoverage(CoverageCandidate.Stored(updated)) }
             val inapplicable = inapplicableObligationIds(definition.config)
+            val inapplicableAttributes = inapplicableAttributeIds(definition.config)
             SuiteCoverageComparison(
-                CandidateCoverage.of("before", 0, storedMeasurement, inapplicableObligations = inapplicable),
-                CandidateCoverage.of("after", 0, afterMeasurement, inapplicableObligations = inapplicable),
+                CandidateCoverage.of("before", 0, storedMeasurement, inapplicableObligations = inapplicable, inapplicableAttributes = inapplicableAttributes),
+                CandidateCoverage.of("after", 0, afterMeasurement, inapplicableObligations = inapplicable, inapplicableAttributes = inapplicableAttributes),
             ).render(System.out)
             if (updated.caseCount > 2 * suite.caseCount || (selection.unmetRequirements + selection.batchFloorShortfalls).isNotEmpty()) {
                 println("WARNING: ${definition.id} grew from ${suite.caseCount} to ${updated.caseCount} cases or left requirements short; ask a person before checking it in")

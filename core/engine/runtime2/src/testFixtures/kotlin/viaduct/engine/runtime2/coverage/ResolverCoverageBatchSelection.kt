@@ -136,15 +136,15 @@ fun selectCoverageBatches(
 
 /**
  * The requirements selecting batches for this suite: every obligation its config can generate, and every attribute of [pool]
- * starting with one of [ResolverTestSuiteDefinition.selectionAttributePrefixes], each needing [minimumCases] distinct cases.
+ * its config can produce that starts with one of [ResolverTestSuiteDefinition.selectionAttributePrefixes], each needing [minimumCases] distinct cases.
  */
 fun ResolverTestSuiteDefinition.selectionCriteria(
     pool: ResolverCoverageReport,
     minimumCases: Int = selectionMinimumCases,
 ): ResolverCoverageScoringCriteria {
-    val inapplicable = inapplicableObligationIds(config)
+    val inapplicable = inapplicableObligationIds(config) + inapplicableAttributeIds(config)
     val obligations = pool.metrics.map { it.id }.filterNot { it in inapplicable }
-    val attributes = pool.attributes.map { it.id }.filter { id -> selectionAttributePrefixes.any(id::startsWith) }
+    val attributes = pool.attributes.map { it.id }.filter { id -> selectionAttributePrefixes.any(id::startsWith) && id !in inapplicable }
     return ResolverCoverageScoringCriteria(
         obligations.mapTo(linkedSetOf()) { ResolverCoverageRequirement(ResolverCoverageRequirementKind.OBLIGATION, it, minimumCases) } +
             attributes.map { ResolverCoverageRequirement(ResolverCoverageRequirementKind.ATTRIBUTE, it, minimumCases) },

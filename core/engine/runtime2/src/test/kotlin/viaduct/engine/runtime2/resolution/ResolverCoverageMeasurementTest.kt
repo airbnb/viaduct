@@ -38,6 +38,7 @@ import viaduct.engine.runtime2.coverage.StampClass
 import viaduct.engine.runtime2.coverage.combineCoverageMeasurements
 import viaduct.engine.runtime2.coverage.compareCandidate
 import viaduct.engine.runtime2.coverage.compareSuiteSetCandidate
+import viaduct.engine.runtime2.coverage.interactionVectorObservations
 import viaduct.engine.runtime2.propertytest.PropertyTestJson
 import viaduct.engine.runtime2.resolution.framework.CheckerKind
 import viaduct.engine.runtime2.resolution.framework.ProviderCellOutcome
@@ -113,6 +114,22 @@ class ResolverCoverageMeasurementTest {
             )
 
         assertEquals(CoverageSupport(2, 1, 1, 1, 1, 1), measurement(listOf(ancestor, descendant)).resolverOutputContainsDescendant())
+    }
+
+    @Test
+    fun `descendant pairs link every strict ancestor within an execution, in row order`() {
+        fun at(
+            execution: String,
+            vararg fields: String,
+        ) = row(execution, fields.joinToString("."), emptySet(), fields.last()).copy(resultPath = resultPath(*fields))
+        val rows = listOf(at("E1", "a", "b", "c"), at("E1", "a"), at("E1", "x"), at("E1", "a", "b"), at("E1", "x", "y"), at("E2", "a", "b"), at("E2", "c"))
+
+        val pairs =
+            measurement(rows).interactionVectorObservations()
+                .filter { it.vector.categoryId == "resolver_output_contains_descendant" }
+                .map { it.executionId to it.fieldCoordinates }
+
+        assertEquals(listOf("E1" to setOf("a", "c"), "E1" to setOf("a", "b"), "E1" to setOf("x", "y"), "E1" to setOf("b", "c")), pairs)
     }
 
     @Test

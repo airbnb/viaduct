@@ -14,6 +14,7 @@ import viaduct.engine.runtime2.arbitrary.Config
 import viaduct.engine.runtime2.arbitrary.ErrorValueWeight
 import viaduct.engine.runtime2.arbitrary.FieldArgumentWeight
 import viaduct.engine.runtime2.arbitrary.ListsEnabled
+import viaduct.engine.runtime2.arbitrary.ParentFieldsEnabled
 import viaduct.engine.runtime2.arbitrary.ResolverFromArgumentVariablesEnabled
 import viaduct.engine.runtime2.arbitrary.ResolverVariableCount
 import viaduct.engine.runtime2.arbitrary.ResolverVariablesEnabled
@@ -31,11 +32,13 @@ import viaduct.engine.runtime2.coverage.ResolverTestSuiteComparer
 import viaduct.engine.runtime2.coverage.SuiteCoverageComparison
 import viaduct.engine.runtime2.coverage.SuiteCoverageComparisonPage
 import viaduct.engine.runtime2.coverage.forBatch
+import viaduct.engine.runtime2.coverage.inapplicableAttributeIds
 import viaduct.engine.runtime2.coverage.inapplicableObligationIds
 import viaduct.engine.runtime2.coverage.interactionVectorObservations
 import viaduct.engine.runtime2.coverage.measureCoverage
 import viaduct.engine.runtime2.coverage.render
 import viaduct.engine.runtime2.coverage.resolverCoverageMetricCodes
+import viaduct.engine.runtime2.coverage.selectionCriteria
 import viaduct.engine.runtime2.coverage.sweepConfigs
 import viaduct.engine.runtime2.model.ObjectEngineResult
 import viaduct.engine.runtime2.model.SelectionForest
@@ -207,6 +210,22 @@ class SuiteCoverageComparisonTest : CorrectResolutionPostTestPolicy, ResolutionD
             assertTrue("diagnostic" in page)
             assertThrows<IllegalArgumentException> { CandidateCoverage.of("c", 0, measurement, inapplicableObligations = setOf("no_such_metric")) }
         }
+
+    @Test
+    fun `attributes a config cannot produce are not applicable, not required, and rendered as n-a`() {
+        val objectFragment = ResolverTestSuiteDefinition.OBJECT_FRAGMENT
+
+        val inapplicable = inapplicableAttributeIds(objectFragment.config)
+        val required = objectFragment.selectionCriteria(measurement.report()).requirements.map { it.id }
+        val annotated = CandidateCoverage.of("b", 0, measurement, inapplicableAttributes = inapplicable)
+        val rendered = StringBuilder().also { SuiteCoverageComparison(coverage, annotated).render(it) }.toString()
+
+        assertEquals(setOf("object_fragment:traverses_parent"), inapplicable)
+        assertEquals(emptySet<String>(), inapplicableAttributeIds(objectFragment.config + (ParentFieldsEnabled to true)))
+        assertFalse("object_fragment:traverses_parent" in required)
+        assertTrue("object_fragment:crosses_list" in required)
+        assertTrue(Regex("object_fragment:traverses_parent +0/0 +n/a").containsMatchIn(rendered), rendered)
+    }
 
     @Test
     fun `a metric only one config can generate is incomparable and does not decide the suite verdict`() {

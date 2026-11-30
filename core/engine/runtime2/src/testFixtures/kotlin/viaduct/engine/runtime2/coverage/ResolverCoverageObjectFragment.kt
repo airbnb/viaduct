@@ -1,6 +1,8 @@
 package viaduct.engine.runtime2.coverage
 
+import viaduct.engine.runtime2.arbitrary.Config
 import viaduct.engine.runtime2.arbitrary.ListsEnabled
+import viaduct.engine.runtime2.arbitrary.ParentFieldsEnabled
 import viaduct.engine.runtime2.arbitrary.ResolverFragmentsEnabled
 import viaduct.engine.runtime2.model.InclusionCondition
 import viaduct.engine.runtime2.model.ObjectEngineResult
@@ -55,7 +57,12 @@ data class ObjectFragmentShape(
 }
 
 /** A taxonomy trait of one occurrence's object fragment; descriptive unless a suite explicitly requires it. */
-internal class ObjectFragmentTrait(val id: String, val description: String, val matches: (ObjectFragmentShape) -> Boolean)
+internal class ObjectFragmentTrait(
+    val id: String,
+    val description: String,
+    val applicableTo: (Config) -> Boolean = { true },
+    val matches: (ObjectFragmentShape) -> Boolean,
+)
 
 internal val objectFragmentTraits =
     listOf(
@@ -69,7 +76,11 @@ internal val objectFragmentTraits =
             "object_fragment:type_conditioned",
             "An invoked resolver's object fragment selects beneath an abstract field for only some of its object types.",
         ) { it.typeConditionedSelections > 0 },
-        ObjectFragmentTrait("object_fragment:traverses_parent", "An invoked resolver's object fragment contains an @parent selection.") { it.parentTraversals > 0 },
+        ObjectFragmentTrait(
+            "object_fragment:traverses_parent",
+            "An invoked resolver's object fragment contains an @parent selection.",
+            applicableTo = { it[ParentFieldsEnabled] },
+        ) { it.parentTraversals > 0 },
     )
 
 /** Interactions involving an object fragment; each holds on one invoked occurrence, so support and case evidence share one predicate. */

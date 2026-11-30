@@ -67,7 +67,14 @@ object ResolverTestSuiteComparer {
     private fun ResolverContract.measure(candidate: CoverageCandidate): CandidateCoverage {
         val preparation = measureTime { runBlocking { candidate.prepare() } }
         val (measurement, elapsed) = measureTimedValue { runBlocking { measureCoverage(candidate) } }
-        return CandidateCoverage.of(candidate.label, elapsed.inWholeMilliseconds, measurement, preparation.inWholeMilliseconds, inapplicableObligationIds(candidate.config))
+        return CandidateCoverage.of(
+            candidate.label,
+            elapsed.inWholeMilliseconds,
+            measurement,
+            preparation.inWholeMilliseconds,
+            inapplicableObligationIds(candidate.config),
+            inapplicableAttributeIds(candidate.config),
+        )
     }
 }
 

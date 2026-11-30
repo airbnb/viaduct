@@ -10,6 +10,7 @@ data class CandidateCoverage(
     val inapplicableObligations: Set<String> = emptySet(),
     val vectorD0: Int = 0,
     val batchVectorD0: Map<String, Int> = emptyMap(),
+    val inapplicableAttributes: Set<String> = emptySet(),
 ) {
     init {
         require(report.metrics.map { it.id }.containsAll(inapplicableObligations)) { "Inapplicable obligations must name catalog metrics" }
@@ -30,6 +31,7 @@ data class CandidateCoverage(
             measurement: ResolverCoverageMeasurement,
             preparationMillis: Long = 0,
             inapplicableObligations: Set<String> = emptySet(),
+            inapplicableAttributes: Set<String> = emptySet(),
         ): CandidateCoverage {
             val vectorObservations = measurement.interactionVectorObservations()
             val vectorsByBatch = vectorObservations.groupBy { it.test.batchId }
@@ -46,6 +48,7 @@ data class CandidateCoverage(
                 inapplicableObligations = inapplicableObligations,
                 vectorD0 = vectorObservations.mapTo(mutableSetOf()) { it.vector }.size,
                 batchVectorD0 = batchVectorD0,
+                inapplicableAttributes = inapplicableAttributes,
             )
         }
     }
@@ -89,6 +92,8 @@ data class AttributeComparison(
     val description: String,
     val left: CoverageSupport,
     val right: CoverageSupport,
+    val leftApplicable: Boolean = true,
+    val rightApplicable: Boolean = true,
 )
 
 data class SuiteCoverageComparison(
@@ -123,6 +128,8 @@ data class SuiteCoverageComparison(
                     description = leftAttribute?.description ?: requireNotNull(rightAttribute).description,
                     left = leftAttribute?.support ?: emptySupport,
                     right = rightAttribute?.support ?: emptySupport,
+                    leftApplicable = id !in left.inapplicableAttributes,
+                    rightApplicable = id !in right.inapplicableAttributes,
                 )
             }
         }
@@ -173,7 +180,9 @@ data class SuiteCoverageComparison(
         output.appendLine()
         output.appendLine(row("resolver attribute (cases/batches)", "A", "B", ""))
         attributes.forEach { attribute ->
-            output.appendLine(row(attribute.id, attribute.left.summary(), attribute.right.summary(), ""))
+            val leftSummary = if (attribute.leftApplicable) attribute.left.summary() else "n/a"
+            val rightSummary = if (attribute.rightApplicable) attribute.right.summary() else "n/a"
+            output.appendLine(row(attribute.id, leftSummary, rightSummary, ""))
         }
         output.appendLine()
         output.appendLine("verdict (raw coverage): ${verdict.label()}")
