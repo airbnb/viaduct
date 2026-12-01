@@ -8,6 +8,7 @@ import graphql.execution.ExecutionContext
 import graphql.execution.ExecutionId
 import graphql.execution.instrumentation.DocumentAndVariables
 import graphql.execution.instrumentation.InstrumentationState
+import graphql.execution.instrumentation.SimpleInstrumentationContext.noOp
 import graphql.execution.instrumentation.parameters.InstrumentationCreateStateParameters
 import graphql.execution.instrumentation.parameters.InstrumentationExecuteOperationParameters
 import graphql.execution.instrumentation.parameters.InstrumentationExecutionParameters
@@ -27,15 +28,79 @@ import io.mockk.spyk
 import io.mockk.verify
 import kotlinx.coroutines.future.await
 import kotlinx.coroutines.runBlocking
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.DynamicTest
 import org.junit.jupiter.api.DynamicTest.dynamicTest
 import org.junit.jupiter.api.TestFactory
 import viaduct.engine.api.instrumentation.IViaductInstrumentation
+import viaduct.engine.api.instrumentation.InstrumentNodeFetchingParameters
+import viaduct.engine.api.spi.CheckerExecutor
 import viaduct.engine.api.spi.ShadowFieldExecutionComparison
 import viaduct.engine.runtime.execution.withThreadLocalCoroutineContext
 
 class ConditionallyEnabledInstrumentationTest {
+    @TestFactory
+    fun `Viaduct callbacks use conditional dispatch through the optimized chain`(): List<DynamicTest> =
+        listOf("fetch", "complete", "check", "node").flatMap { hook ->
+            listOf(false, true).map { enabled ->
+                dynamicTest("$hook enabled=$enabled") {
+                    val delegateState = object : InstrumentationState {}
+                    var calls = 0
+
+                    fun record(state: InstrumentationState?) {
+                        assertSame(delegateState, state)
+                        calls++
+                    }
+                    val conditional = object :
+                        ConditionallyEnabledInstrumentation(),
+                        IViaductInstrumentation.WithBeginFetchObject,
+                        IViaductInstrumentation.WithBeginCompleteObject,
+                        IViaductInstrumentation.WithInstrumentAccessCheck,
+                        IViaductInstrumentation.WithBeginNodeFetching {
+                        override fun isInstrumentationEnabled(executionInput: ExecutionInput) = enabled
+
+                        override fun createState(parameters: InstrumentationCreateStateParameters) = delegateState
+
+                        override fun beginFetchObject(
+                            parameters: InstrumentationExecutionStrategyParameters,
+                            state: InstrumentationState?
+                        ) = noOp<Unit>().also { record(state) }
+
+                        override fun beginCompleteObject(
+                            parameters: InstrumentationExecutionStrategyParameters,
+                            state: InstrumentationState?
+                        ) = noOp<Any>().also { record(state) }
+
+                        override fun instrumentAccessCheck(
+                            checkerExecutor: CheckerExecutor,
+                            dataFetchingEnvironment: DataFetchingEnvironment,
+                            parameters: InstrumentationExecutionStrategyParameters,
+                            state: InstrumentationState?
+                        ) = checkerExecutor.also { record(state) }
+
+                        override fun beginNodeFetching(
+                            parameters: InstrumentNodeFetchingParameters,
+                            state: InstrumentationState?
+                        ) = noOp<Any>().also { record(state) }
+                    }
+                    val adapter = OptimizedChainedInstrumentation(listOf(conditional))
+                    val state = adapter.createStateAsync(InstrumentationCreateStateParameters(mockk(), newExecutionInput()))?.join()
+                    val parameters = mockk<InstrumentationExecutionStrategyParameters>()
+                    val checker = mockk<CheckerExecutor>()
+
+                    when (hook) {
+                        "fetch" -> adapter.beginFetchObject(parameters, state)
+                        "complete" -> adapter.beginCompleteObject(parameters, state)
+                        "check" -> assertSame(checker, adapter.instrumentAccessCheck(checker, mockk(), parameters, state))
+                        "node" -> adapter.beginNodeFetching(mockk(), state)
+                    }
+                    assertEquals(if (enabled) 1 else 0, calls)
+                }
+            }
+        }
+
     // ─────────────── mocks reused across tests ───────────────
     private val executionResult = mockk<ExecutionResult>()
     private val dataFetcher = mockk<DataFetcher<*>>()

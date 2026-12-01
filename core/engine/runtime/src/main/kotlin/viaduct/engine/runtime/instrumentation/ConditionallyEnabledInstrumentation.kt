@@ -4,6 +4,7 @@ import graphql.ExecutionInput
 import graphql.execution.instrumentation.DocumentAndVariables
 import graphql.execution.instrumentation.FieldFetchingInstrumentationContext
 import graphql.execution.instrumentation.InstrumentationState
+import graphql.execution.instrumentation.SimpleInstrumentationContext.noOp
 import graphql.execution.instrumentation.parameters.InstrumentationCreateStateParameters
 import graphql.execution.instrumentation.parameters.InstrumentationExecuteOperationParameters
 import graphql.execution.instrumentation.parameters.InstrumentationExecutionParameters
@@ -13,11 +14,14 @@ import graphql.execution.instrumentation.parameters.InstrumentationFieldFetchPar
 import graphql.execution.instrumentation.parameters.InstrumentationFieldParameters
 import graphql.execution.instrumentation.parameters.InstrumentationValidationParameters
 import graphql.schema.DataFetcher
+import graphql.schema.DataFetchingEnvironment
 import graphql.schema.GraphQLSchema
 import java.util.concurrent.CompletableFuture
 import viaduct.apiannotations.InternalApi
+import viaduct.engine.api.instrumentation.InstrumentNodeFetchingParameters
 import viaduct.engine.api.instrumentation.ViaductInstrumentationAdapter
 import viaduct.engine.api.instrumentation.ViaductInstrumentationBase
+import viaduct.engine.api.spi.CheckerExecutor
 import viaduct.engine.api.spi.ShadowFieldExecutionComparison
 
 /**
@@ -94,6 +98,44 @@ class ConditionallyEnabledInstrumentationAdapter(
     ) = dispatch(
         state,
         { super.beginIncrementalExecution(parameters, it) },
+        { null }
+    )
+
+    override fun beginFetchObject(
+        parameters: InstrumentationExecutionStrategyParameters,
+        state: InstrumentationState?
+    ) = dispatch(
+        state,
+        { super.beginFetchObject(parameters, it) },
+        { noOp<Unit>() }
+    )
+
+    override fun beginCompleteObject(
+        parameters: InstrumentationExecutionStrategyParameters,
+        state: InstrumentationState?
+    ) = dispatch(
+        state,
+        { super.beginCompleteObject(parameters, it) },
+        { noOp<Any>() }
+    )
+
+    override fun instrumentAccessCheck(
+        checkerExecutor: CheckerExecutor,
+        dataFetchingEnvironment: DataFetchingEnvironment,
+        parameters: InstrumentationExecutionStrategyParameters,
+        state: InstrumentationState?
+    ) = dispatch(
+        state,
+        { super.instrumentAccessCheck(checkerExecutor, dataFetchingEnvironment, parameters, it) },
+        { checkerExecutor }
+    )
+
+    override fun beginNodeFetching(
+        parameters: InstrumentNodeFetchingParameters,
+        state: InstrumentationState?
+    ) = dispatch(
+        state,
+        { super.beginNodeFetching(parameters, it) },
         { null }
     )
 
