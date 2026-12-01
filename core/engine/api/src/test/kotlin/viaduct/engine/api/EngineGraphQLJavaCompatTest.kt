@@ -58,6 +58,6 @@ class EngineGraphQLJavaCompatTest {
 
     private fun createEngine(): EngineGraphQLJavaCompat {
         val schema = createSchemaWithWiring("extend type Query { value: String }")
-        return EngineFactory().create(schema = schema, fullSchema = FullSchema(schema)) as EngineGraphQLJavaCompat
+        return EngineFactory(FullSchema(schema)).create(schema) as EngineGraphQLJavaCompat
     }
 }

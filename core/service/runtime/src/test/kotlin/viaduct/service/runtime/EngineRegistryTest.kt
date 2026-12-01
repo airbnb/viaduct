@@ -94,10 +94,7 @@ class EngineRegistryTest {
         fun createEngineFactory(): EngineFactory {
             return mockk<EngineFactory> {
                 every { defaultEngineKind } returns EngineKind.CURRENT
-                every { create(any(), any(), any()) } answers {
-                    createEngine(firstArg())
-                }
-                every { create(any<EngineKind>(), any(), any(), any()) } answers {
+                every { create(any<EngineKind>(), any(), any()) } answers {
                     createEngine(secondArg())
                 }
             }
@@ -378,7 +375,7 @@ class EngineRegistryTest {
     }
 
     @Test
-    fun `getEngine - validates against base schema but passes full schema to engine factory`() {
+    fun `getEngine - passes the base schema view to the engine factory`() {
         val schemaFactory = createSchemaFactory()
         val documentProviderFactory = createDocumentProviderFactory()
         val factory = EngineRegistry.Factory(schemaFactory, documentProviderFactory)
@@ -391,12 +388,10 @@ class EngineRegistryTest {
             }
         """.trimIndent()
         var selectedSchema: EngineSchema? = null
-        var fullSchema: FullSchema? = null
         val engineFactory = mockk<EngineFactory> {
             every { defaultEngineKind } returns EngineKind.CURRENT
-            every { create(any<EngineKind>(), any(), any(), any()) } answers {
+            every { create(any<EngineKind>(), any(), any()) } answers {
                 selectedSchema = secondArg()
-                fullSchema = arg(3)
                 createEngine(secondArg())
             }
         }
@@ -407,9 +402,7 @@ class EngineRegistryTest {
 
         assertInstanceOf(EngineSchema::class.java, selectedSchema)
         assertTrue(selectedSchema !is FullSchema)
-        assertInstanceOf(FullSchema::class.java, fullSchema)
         assertNull(selectedSchema!!.schema.queryType.getFieldDefinition("internalOnly"))
-        assertNotNull(fullSchema!!.schema.queryType.getFieldDefinition("internalOnly"))
     }
 
     @ParameterizedTest
@@ -716,7 +709,7 @@ class EngineRegistryTest {
     fun `getEngine - builds and caches one engine per schema ID and kind`() {
         val createdKinds = mutableListOf<EngineKind>()
         val engineFactory = mockk<EngineFactory> {
-            every { create(any<EngineKind>(), any(), any(), any()) } answers {
+            every { create(any<EngineKind>(), any(), any()) } answers {
                 createdKinds += firstArg<EngineKind>()
                 createEngine(secondArg())
             }
@@ -749,7 +742,7 @@ class EngineRegistryTest {
         val createdKinds = mutableListOf<EngineKind>()
         val engineFactory = mockk<EngineFactory> {
             every { defaultEngineKind } returns EngineKind.CURRENT
-            every { create(any<EngineKind>(), any(), any(), any()) } answers {
+            every { create(any<EngineKind>(), any(), any()) } answers {
                 createdKinds += firstArg<EngineKind>()
                 assertInstanceOf(FullSchema::class.java, secondArg())
                 createEngine(secondArg())
@@ -772,7 +765,7 @@ class EngineRegistryTest {
     fun `getEngine - each kind of a schema gets its own document provider`() {
         val providersByKind = mutableMapOf<EngineKind, PreparsedDocumentProvider>()
         val engineFactory = mockk<EngineFactory> {
-            every { create(any<EngineKind>(), any(), any(), any()) } answers {
+            every { create(any<EngineKind>(), any(), any()) } answers {
                 providersByKind[firstArg()] = thirdArg()
                 createEngine(secondArg())
             }

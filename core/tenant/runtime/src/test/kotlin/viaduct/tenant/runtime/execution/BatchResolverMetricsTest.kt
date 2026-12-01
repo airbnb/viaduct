@@ -273,9 +273,10 @@ class BatchResolverMetricsTest {
             override fun isEnabled(flag: FlagManager.Flag): Boolean = engine2 && flag == FlagManager.Flags.ENGINE2_ENABLED
         }
         return EngineFactory(
+            FullSchema(executionSchema),
             EngineConfiguration.default.copy(flagManager = flags, resolverInstrumentation = instrumentation),
             registry
-        ).create(executionSchema, fullSchema = FullSchema(executionSchema))
+        ).create(executionSchema)
     }
 
     private fun dispatchSizes(

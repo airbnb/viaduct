@@ -10,16 +10,22 @@ import viaduct.engine.api.FullSchema
 import viaduct.engine.runtime.DispatcherRegistry
 import viaduct.engine.runtime.execution.QueryPlanFactory
 import viaduct.engine.runtime2.Engine2
+import viaduct.engine.runtime2.schema.ViaductAndGJSchema
 import viaduct.service.api.spi.FlagManager
 
 /**
  * Factory for creating Engine instances with specific schema and document caching configurations.
+ *
+ * @param fullSchema The complete internal schema, including tenant-local fields. Every engine executes requests against it.
  */
 class EngineFactory(
+    private val fullSchema: FullSchema,
     private val config: EngineConfiguration = EngineConfiguration.default,
     private val dispatcherRegistry: DispatcherRegistry = DispatcherRegistry.Empty,
     private val queryPlanFactory: QueryPlanFactory = QueryPlanFactory.Cached(config.meterRegistry),
 ) {
+    private val loweredSchemas by lazy { ViaductAndGJSchema.fromGraphQLSchema(fullSchema.schema) }
+
     /** The engine kind used when none is specified. */
     val defaultEngineKind: EngineKind
         get() = if (config.flagManager.isEnabled(FlagManager.Flags.ENGINE2_ENABLED)) EngineKind.ENGINE2 else EngineKind.CURRENT
@@ -28,21 +34,18 @@ class EngineFactory(
     fun create(
         schema: EngineSchema,
         documentProvider: PreparsedDocumentProvider = NoOpPreparsedDocumentProvider(),
-        fullSchema: FullSchema,
-    ): Engine = create(defaultEngineKind, schema, documentProvider, fullSchema)
+    ): Engine = create(defaultEngineKind, schema, documentProvider)
 
     /**
      * Creates an engine of the given [kind].
      *
      * @param schema The schema clients see. Requests are validated against it, and introspection answers come from it.
      * @param documentProvider Caches parsed GraphQL documents.
-     * @param fullSchema The complete internal schema, including tenant-local fields. Requests execute against it.
      */
     fun create(
         kind: EngineKind,
         schema: EngineSchema,
         documentProvider: PreparsedDocumentProvider = NoOpPreparsedDocumentProvider(),
-        fullSchema: FullSchema,
     ): Engine =
         when (kind) {
             EngineKind.ENGINE2 -> Engine2(
@@ -58,6 +61,7 @@ class EngineFactory(
                 coroutineInterop = config.coroutineInterop,
                 resolverRegistryFactory = config.engine2ResolverRegistryFactory,
                 flagManager = config.flagManager,
+                loweredSchemas = loweredSchemas,
             )
             EngineKind.CURRENT -> EngineImpl(
                 config,

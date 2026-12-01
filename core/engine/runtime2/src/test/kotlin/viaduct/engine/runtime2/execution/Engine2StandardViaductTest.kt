@@ -42,6 +42,7 @@ import viaduct.engine.api.mocks.createEngineObjectData
 import viaduct.engine.api.mocks.featureTestDefault
 import viaduct.engine.api.mocks.runStandardViaductFeatureTest
 import viaduct.engine.runtime2.Engine2
+import viaduct.engine.runtime2.airbnb.DispatcherResolverRegistryFactory
 import viaduct.engine.runtime2.airbnb.Engine2ResolverRegistryFactory
 import viaduct.engine.runtime2.airbnb.resolverRegistryWithRequestDependencies
 import viaduct.engine.runtime2.bootstrap.dispatcherRegistryInputs
@@ -50,6 +51,7 @@ import viaduct.engine.runtime2.execution.testing.runRuntime2FeatureTest
 import viaduct.engine.runtime2.model.emptyFragmentOf
 import viaduct.engine.runtime2.model.registry.fieldResolverOf
 import viaduct.engine.runtime2.model.requireObjectField
+import viaduct.engine.runtime2.schema.ViaductAndGJSchema
 import viaduct.service.api.ExecutionInput
 import viaduct.service.api.SchemaId
 import viaduct.service.api.spi.FlagManager
@@ -327,6 +329,39 @@ class Engine2StandardViaductTest {
             assertEquals(if (index == 0) 0 else 1, alternativeCalls.get())
             assertEquals(createdFactories, factoryCalls.get(), "Factories belong to the schema, not individual requests")
         }
+    }
+
+    @Test
+    fun `base and full-schema engines share the lowered full schema`() {
+        val sdl = "extend type Query { publicField: String @resolver internalOnly: String @resolver @tenantLocal }"
+        val module = EngineTestModule(sdl) {
+            fieldWithValue("Query" to "publicField", "public")
+            fieldWithValue("Query" to "internalOnly", "internal")
+        }
+        val lowered = mutableListOf<ViaductAndGJSchema>()
+        val registry = StandardViaduct.Builder()
+            .withSchemaConfiguration(SchemaConfiguration.fromSdl(sdl))
+            .withTenantModuleInjectorFactory(MockExecutorCodeInjector(module.mockExecutorRegistry))
+            .withExecutorRegistryConfigSources(listOf(module.toModuleConfigSource()))
+            .withFlagManager(object : FlagManager {
+                override fun isEnabled(flag: FlagManager.Flag): Boolean = flag == FlagManager.Flags.ENGINE2_ENABLED
+            })
+            .withEngine2ResolverRegistryFactory(
+                Engine2ResolverRegistryFactory { fullSchema, schemas, dispatchers, selectivity ->
+                    lowered += schemas
+                    DispatcherResolverRegistryFactory.create(fullSchema, schemas, dispatchers, selectivity)
+                }
+            )
+            .build()
+            .engineRegistry
+
+        val baseEngine = registry.getEngine(SchemaId.Base)
+        val fullSchemaEngine = registry.getFullSchemaEngine()
+
+        assertTrue(baseEngine.schema !== fullSchemaEngine.schema)
+        assertEquals(2, lowered.size)
+        assertSame(registry.getFullSchema().schema, lowered[0].graphQLSchema)
+        assertSame(lowered[0], lowered[1])
     }
 
     @Test

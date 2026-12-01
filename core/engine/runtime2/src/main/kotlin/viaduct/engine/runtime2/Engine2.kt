@@ -86,8 +86,9 @@ class Engine2(
     resolverRegistryFactory: Engine2ResolverRegistryFactory = DispatcherResolverRegistryFactory,
     usePrecomputedConstructionDemand: Boolean = true,
     private val flagManager: FlagManager = FlagManager.Disabled,
+    loweredSchemas: ViaductAndGJSchema,
 ) : Engine, EngineGraphQLJavaCompat {
-    private val schemas = ViaductAndGJSchema.fromGraphQLSchema(fullSchema.schema)
+    private val schemas = loweredSchemas.also { require(it.graphQLSchema === fullSchema.schema) { "loweredSchemas must be built from fullSchema" } }
     private val engineSelectionSetFactory = EngineSelectionSetFactoryImpl(fullSchema)
     private val runtime2DispatcherRegistry =
         dispatcherRegistry.instrumentForRuntime2(resolverInstrumentation)

@@ -322,11 +322,11 @@ class EngineRegistry private constructor(
     ): Engine {
         val schema = getSchema(schemaId)
         val documentProvider = documentProviderFactory.create(schemaId, schema)
-        return engineFactory.create(kind, schema, documentProvider, fullSchema)
+        return engineFactory.create(kind, schema, documentProvider)
     }
 
     private fun createFullSchemaEngine(kind: EngineKind): Engine {
         val documentProvider = documentProviderFactory.create(InternalFullSchemaId, fullSchema)
-        return engineFactory.create(kind, fullSchema, documentProvider, fullSchema)
+        return engineFactory.create(kind, fullSchema, documentProvider)
     }
 }

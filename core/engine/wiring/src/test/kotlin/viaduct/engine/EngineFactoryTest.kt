@@ -4,6 +4,7 @@ package viaduct.engine
 
 import graphql.ExecutionInput as GraphQLExecutionInput
 import graphql.ExecutionResult
+import graphql.execution.preparsed.NoOpPreparsedDocumentProvider
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.EmptyCoroutineContext
@@ -13,7 +14,9 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertInstanceOf
 import org.junit.jupiter.api.Assertions.assertSame
+import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.ValueSource
@@ -46,6 +49,7 @@ import viaduct.engine.runtime.instrumentation.resolver.InstrumentedNodeResolverD
 import viaduct.engine.runtime2.Engine2
 import viaduct.engine.runtime2.airbnb.DispatcherResolverRegistryFactory
 import viaduct.engine.runtime2.airbnb.Engine2ResolverRegistryFactory
+import viaduct.engine.runtime2.schema.ViaductAndGJSchema
 import viaduct.service.api.spi.FlagManager
 import viaduct.service.api.spi.mocks.MockFlagManager
 
@@ -64,6 +68,66 @@ class EngineFactoryTest {
         }
     }
 
+    @Test
+    fun `engine2 instances from one factory share one lowered full schema`() {
+        val lowered = mutableListOf<ViaductAndGJSchema>()
+        val config = EngineConfiguration.default.copy(
+            flagManager = MockFlagManager.forEngine(true),
+            engine2ResolverRegistryFactory = Engine2ResolverRegistryFactory { fullSchema, schemas, dispatchers, selectivity ->
+                lowered += schemas
+                DispatcherResolverRegistryFactory.create(fullSchema, schemas, dispatchers, selectivity)
+            },
+        )
+        val registry = DispatcherRegistry.Impl(
+            fieldResolverDispatchers = listOf("value", "secret").associate { field ->
+                ("Query" to field) to FieldResolverDispatcherImpl(
+                    MockFieldUnbatchedResolverExecutor(resolverId = "Query.$field") { _, _, _, _, _ -> field },
+                )
+            },
+            nodeResolverDispatchers = emptyMap(),
+            fieldCheckerDispatchers = emptyMap(),
+            typeCheckerDispatchers = emptyMap(),
+        )
+        val fullSchema = FullSchema(createSchemaWithWiring("extend type Query { value: String secret: String }"))
+        val scopedSchema = createSchemaWithWiring("extend type Query { value: String }")
+        val factory = EngineFactory(fullSchema, config, registry)
+
+        factory.create(fullSchema)
+        factory.create(scopedSchema)
+
+        assertEquals(2, lowered.size)
+        assertSame(fullSchema.schema, lowered[0].graphQLSchema)
+        assertSame(lowered[0], lowered[1])
+    }
+
+    @Test
+    fun `legacy engines are created without lowering the full schema`() {
+        val unlowerable = createSchemaWithWiring("extend type Query { _viaduct_internal__value: String }")
+        val factory = EngineFactory(FullSchema(unlowerable))
+
+        assertInstanceOf(EngineImpl::class.java, factory.create(EngineKind.CURRENT, unlowerable))
+        assertThrows(IllegalArgumentException::class.java) { factory.create(EngineKind.ENGINE2, unlowerable) }
+    }
+
+    @Test
+    fun `engine2 rejects a lowered schema built from another full schema`() {
+        val schema = createSchemaWithWiring("extend type Query { value: String }")
+        val other = createSchemaWithWiring("extend type Query { value: String }")
+        val config = EngineConfiguration.default
+
+        assertThrows(IllegalArgumentException::class.java) {
+            Engine2(
+                schema = schema,
+                fullSchema = FullSchema(schema),
+                dispatcherRegistry = DispatcherRegistry.Empty,
+                documentProvider = NoOpPreparsedDocumentProvider(),
+                globalIDCodec = config.globalIDCodec,
+                dataFetcherExceptionHandler = config.dataFetcherExceptionHandler,
+                loweredSchemas = ViaductAndGJSchema.fromGraphQLSchema(other.schema),
+            )
+        }
+    }
+
     @ParameterizedTest
     @ValueSource(booleans = [false, true])
     fun `incremental capability follows the configured engine`(engine2: Boolean) {
@@ -79,8 +143,8 @@ class EngineFactoryTest {
             fieldCheckerDispatchers = emptyMap(),
             typeCheckerDispatchers = emptyMap(),
         )
-        val engine = EngineFactory(EngineConfiguration.default.copy(flagManager = flags), registry)
-            .create(schema = schema, fullSchema = FullSchema(schema))
+        val engine = EngineFactory(FullSchema(schema), EngineConfiguration.default.copy(flagManager = flags), registry)
+            .create(schema)
 
         assertEquals(!engine2, engine.supportsIncrementalExecution)
     }
@@ -179,10 +243,7 @@ class EngineFactoryTest {
             )
 
         val engine =
-            EngineFactory(config, dispatcherRegistry).create(
-                schema = schema,
-                fullSchema = FullSchema(schema),
-            )
+            EngineFactory(FullSchema(schema), config, dispatcherRegistry).create(schema)
 
         assertInstanceOf(Engine2::class.java, engine)
         val execution = DefaultCoroutineInterop.enterThreadLocalCoroutineContext(EmptyCoroutineContext) {
@@ -303,7 +364,7 @@ class EngineFactoryTest {
             fieldCheckerDispatchers = emptyMap(),
             typeCheckerDispatchers = emptyMap(),
         )
-        return EngineFactory(config, dispatcherRegistry).create(schema = schema, fullSchema = FullSchema(schema))
+        return EngineFactory(FullSchema(schema), config, dispatcherRegistry).create(schema)
     }
 
     private val batchResolverSchema = createSchemaWithWiring(
@@ -381,12 +442,13 @@ class EngineFactoryTest {
             typeCheckerDispatchers = emptyMap(),
         )
         return EngineFactory(
+            FullSchema(batchResolverSchema),
             EngineConfiguration.default.copy(
                 flagManager = if (engine2) MockFlagManager.create(FlagManager.Flags.ENGINE2_ENABLED) else FlagManager.Disabled,
                 resolverInstrumentation = instrumentation,
             ),
             registry,
-        ).create(batchResolverSchema, fullSchema = FullSchema(batchResolverSchema))
+        ).create(batchResolverSchema)
     }
 
     private fun userObjectData(name: String) = createEngineObjectData(batchResolverSchema.schema.getObjectType("User"), mapOf("name" to name))

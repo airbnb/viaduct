@@ -10,6 +10,7 @@ import javax.inject.Singleton
 import viaduct.engine.EngineConfiguration
 import viaduct.engine.EngineFactory
 import viaduct.engine.api.EngineSchema
+import viaduct.engine.api.FullSchema
 import viaduct.engine.api.instrumentation.resolver.ViaductResolverInstrumentation
 import viaduct.engine.api.spi.CheckerExecutorFactory
 import viaduct.engine.api.spi.CheckerExecutorFactoryCreator
@@ -69,10 +70,17 @@ internal class SchemaScopedModule(
         @Provides
         @Singleton
         @Exposed
-        fun providesFullViaductSchema(
+        fun providesFullSchema(
             @BaseRegistry engineRegistry: EngineRegistry
-        ): EngineSchema {
+        ): FullSchema {
             return engineRegistry.getFullSchema()
+        }
+
+        @Provides
+        @Singleton
+        @Exposed
+        fun providesFullViaductSchema(fullSchema: FullSchema): EngineSchema {
+            return fullSchema
         }
 
         @Provides
@@ -161,12 +169,14 @@ internal class SchemaScopedModule(
     @Provides
     @Singleton
     fun providesEngineFactory(
+        fullSchema: FullSchema,
         config: EngineConfiguration,
         dispatcherRegistry: DispatcherRegistry,
         tenantNameResolver: TenantNameResolver,
         queryPlanFactory: QueryPlanFactory,
     ): EngineFactory {
         return EngineFactory(
+            fullSchema = fullSchema,
             config = config.copy(tenantNameResolver = tenantNameResolver),
             dispatcherRegistry = dispatcherRegistry,
             queryPlanFactory = queryPlanFactory,
