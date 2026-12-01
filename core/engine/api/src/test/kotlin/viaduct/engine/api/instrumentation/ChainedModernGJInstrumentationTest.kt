@@ -3,6 +3,8 @@ package viaduct.engine.runtime.instrumentation
 import graphql.ExecutionResult
 import graphql.execution.instrumentation.InstrumentationContext
 import graphql.execution.instrumentation.InstrumentationState
+import graphql.execution.instrumentation.SimplePerformantInstrumentation
+import graphql.execution.instrumentation.parameters.InstrumentationCreateStateParameters
 import graphql.execution.instrumentation.parameters.InstrumentationExecutionParameters
 import graphql.execution.instrumentation.parameters.InstrumentationExecutionStrategyParameters
 import graphql.execution.instrumentation.parameters.InstrumentationFieldParameters
@@ -23,12 +25,61 @@ import org.junit.jupiter.api.Test
 import viaduct.engine.api.IncrementalExecutionResult
 import viaduct.engine.api.instrumentation.ChainedModernGJInstrumentation
 import viaduct.engine.api.instrumentation.IncrementalExecutionInstrumentationContext
+import viaduct.engine.api.instrumentation.ViaductInstrumentationBase
 import viaduct.engine.api.instrumentation.ViaductModernGJInstrumentation
 import viaduct.engine.api.spi.CheckerExecutor
 import viaduct.engine.api.spi.ShadowFieldExecutionComparison
 import viaduct.engine.api.spi.ShadowFieldExecutionResults
 
 class ChainedModernGJInstrumentationTest {
+    @Test
+    fun `execution group result transforms compose with isolated instrumentation states`() {
+        val states = List(2) { object : InstrumentationState {} }
+        val parameters = mockk<InstrumentationExecutionStrategyParameters>()
+        val first = object : ViaductInstrumentationBase() {
+            override fun createState(parameters: InstrumentationCreateStateParameters) = states[0]
+
+            override fun instrumentExecutionGroupResult(
+                result: ExecutionResult,
+                parameters: InstrumentationExecutionStrategyParameters,
+                state: InstrumentationState?
+            ): ExecutionResult {
+                assertSame(states[0], state)
+                return result.transform { it.data(mapOf("value" to null)) }
+            }
+        }
+        val error = graphql.GraphQLError.newError().message("invalid value").build()
+        val second = object : ViaductInstrumentationBase() {
+            override fun createState(parameters: InstrumentationCreateStateParameters) = states[1]
+
+            override fun instrumentExecutionGroupResult(
+                result: ExecutionResult,
+                parameters: InstrumentationExecutionStrategyParameters,
+                state: InstrumentationState?
+            ): ExecutionResult {
+                assertSame(states[1], state)
+                assertEquals(mapOf("value" to null), result.getData<Map<String, Any?>>())
+                return result.transform { it.addError(error) }
+            }
+        }
+        val chained = ChainedModernGJInstrumentation(
+            listOf(
+                first.asStandardInstrumentation(),
+                second.asStandardInstrumentation(),
+                ViaductModernGJInstrumentation.fromStandardInstrumentation(SimplePerformantInstrumentation.INSTANCE),
+            )
+        )
+        val state = chained.createStateAsync(mockk())?.join()
+        val original = ExecutionResult.newExecutionResult().data(mapOf("value" to "original")).build()
+
+        val result = chained.instrumentExecutionGroupResult(original, parameters, state)
+
+        assertEquals(mapOf("value" to null), result.getData<Map<String, Any?>>())
+        assertEquals(listOf(error), result.errors)
+        assertEquals(mapOf("value" to "original"), original.getData<Map<String, Any?>>())
+        assertSame(original, ViaductInstrumentationBase().asStandardInstrumentation().instrumentExecutionGroupResult(original, parameters, null))
+    }
+
     @BeforeEach
     fun setUp() = MockKAnnotations.init(this)
 

@@ -68,6 +68,43 @@ class DeferTest {
     @Nested
     inner class WorkTests {
         @Test
+        fun `pruning null targets preserves pending targets and shared work`(): Unit =
+            runTest {
+                val path = ResultPath.parse("/viewer")
+                val good = DeferDeliveryGroup(path.segment("items").segment(0), "good", null)
+                val bad = DeferDeliveryGroup(path.segment("items").segment(1), "bad", null)
+                val pending = DeferDeliveryGroup(path.segment("pending"), "pending", null)
+                var executions = 0
+                val shared = ExecutionGroupTask(setOf(good, bad), path) {
+                    executions++
+                    ExecutionGroupResult(mapOf("value" to 1), emptyList(), Work.empty)
+                }
+                val work = Work(setOf(good, bad, pending), listOf(shared, task(pending)))
+
+                val item = emptyMap<String, Any?>()
+                val retained = work.retainForData(mapOf("items" to listOf(item, item)), mapOf("items" to listOf(item, null)), path)
+
+                retained.groups.shouldContainExactly(good, pending)
+                retained.tasks[0].deferredFragments.shouldContainExactly(good)
+                assertEquals(0, executions)
+                assertEquals(mapOf("value" to 1), retained.tasks[0].run().data)
+                assertEquals(1, executions)
+                assertEquals(3, work.groups.size)
+                shared.deferredFragments.shouldContainExactly(good, bad)
+            }
+
+        @Test
+        fun `null result discards all work and unchanged data retains work identity`() {
+            val group = DeferDeliveryGroup(ResultPath.parse("/viewer"), "later", null)
+            val work = Work(setOf(group), listOf(task(group)))
+
+            val data = mapOf("viewer" to emptyMap<String, Any?>())
+            assertSame(work, work.retainForData(data, data, ResultPath.rootPath()))
+            assertEquals(Work.empty, work.retainForData(data, null, ResultPath.rootPath()))
+            assertEquals(Work.empty, work.retainForData(data, mapOf("viewer" to null), ResultPath.rootPath()))
+        }
+
+        @Test
         fun `adding empty work reuses the existing instance`() {
             val group = DeferDeliveryGroup(ResultPath.rootPath(), "details", null)
             val work = Work(setOf(group), listOf(task(group)))

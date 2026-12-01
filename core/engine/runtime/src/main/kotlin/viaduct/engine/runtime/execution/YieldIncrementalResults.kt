@@ -1,7 +1,6 @@
 package viaduct.engine.runtime.execution
 
 import graphql.ExecutionResult
-import graphql.GraphQLError
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 
@@ -12,11 +11,9 @@ import kotlinx.coroutines.currentCoroutineContext
 object YieldIncrementalResults {
     suspend operator fun invoke(
         parameters: ExecutionParameters,
-        data: Map<String, Any?>,
-        errors: List<GraphQLError>,
+        initialResult: ExecutionResult,
         work: Work,
     ): ExecutionResult {
-        val initialResult = ExecutionResult.newExecutionResult().data(data).errors(errors).build()
         if (work.tasks.isEmpty()) return initialResult
 
         val queue = CreateWorkQueue(work, CoroutineScope(currentCoroutineContext()))

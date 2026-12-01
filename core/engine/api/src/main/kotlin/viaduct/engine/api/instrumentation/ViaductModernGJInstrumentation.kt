@@ -39,6 +39,13 @@ interface ViaductModernGJInstrumentation : Instrumentation {
         state: InstrumentationState?
     ): IncrementalExecutionInstrumentationContext? = null
 
+    /** @see IViaductInstrumentation.instrumentExecutionGroupResult */
+    fun instrumentExecutionGroupResult(
+        result: ExecutionResult,
+        parameters: InstrumentationExecutionStrategyParameters,
+        state: InstrumentationState?
+    ): ExecutionResult = result
+
     companion object {
         fun fromStandardInstrumentation(stdInstrumentation: Instrumentation) =
             object : ViaductModernGJInstrumentation {

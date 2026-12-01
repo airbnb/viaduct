@@ -1,6 +1,7 @@
 package viaduct.engine.runtime.instrumentation
 
 import graphql.ExecutionInput
+import graphql.ExecutionResult
 import graphql.execution.instrumentation.DocumentAndVariables
 import graphql.execution.instrumentation.FieldFetchingInstrumentationContext
 import graphql.execution.instrumentation.InstrumentationState
@@ -100,6 +101,17 @@ class ConditionallyEnabledInstrumentationAdapter(
         { super.beginIncrementalExecution(parameters, it) },
         { null }
     )
+
+    override fun instrumentExecutionGroupResult(
+        result: ExecutionResult,
+        parameters: InstrumentationExecutionStrategyParameters,
+        state: InstrumentationState?
+    ): ExecutionResult =
+        dispatch(
+            state,
+            { super.instrumentExecutionGroupResult(result, parameters, it) },
+            { result }
+        )
 
     override fun beginFetchObject(
         parameters: InstrumentationExecutionStrategyParameters,
@@ -225,7 +237,7 @@ class ConditionallyEnabledInstrumentationAdapter(
     )
 
     override fun instrumentExecutionResult(
-        executionResult: graphql.ExecutionResult,
+        executionResult: ExecutionResult,
         parameters: InstrumentationExecutionParameters,
         state: InstrumentationState?
     ) = dispatch(

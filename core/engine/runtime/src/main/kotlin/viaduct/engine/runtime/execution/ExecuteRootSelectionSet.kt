@@ -4,6 +4,7 @@ package viaduct.engine.runtime.execution
 
 import graphql.ExecutionResult
 import graphql.GraphQLError
+import graphql.execution.instrumentation.parameters.InstrumentationExecutionStrategyParameters
 import graphql.schema.GraphQLObjectType
 import kotlin.time.ExperimentalTime
 import kotlin.time.measureTimedValue
@@ -34,17 +35,24 @@ fun interface ExecuteRootSelectionSet {
             fieldCompletionResult: Result<FieldCompletionResult>,
             errors: List<GraphQLError>,
         ): ExecutionResult {
-            val result = buildExecutionResult(fieldCompletionResult, errors)
-            val data = result.getData<Map<String, Any?>?>()
-            val work = fieldCompletionResult.getOrNull()?.work ?: Work.empty
+            val original = buildExecutionResult(fieldCompletionResult, errors)
+            val originalWork = fieldCompletionResult.getOrNull()?.work ?: Work.empty
             val incrementalExecutionEnabled = parameters.engineExecutionContext.incrementalExecutionEnabled
             if (!incrementalExecutionEnabled) {
-                check(work == Work.empty) { "Deferred work requires incremental execution" }
+                check(originalWork == Work.empty) { "Deferred work requires incremental execution" }
             }
-            return if (data == null || work.tasks.isEmpty()) {
+            if (originalWork.tasks.isEmpty()) return original
+            val completed = parameters.instrumentation.instrumentExecutionGroupResult(
+                original,
+                InstrumentationExecutionStrategyParameters(parameters.executionContextWithLocalContext, parameters.gjParameters),
+                parameters.executionContext.instrumentationState,
+            ).toExecutionGroupResult(originalWork)
+            val result = original.transform { it.data(completed.data).errors(completed.errors) }
+            val work = originalWork.retainForData(original.getData(), completed.data, parameters.path)
+            return if (completed.data == null || work.tasks.isEmpty()) {
                 result
             } else {
-                YieldIncrementalResults(parameters, data, errors, work)
+                YieldIncrementalResults(parameters, result, work)
             }
         }
     }

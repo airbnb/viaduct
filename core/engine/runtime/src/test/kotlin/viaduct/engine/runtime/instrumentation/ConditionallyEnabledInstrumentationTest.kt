@@ -101,6 +101,57 @@ class ConditionallyEnabledInstrumentationTest {
             }
         }
 
+    @TestFactory
+    fun `execution group results use conditional dispatch and delegate state`(): List<DynamicTest> =
+        listOf(false to false, true to false, true to true).map { (enabled, hasState) ->
+            dynamicTest("enabled=$enabled hasState=$hasState") {
+                val delegateState = if (hasState) object : InstrumentationState {} else null
+                val error = graphql.GraphQLError.newError().message("invalid value").build()
+                var decisions = 0
+                var stateCreations = 0
+                var calls = 0
+                val conditional = object : ConditionallyEnabledInstrumentation() {
+                    override fun isInstrumentationEnabled(executionInput: ExecutionInput): Boolean {
+                        decisions++
+                        return enabled
+                    }
+
+                    override fun createState(parameters: InstrumentationCreateStateParameters): InstrumentationState? {
+                        stateCreations++
+                        return delegateState
+                    }
+
+                    override fun instrumentExecutionGroupResult(
+                        result: ExecutionResult,
+                        parameters: InstrumentationExecutionStrategyParameters,
+                        state: InstrumentationState?
+                    ): ExecutionResult {
+                        assertSame(delegateState, state)
+                        calls++
+                        return result.transform { it.data(mapOf("value" to null)).errors(listOf(error)) }
+                    }
+                }
+                val adapter = conditional.asStandardInstrumentation()
+                val wrapped = adapter.createStateAsync(InstrumentationCreateStateParameters(mockk(), newExecutionInput()))?.join()
+                val original = ExecutionResult.newExecutionResult().data(mapOf("value" to "original")).build()
+
+                repeat(2) {
+                    val result = adapter.instrumentExecutionGroupResult(original, mockk(), wrapped)
+
+                    if (enabled) {
+                        assertEquals(mapOf("value" to null), result.getData<Map<String, Any?>>())
+                        assertEquals(listOf(error), result.errors)
+                    } else {
+                        assertSame(original, result)
+                    }
+                }
+                assertEquals(if (enabled) 2 else 0, calls)
+                assertEquals(if (enabled) 1 else 0, stateCreations)
+                assertEquals(1, decisions)
+                assertEquals(mapOf("value" to "original"), original.getData<Map<String, Any?>>())
+            }
+        }
+
     // ─────────────── mocks reused across tests ───────────────
     private val executionResult = mockk<ExecutionResult>()
     private val dataFetcher = mockk<DataFetcher<*>>()

@@ -1,10 +1,13 @@
 package viaduct.engine.runtime.execution
 
+import graphql.ExecutionResult
 import graphql.GraphQLError
 import graphql.execution.ExecutionStepInfo
 import graphql.execution.NonNullableFieldWasNullError
 import graphql.execution.NonNullableFieldWasNullException
 import graphql.execution.ResultPath
+import graphql.execution.instrumentation.InstrumentationState
+import graphql.execution.instrumentation.parameters.InstrumentationExecutionStrategyParameters
 import graphql.schema.GraphQLNonNull
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
@@ -15,12 +18,16 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.DynamicTest
+import org.junit.jupiter.api.DynamicTest.dynamicTest
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.TestFactory
 import org.junit.jupiter.api.assertThrows
 import viaduct.arbitrary.graphql.asSchema
 import viaduct.engine.api.EngineSchema
 import viaduct.engine.api.IncrementalEntry
 import viaduct.engine.api.IncrementalExecutionResult
+import viaduct.engine.api.instrumentation.ViaductModernGJInstrumentation
 import viaduct.engine.runtime.execution.CompletionErrors.FieldCompletionException
 import viaduct.engine.runtime.mocks.ContextMocks
 
@@ -127,11 +134,13 @@ class ExecuteRootSelectionSetTest {
             )
             val completion = FieldCompletionResult.ObjectResult(mapOf("value" to 1), false, work)
 
-            val initial = ExecuteRootSelectionSet.buildExecutionResults(parameters, Result.success(completion), listOf(initialError)) as IncrementalExecutionResult
+            val ctx = withGroupInstrumentation { result -> result.transform { it.addExtension("hookOnly", true) } }
+            val initial = ExecuteRootSelectionSet.buildExecutionResults(ctx, Result.success(completion), listOf(initialError)) as IncrementalExecutionResult
             val updates = initial.updates.toList()
 
             assertEquals(mapOf("value" to 1), initial.getData<Map<String, Any?>?>())
             assertEquals(listOf(initialError), initial.errors)
+            assertNull(initial.extensions?.get("hookOnly"))
             assertEquals(listOf("0", "1"), initial.pending.map { it.id })
             assertEquals(listOf("A", "B"), initial.pending.map { it.label })
             assertTrue(initial.hasNext)
@@ -143,6 +152,48 @@ class ExecuteRootSelectionSetTest {
             assertEquals(emptyList<GraphQLError>(), completed.getValue("0").errors)
             assertEquals(listOf(groupError), completed.getValue("1").errors)
             assertFalse(updates.last().hasNext)
+        }
+
+    @TestFactory
+    fun `root instrumentation rejects invalid group results before scheduling work`(): List<DynamicTest> =
+        listOf(
+            Triple("absent data", ExecutionResult.newExecutionResult().addError(error("failure")).build(), "Execution group results must contain data"),
+            Triple("scalar data", ExecutionResult.newExecutionResult().data(1).build(), "Execution group data must be a map with string keys or null"),
+            Triple("non-string key", ExecutionResult.newExecutionResult().data(mapOf(1 to "value")).build(), "Execution group data must be a map with string keys or null"),
+            Triple("null without errors", ExecutionResult.newExecutionResult().data(null).build(), "Failed execution groups must contain errors"),
+        ).map { (name, invalid, message) ->
+            dynamicTest(name) {
+                runTest {
+                    val ctx = withGroupInstrumentation { invalid }
+                    val group = DeferDeliveryGroup(ResultPath.rootPath(), "later", null)
+                    val task = ExecutionGroupTask(setOf(group), group.path) { kotlin.error("Deferred task must not run") }
+                    val completion = FieldCompletionResult.ObjectResult(mapOf("value" to 1), false, Work(setOf(group), listOf(task)))
+
+                    val failure = assertThrows<IllegalArgumentException> {
+                        ExecuteRootSelectionSet.buildExecutionResults(ctx, Result.success(completion), emptyList())
+                    }
+
+                    assertEquals(message, failure.message)
+                }
+            }
+        }
+
+    @Test
+    fun `root instrumentation removing a completed object discards its deferred work`(): Unit =
+        runTest {
+            val root = ExecutionStepInfo.newExecutionStepInfo().type(schema.schema.queryType).path(ResultPath.rootPath()).build()
+            val ctx = withGroupInstrumentation { result ->
+                result.transform { it.data(result.getData<Map<String, Any?>>() - "viewer") }
+            }.copy(executionStepInfo = root)
+            val group = DeferDeliveryGroup(ResultPath.rootPath().segment("viewer"), "later", null)
+            val task = ExecutionGroupTask(setOf(group), group.path) { kotlin.error("Removed deferred task must not run") }
+            val data = mapOf("viewer" to mapOf("id" to 1), "value" to 2)
+            val completion = FieldCompletionResult.ObjectResult(data, false, Work(setOf(group), listOf(task)))
+
+            val result = ExecuteRootSelectionSet.buildExecutionResults(ctx, Result.success(completion), emptyList())
+
+            assertFalse(result is IncrementalExecutionResult)
+            assertEquals(mapOf("value" to 2), result.getData<Map<String, Any?>?>())
         }
 
     @Test
@@ -243,6 +294,22 @@ class ExecuteRootSelectionSetTest {
         assertTrue(result.isDataPresent)
         assertNull(result.getData<Map<String, Any?>?>())
         assertEquals(errors, result.errors)
+    }
+
+    private fun withGroupInstrumentation(transform: (ExecutionResult) -> ExecutionResult): ExecutionParameters {
+        val instrumentation = object : ViaductModernGJInstrumentation {
+            override fun instrumentExecutionGroupResult(
+                result: ExecutionResult,
+                parameters: InstrumentationExecutionStrategyParameters,
+                state: InstrumentationState?,
+            ): ExecutionResult = transform(result)
+        }
+
+        return parameters.copy(
+            constants = parameters.constants.copy(
+                executionContext = parameters.executionContext.transform { it.instrumentation(instrumentation) },
+            ),
+        )
     }
 
     private fun error(message: String): GraphQLError = GraphQLError.newError().message(message).build()

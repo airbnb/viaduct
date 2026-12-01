@@ -1,5 +1,6 @@
 package viaduct.engine.runtime.execution
 
+import graphql.ExecutionResult
 import graphql.GraphQLError
 import graphql.execution.ResultPath
 import graphql.language.Directive
@@ -77,11 +78,8 @@ class ExecutionGroupTask(
 }
 
 /**
- * The data, errors, and deferred work produced by completing an execution group.
- *
- * @property data Completed fields by response name, or null if the group fails.
- * @property errors Errors from this group. Must be nonempty when [data] is null.
- * @property work Deferred delivery groups and tasks discovered during completion.
+ * This result holds the completed data, errors, and deferred work for one execution group.
+ * If data is null, the group must have at least one error.
  */
 data class ExecutionGroupResult(
     val data: Map<String, Any?>?,
@@ -91,6 +89,16 @@ data class ExecutionGroupResult(
     init {
         require(data != null || errors.isNotEmpty()) { "Failed execution groups must contain errors" }
     }
+}
+
+internal fun ExecutionResult.toExecutionGroupResult(work: Work): ExecutionGroupResult {
+    require(isDataPresent) { "Execution group results must contain data" }
+    val data = getData<Any?>()
+    require(data == null || (data is Map<*, *> && data.keys.all { it is String })) {
+        "Execution group data must be a map with string keys or null"
+    }
+    @Suppress("UNCHECKED_CAST")
+    return ExecutionGroupResult(data as Map<String, Any?>?, errors, work)
 }
 
 /**
@@ -145,6 +153,56 @@ data class Work(
                 tasks = tasks + other.tasks,
             )
         }
+
+    /**
+     * This function discards deferred work below null or removed objects.
+     * Another group may still deliver data at a path missing from both results.
+     */
+    internal fun retainForData(
+        originalData: Map<String, Any?>?,
+        data: Map<String, Any?>?,
+        path: ResultPath
+    ): Work {
+        if (data == null) return empty
+        if (this == empty) return this
+        val prefix = path.toList()
+        val missing = Any()
+
+        fun child(
+            value: Any?,
+            segment: Any
+        ): Any? =
+            when (value) {
+                is Map<*, *> -> if (value.containsKey(segment)) value[segment] else missing
+                is List<*> -> (segment as? Int)?.let(value::getOrNull)
+                else -> null
+            }
+
+        fun survives(target: ResultPath): Boolean {
+            val segments = target.toList()
+            if (segments.take(prefix.size) != prefix) return true
+            var original: Any? = originalData
+            var value: Any? = data
+            for (segment in segments.drop(prefix.size)) {
+                val next = child(value, segment) ?: return false
+                original = if (original === value) next else child(original, segment)
+                if (next === missing) return original === missing
+                value = next
+            }
+            return value is Map<*, *>
+        }
+        val retainedGroups = groups.filterTo(mutableSetOf()) { survives(it.path) }
+        val retainedTasks = tasks.mapNotNull { task ->
+            if (!survives(task.path)) return@mapNotNull null
+            val fragments = task.deferredFragments.filterTo(mutableSetOf()) { survives(it.path) }
+            when {
+                fragments.isEmpty() -> null
+                fragments == task.deferredFragments -> task
+                else -> ExecutionGroupTask(fragments, task.path) { task.run() }
+            }
+        }
+        return if (retainedGroups == groups && retainedTasks == tasks) this else Work(retainedGroups, retainedTasks)
+    }
 
     companion object {
         /** Represents completion that produces no deferred work. */

@@ -100,6 +100,21 @@ interface IViaductInstrumentation {
         state: InstrumentationState?
     ): IncrementalExecutionInstrumentationContext? = null
 
+    /**
+     * Synchronously transforms completed fields at the parameters' response path before delivery.
+     * The returned data must be present and either a map keyed by response name or null with at least one error.
+     * The runtime uses only data and errors from the returned result and owns any follow-up work.
+     * Treat the input result as read-only.
+     * Follow-up work beneath removed or nulled objects is discarded.
+     * Runs for each deferred task and for the root only when deferred tasks exist.
+     * An execution task can serve several delivery groups.
+     */
+    fun instrumentExecutionGroupResult(
+        result: ExecutionResult,
+        parameters: InstrumentationExecutionStrategyParameters,
+        state: InstrumentationState?
+    ): ExecutionResult = result
+
     fun beginParse(
         parameters: InstrumentationExecutionParameters,
         state: InstrumentationState?

@@ -41,6 +41,15 @@ open class ChainedModernGJInstrumentation(
         }
     }
 
+    override fun instrumentExecutionGroupResult(
+        result: ExecutionResult,
+        parameters: InstrumentationExecutionStrategyParameters,
+        state: InstrumentationState?
+    ): ExecutionResult =
+        gjInstrumentations.fold(result) { current, instrumentation ->
+            instrumentation.instrumentExecutionGroupResult(current, parameters, getState(instrumentation, state))
+        }
+
     override fun beginFetchObject(
         parameters: InstrumentationExecutionStrategyParameters,
         state: InstrumentationState?

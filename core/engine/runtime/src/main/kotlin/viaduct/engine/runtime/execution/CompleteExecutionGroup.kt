@@ -1,7 +1,9 @@
 package viaduct.engine.runtime.execution
 
+import graphql.ExecutionResult
 import graphql.GraphQLError
 import graphql.execution.NonNullableFieldWasNullException
+import graphql.execution.instrumentation.parameters.InstrumentationExecutionStrategyParameters
 import viaduct.engine.runtime.execution.CompletionErrors.FieldCompletionException
 
 /**
@@ -34,7 +36,13 @@ object CompleteExecutionGroup {
     ): ExecutionGroupResult {
         val groupCtx = ctx.copy(errorAccumulator = ErrorAccumulator())
         val completion = runCatching { groupCtx.constants.fieldCompleter.completeCollectedFields(groupCtx, collectedFieldsMap).await() }
-        return buildResult(completion, groupCtx.errorAccumulator.toList())
+        val original = buildResult(completion, groupCtx.errorAccumulator.toList())
+        val result = ctx.instrumentation.instrumentExecutionGroupResult(
+            ExecutionResult.newExecutionResult().data(original.data).errors(original.errors).build(),
+            InstrumentationExecutionStrategyParameters(groupCtx.executionContextWithLocalContext, groupCtx.gjParameters),
+            ctx.executionContext.instrumentationState,
+        ).toExecutionGroupResult(original.work)
+        return result.copy(work = result.work.retainForData(original.data, result.data, ctx.path))
     }
 
     internal fun buildResult(

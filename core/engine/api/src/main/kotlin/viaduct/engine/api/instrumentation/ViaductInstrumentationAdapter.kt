@@ -53,6 +53,12 @@ open class ViaductInstrumentationAdapter(
         state: InstrumentationState?
     ): IncrementalExecutionInstrumentationContext? = viaductInstrumentation.beginIncrementalExecution(parameters, state)
 
+    override fun instrumentExecutionGroupResult(
+        result: ExecutionResult,
+        parameters: InstrumentationExecutionStrategyParameters,
+        state: InstrumentationState?
+    ): ExecutionResult = viaductInstrumentation.instrumentExecutionGroupResult(result, parameters, state)
+
     override fun beginParse(
         parameters: InstrumentationExecutionParameters,
         state: InstrumentationState?

@@ -1,5 +1,6 @@
 package viaduct.engine.runtime.execution
 
+import graphql.ExecutionResult
 import graphql.GraphQLError
 import graphql.execution.ResultPath
 import io.kotest.matchers.collections.shouldContainExactly
@@ -10,6 +11,7 @@ import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
@@ -22,11 +24,12 @@ class YieldIncrementalResultsTest {
         runTest {
             val data = mapOf("value" to null)
             val error = GraphQLError.newError().message("initial error").path(listOf("value")).build()
+            val original = initialResult(data, listOf(error)).transform { it.addExtension("trace", "request-trace") }
 
-            val result = YieldIncrementalResults(mkExecutionParameters(), data, listOf(error), Work.empty)
+            val result = YieldIncrementalResults(mkExecutionParameters(), original, Work.empty)
 
             assertFalse(result is IncrementalExecutionResult)
-            assertEquals(mapOf("data" to data, "errors" to listOf(error.toSpecification())), result.toSpecification())
+            assertSame(original, result)
         }
 
     @Test
@@ -49,7 +52,7 @@ class YieldIncrementalResultsTest {
             val data = mapOf("count" to 2)
             val error = GraphQLError.newError().message("initial error").build()
 
-            val result = YieldIncrementalResults(parameters, data, listOf(error), Work(setOf(parent), listOf(initial))) as IncrementalExecutionResult
+            val result = YieldIncrementalResults(parameters, initialResult(data, listOf(error)), Work(setOf(parent), listOf(initial))) as IncrementalExecutionResult
 
             assertEquals(data, result.getData<Map<String, Any?>>())
             result.errors.shouldContainExactly(error)
@@ -67,7 +70,7 @@ class YieldIncrementalResultsTest {
             val atIndex = ExecutionGroupTask(setOf(root), path) {
                 ExecutionGroupResult(mapOf("name" to "Leia"), emptyList(), Work.empty)
             }
-            val withSubPath = YieldIncrementalResults(parameters, emptyMap(), emptyList(), Work(setOf(root), listOf(atIndex))) as IncrementalExecutionResult
+            val withSubPath = YieldIncrementalResults(parameters, initialResult(), Work(setOf(root), listOf(atIndex))) as IncrementalExecutionResult
             val patch = withSubPath.updates.toList().flatMap { it.incremental }.single() as IncrementalEntry.Object
             assertEquals(path, patch.subPath)
         }
@@ -82,7 +85,7 @@ class YieldIncrementalResultsTest {
                 ExecutionGroupResult(mapOf("value" to 1), emptyList(), Work.empty)
             }
 
-            val result = YieldIncrementalResults(mkExecutionParameters(), emptyMap(), emptyList(), Work(setOf(group), listOf(task))) as IncrementalExecutionResult
+            val result = YieldIncrementalResults(mkExecutionParameters(), initialResult(), Work(setOf(group), listOf(task))) as IncrementalExecutionResult
             finished.await()
 
             val updates = result.updates.toList()
@@ -106,7 +109,7 @@ class YieldIncrementalResultsTest {
                     stopped.complete(Unit)
                 }
             }
-            val result = YieldIncrementalResults(mkExecutionParameters(), emptyMap(), emptyList(), Work(setOf(group), listOf(task))) as IncrementalExecutionResult
+            val result = YieldIncrementalResults(mkExecutionParameters(), initialResult(), Work(setOf(group), listOf(task))) as IncrementalExecutionResult
             started.await()
 
             result.cancel()
@@ -114,4 +117,9 @@ class YieldIncrementalResultsTest {
             stopped.await()
             assertThrows<CancellationException> { result.updates.toList() }
         }
+
+    private fun initialResult(
+        data: Map<String, Any?> = emptyMap(),
+        errors: List<GraphQLError> = emptyList()
+    ): ExecutionResult = ExecutionResult.newExecutionResult().data(data).errors(errors).build()
 }
