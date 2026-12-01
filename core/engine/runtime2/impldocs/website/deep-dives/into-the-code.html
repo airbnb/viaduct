@@ -65,7 +65,7 @@ query {
 <tr><td><a class="gl" href="../glossary.html#successor-demand">Successor demand</a></td><td><code>successorDemandFromConstructionDemand</code>, <code>FixedSuccessorDemandCache</code></td><td><a class="src" data-src="core/engine/runtime2/src/main/kotlin/viaduct/engine/runtime2/resolution/SuccessorDemand.kt" data-lines="32-73" data-expect="successorDemandFromConstructionDemand||class FixedSuccessorDemandCache">resolution/SuccessorDemand.kt</a></td></tr>
 <tr><td>OER, <a class="gl" href="../glossary.html#key">keys</a>, cells</td><td><code>ObjectEngineResult</code>, <code>EngineResultCell</code>, <code>ListEngineResult</code></td><td><a class="src" data-src="core/engine/runtime2/src/main/kotlin/viaduct/engine/runtime2/model/EngineResult.kt" data-lines="62-370" data-expect="sealed interface EngineResultCell||sealed interface ObjectEngineResult||fun reserveCell||fun freeze">model/EngineResult.kt</a></td></tr>
 <tr><td><a class="gl" href="../glossary.html#promise">Promise</a> / ReservablePromise</td><td><code>Promise</code>, <code>ReservablePromise</code></td><td><a class="src" data-src="core/engine/runtime2/src/main/kotlin/viaduct/engine/runtime2/model/Promise.kt" data-lines="13-154" data-expect="sealed interface Promise||sealed interface ReservablePromise">model/Promise.kt</a></td></tr>
-<tr><td>Orchestrator</td><td><code>OrchestrationTask</code>, <code>CoroutineTaskDispatcher</code></td><td><a class="src" data-src="core/engine/runtime2/src/main/kotlin/viaduct/engine/runtime2/resolution/OrchestrationTask.kt" data-lines="27-172" data-expect="class OrchestrationTask||prepareAndDispatchFieldWork">resolution/OrchestrationTask.kt</a></td></tr>
+<tr><td>Orchestrator</td><td><code>OrchestrationTask</code>, <code>CoroutineTaskDispatcher</code></td><td><a class="src" data-src="core/engine/runtime2/src/main/kotlin/viaduct/engine/runtime2/resolution/OrchestrationTask.kt" data-lines="26-140" data-expect="class OrchestrationTask||prepareAndDispatchFieldWork">resolution/OrchestrationTask.kt</a></td></tr>
 <tr><td><a class="gl" href="../glossary.html#resolver-task">Resolver task</a></td><td><code>FieldResolverTask</code>, <code>FieldResolutionLogic</code></td><td><a class="src" data-src="core/engine/runtime2/src/main/kotlin/viaduct/engine/runtime2/resolution/FieldResolutionLogic.kt" data-lines="111-187" data-expect="suspend fun publishResult">resolution/FieldResolutionLogic.kt</a></td></tr>
 <tr><td><a class="gl" href="../glossary.html#variable">Variables</a> and <a class="gl" href="../glossary.html#binding">bindings</a></td><td><code>VariableDefinition</code>, <code>VariableInstanceId</code>, <code>VariableBindingsState</code></td><td><a class="src" data-src="core/engine/runtime2/src/main/kotlin/viaduct/engine/runtime2/resolution/framework/VariableBindingsState.kt" data-lines="11-69" data-expect="class VariableBindingsState">resolution/framework/VariableBindingsState.kt</a></td></tr>
 <tr><td><a href="access-checks.html">Checker tasks and checked reads</a></td><td><code>FieldCheckerTask</code>, <code>TypeCheckerTask</code>, <code>materializeCheckedValue</code></td><td><a class="src" data-src="core/engine/runtime2/src/main/kotlin/viaduct/engine/runtime2/model/CheckedEngineResult.kt" data-lines="29-60" data-expect="materializeCheckedValue||combine">model/CheckedEngineResult.kt</a></td></tr>
@@ -90,23 +90,31 @@ query {
 </ol>
 </div>
 
-<div class="explain"><p><b>Orchestrator ordering.</b> The booking resolver returns a Booking, which gets an OER and an orchestrator. The orchestrator works on two OERs: the Booking&rsquo;s own, and its <a class="gl" href="../glossary.html#associated-query-object-result">associated Query OER</a>, a fresh OER for the Query type that it creates to hold the Query fields its object&rsquo;s resolvers and checkers read (<a class="src" data-src="core/engine/runtime2/src/main/kotlin/viaduct/engine/runtime2/resolution/OrchestrationTask.kt" data-lines="93-96" data-expect="ObjectEngineResult.of(queryType, mutable = true)">fresh Query OER</a>). Creating the Booking&rsquo;s orchestrator does four things synchronously, before any resolver or <a class="gl" href="../glossary.html#checker-task">checker task</a> is dispatched:</p>
+<div class="explain"><p><b>Orchestrator ordering.</b> The booking resolver returns a Booking, which gets an OER and then an orchestrator. The orchestrator works on two OERs: the Booking&rsquo;s own, and its <a class="gl" href="../glossary.html#associated-query-object-result">associated Query OER</a>, a fresh OER for the Query type, allocated before closure, that holds the Query fields its object&rsquo;s resolvers and checkers read (<a class="src" data-src="core/engine/runtime2/src/main/kotlin/viaduct/engine/runtime2/resolution/framework/SharedPassiveValueResolutionLogic.kt" data-lines="276-277" data-expect="val queryResult = ObjectEngineResult.of(operation.world.schema.requireQueryTypeDef(), mutable = true)">fresh Query OER</a>). Four things happen synchronously, in this order, before any resolver or <a class="gl" href="../glossary.html#checker-task">checker task</a> is dispatched. Closure runs before the orchestrator exists, and creating the orchestrator does the other three:</p>
 <ol class="flow">
-<li><b>Closure</b> closes the Booking&rsquo;s demand.</li>
+<li><b>Closure</b> closes the Booking&rsquo;s demand and its Query OER&rsquo;s.</li>
 <li>Bindings are <a class="gl" href="../glossary.html#binding-declaration">declared</a>.</li>
 <li><a class="gl" href="../glossary.html#parent-field">Parent fields</a> get their values. A field marked <code>@parent</code>, a public Viaduct directive, is one the engine provides itself, whose value is the object one level up, and each demanded <code>@parent</code> field gets its cell set to that OER now.</li>
 <li>Checker tasks are prepared. A checker is an access check: a <b><a class="gl" href="../glossary.html#field-checker">field checker</a></b> guards one field, and a <b><a class="gl" href="../glossary.html#type-checker">type checker</a></b> guards every object of one type. In public Viaduct, a <code>CheckerExecutorFactory</code> supplies checkers, turning schema directives such as a policy-check directive into them (<a class="src" data-src="impldocs/modern-access-check.md" data-lines="87" data-expect="Engineers implement the `CheckerExecutorFactory` SPI">registration</a>). None of the Booking&rsquo;s fields has a checker, but in general the cell of each key in <a class="gl" href="../glossary.html#checked-demand">checked demand</a> (client selections and resolver inputs, whether or not the field has a checker) is <a class="gl" href="../glossary.html#reserve">reserved</a>, and when the field has a checker, its <a class="gl" href="../glossary.html#field-check-slot">field-check slot</a> also gets a writer.</li>
 </ol>
-<p>The first excerpt runs closure, producing <code>closedConstructionDemand</code>, and wraps each OER with its closed demand. Here <code>source</code> is the data the booking resolver returned, and the Query-rooted half of the starting demand is <code>Demand.EMPTY</code>, so the Query OER&rsquo;s demand holds only what closure adds. The second does the other three steps. Its last call, <code>observeQueryOER()</code>, only reports the prepared Query OER and its declared Query fragments to the request&rsquo;s resolver observer, whose default does nothing (<a class="src" data-src="core/engine/runtime2/src/main/kotlin/viaduct/engine/runtime2/execution/QPlanExecutionStrategy.kt" data-lines="97-100" data-expect="ResolverObserver.NOP">default</a>).</p></div>
+<p>The first excerpt is Resolution&rsquo;s closure hook, which <code>closeAndPrepareOrchestration</code> calls after it allocates the fresh Query OER; it produces <code>closedConstructionDemand</code>. Here <code>source</code> is the data the booking resolver returned, and the Query-rooted half of the starting demand is <code>Demand.EMPTY</code>, so the Query OER&rsquo;s demand holds only what closure adds. The second, from <code>OrchestrationTask.prepare</code>, wraps each OER with its closed demand and does the other three steps. Its last call, <code>observeQueryOER()</code>, only reports the prepared Query OER and its declared Query fragments to the request&rsquo;s resolver observer, whose default does nothing (<a class="src" data-src="core/engine/runtime2/src/main/kotlin/viaduct/engine/runtime2/execution/QPlanExecutionStrategy.kt" data-lines="97-100" data-expect="ResolverObserver.NOP">default</a>).</p></div>
 
-<figure class="code" data-src="core/engine/runtime2/src/main/kotlin/viaduct/engine/runtime2/resolution/OrchestrationTask.kt" data-lines="97-115" data-hl="98" data-expect="closeSelectedConstructionDemand" data-title="OrchestrationTask.create, closure"><figcaption><span class="path" title="core/engine/runtime2/src/main/kotlin/viaduct/engine/runtime2/resolution/OrchestrationTask.kt">OrchestrationTask.create, closure — <span>core/engine/runtime2/src/main/kotlin/viaduct/engine/runtime2/resolution/OrchestrationTask.kt:97-115</span></span><a>view source ↗</a></figcaption><pre class="src" data-start="97"><code class="language-kotlin">            val closedConstructionDemand =
-                source.closeSelectedConstructionDemand(
-                    world = operation.world,
-                    objectOccurrence = occurrence,
-                    queryOccurrence = queryOccurrence,
-                    initialDemand = OrchestrationConstructionDemand(constructionDemand, Demand.EMPTY),
-                )
-            val objectOER =
+<figure class="code" data-src="core/engine/runtime2/src/main/kotlin/viaduct/engine/runtime2/resolution/PassiveValueResolutionLogic.kt" data-lines="30-43" data-hl="36" data-expect="closeSelectedConstructionDemand" data-title="PassiveValueResolutionLogic.closeConstructionDemand"><figcaption><span class="path" title="core/engine/runtime2/src/main/kotlin/viaduct/engine/runtime2/resolution/PassiveValueResolutionLogic.kt">PassiveValueResolutionLogic.closeConstructionDemand — <span>core/engine/runtime2/src/main/kotlin/viaduct/engine/runtime2/resolution/PassiveValueResolutionLogic.kt:30-43</span></span><a>view source ↗</a></figcaption><pre class="src" data-start="30"><code class="language-kotlin">    override fun closeConstructionDemand(
+        occurrence: OEROccurrence,
+        queryOccurrence: OEROccurrence,
+        source: EngineObjectData.Sync,
+        constructionDemand: Demand&lt;SelectionForest&gt;,
+    ): ClosedConstructionDemandContext =
+        source.closeSelectedConstructionDemand(
+            world = operation.world,
+            objectOccurrence = occurrence,
+            queryOccurrence = queryOccurrence,
+            initialDemand = OrchestrationConstructionDemand(constructionDemand, Demand.EMPTY),
+            engineExecutionContext = operation.engineExecutionContext,
+            operationDemandCache = operation.demandCache,
+        )</code></pre></figure>
+
+<figure class="code" data-src="core/engine/runtime2/src/main/kotlin/viaduct/engine/runtime2/resolution/OrchestrationTask.kt" data-lines="86-112" data-hl="99,101,110,111" data-expect="declareBindings()||installParentBackedgeFields||FieldCheckerTask.prepareAll||TypeCheckerTask.prepareAll" data-title="OrchestrationTask.prepare"><figcaption><span class="path" title="core/engine/runtime2/src/main/kotlin/viaduct/engine/runtime2/resolution/OrchestrationTask.kt">OrchestrationTask.prepare — <span>core/engine/runtime2/src/main/kotlin/viaduct/engine/runtime2/resolution/OrchestrationTask.kt:86-112</span></span><a>view source ↗</a></figcaption><pre class="src" data-start="86"><code class="language-kotlin">            val objectOER =
                 SharedOERContext(
                     occurrence = occurrence,
                     source = source,
@@ -117,9 +125,8 @@ query {
                     occurrence = queryOccurrence,
                     source = emptyQuerySource,
                     closedValueSelections = closedConstructionDemand.queryRooted.closedValueSelections,
-                )</code></pre></figure>
-
-<figure class="code" data-src="core/engine/runtime2/src/main/kotlin/viaduct/engine/runtime2/resolution/OrchestrationTask.kt" data-lines="116-131" data-hl="117,119,128,129" data-expect="declareBindings()||installParentBackedgeFields||FieldCheckerTask.prepareAll||TypeCheckerTask.prepareAll" data-title="OrchestrationTask.create, setup"><figcaption><span class="path" title="core/engine/runtime2/src/main/kotlin/viaduct/engine/runtime2/resolution/OrchestrationTask.kt">OrchestrationTask.create, setup — <span>core/engine/runtime2/src/main/kotlin/viaduct/engine/runtime2/resolution/OrchestrationTask.kt:116-131</span></span><a>view source ↗</a></figcaption><pre class="src" data-start="116"><code class="language-kotlin">            return OrchestrationTask(operation, objectOER, queryOER, closedConstructionDemand).apply {
+                )
+            return OrchestrationTask(operation, objectOER, queryOER, closedConstructionDemand, creator).apply {
                 declareBindings()
                 listOf(this.objectOER, this.queryOER).forEach { oer -&gt;
                     oer.occurrence.installParentBackedgeFields(
@@ -133,8 +140,7 @@ query {
                 }
                 checkerPreparation = FieldCheckerTask.prepareAll(this)
                 typeCheckerPublications = TypeCheckerTask.prepareAll(this)
-                observeQueryOER()
-            }</code></pre></figure>
+                observeQueryOER()</code></pre></figure>
 
 <div class="explain"><p><b>Closure.</b> Closure has two loops, and <code>closeSelectedConstructionDemand</code> picks one from the world&rsquo;s <code>usePrecomputedConstructionDemand</code> setting (<a class="src" data-src="core/engine/runtime2/src/main/kotlin/viaduct/engine/runtime2/resolution/ConstructionDemandClosure2.kt" data-lines="23-33" data-expect="if (world.usePrecomputedConstructionDemand)">switch</a>). <code>Engine2</code>, Runtime2&rsquo;s implementation of the engine API (<a class="src" data-src="core/engine/runtime2/src/main/kotlin/viaduct/engine/runtime2/Engine2.kt" data-lines="72" data-expect="Dispatcher-backed implementation of the Engine API">Engine2</a>), turns the precomputed loop on by default (<a class="src" data-src="core/engine/runtime2/src/main/kotlin/viaduct/engine/runtime2/Engine2.kt" data-lines="85" data-expect="usePrecomputedConstructionDemand: Boolean = true">default</a>). That loop reuses input demand the registry prepared once per schema, and both loops produce the same <code>ClosedConstructionDemandContext</code> (<a class="src" data-src="core/engine/runtime2/impldocs/architecture/resolution.md" data-lines="114" data-expect="Both produce the same `ClosedConstructionDemandContext`">doc</a>). The excerpt below is a round of the dynamic loop, in <code>ConstructionDemandClosure.kt</code>, which spells out each step. Each pass turns newly found keys into <a class="gl" href="../glossary.html#input-demand">input demand</a>, the resolver fragments that the keys&rsquo; resolvers and checkers read. The loop <a class="src" data-src="core/engine/runtime2/src/main/kotlin/viaduct/engine/runtime2/resolution/ConstructionDemandClosure.kt" data-lines="150-158" data-expect="break">breaks</a> once a pass finds nothing new. Each round covers both OERs, the object&rsquo;s own and its Query OER, with one context per field key found so far. In the highlighted lines:</p>
 <ul>
@@ -275,28 +281,29 @@ query {
 <li><code>materializePassiveFields</code> fills the cells of the <a class="gl" href="../glossary.html#passive-field">passive fields</a> from the returned data, which for the customer is <code>firstName</code>. This writes cells, unlike materialization, which reads them to build a consumer&rsquo;s input. User has no resolver fields, so no cell waits for a task.</li>
 <li>The orchestrator is dispatched. With no tasks to dispatch, its run only <a class="gl" href="../glossary.html#freeze">freezes</a> the User OER and its associated Query OER, which seals each one&rsquo;s set of cells, and that happens before dispatch returns. A run never suspends, so even an orchestrator with tasks has claimed, dispatched and frozen before dispatch returns.</li>
 </ol>
-<p>This code lives in <code>resolution/framework</code>, which never imports the rest of <code>resolution</code>. <code>createOrchestrationTask</code> is an abstract hook that <code>resolution</code>&rsquo;s subclass implements, and <code>dispatchOrchestration</code> belongs to the framework&rsquo;s own dispatcher interface (<a class="src" data-src="core/engine/runtime2/src/main/kotlin/viaduct/engine/runtime2/resolution/PassiveValueResolutionLogic.kt" data-lines="22-28" data-expect="override fun createOrchestrationTask">subclass</a> · <a class="src" data-src="core/engine/runtime2/src/main/kotlin/viaduct/engine/runtime2/resolution/framework/SharedTaskDispatcher.kt" data-lines="42-44" data-expect="fun dispatchOrchestration(task: O)">interface</a>).</p></div>
+<p>This code lives in <code>resolution/framework</code>, which never imports the rest of <code>resolution</code>. <code>closeConstructionDemand</code> and <code>prepareOrchestration</code> are abstract hooks that <code>resolution</code>&rsquo;s subclass implements, and <code>dispatchOrchestration</code> belongs to the framework&rsquo;s own dispatcher interface (<a class="src" data-src="core/engine/runtime2/src/main/kotlin/viaduct/engine/runtime2/resolution/PassiveValueResolutionLogic.kt" data-lines="30-51" data-expect="override fun closeConstructionDemand||override fun prepareOrchestration">subclass</a> · <a class="src" data-src="core/engine/runtime2/src/main/kotlin/viaduct/engine/runtime2/resolution/framework/SharedTaskDispatcher.kt" data-lines="42-44" data-expect="fun dispatchOrchestration(task: O)">interface</a>).</p></div>
 
-<figure class="code" data-src="core/engine/runtime2/src/main/kotlin/viaduct/engine/runtime2/resolution/framework/SharedPassiveValueResolutionLogic.kt" data-lines="208-229" data-hl="222,223,228" data-expect="createOrchestrationTask||materializePassiveFields||dispatchOrchestration" data-title="resolvePassiveObjectValues"><figcaption><span class="path" title="core/engine/runtime2/src/main/kotlin/viaduct/engine/runtime2/resolution/framework/SharedPassiveValueResolutionLogic.kt">resolvePassiveObjectValues — <span>core/engine/runtime2/src/main/kotlin/viaduct/engine/runtime2/resolution/framework/SharedPassiveValueResolutionLogic.kt:208-229</span></span><a>view source ↗</a></figcaption><pre class="src" data-start="208"><code class="language-kotlin">    /**
-     * Passively resolves [source] into the OER in [occurrence]. Prepares the object&#x27;s closed demand
-     * before resolving passive fields recursively, then dispatches its active work. The occurrence
-     * may be a root or a newly allocated child; it must enter this lifecycle only once.
+<figure class="code" data-src="core/engine/runtime2/src/main/kotlin/viaduct/engine/runtime2/resolution/framework/SharedPassiveValueResolutionLogic.kt" data-lines="233-255" data-hl="248,251,254" data-expect="closeAndPrepareOrchestration||materializePassiveFields||dispatchOrchestration" data-title="resolveObjectOccurrence"><figcaption><span class="path" title="core/engine/runtime2/src/main/kotlin/viaduct/engine/runtime2/resolution/framework/SharedPassiveValueResolutionLogic.kt">resolveObjectOccurrence — <span>core/engine/runtime2/src/main/kotlin/viaduct/engine/runtime2/resolution/framework/SharedPassiveValueResolutionLogic.kt:233-255</span></span><a>view source ↗</a></figcaption><pre class="src" data-start="233"><code class="language-kotlin">    /**
+     * Resolves [source] into the OER in [occurrence] under [constructionDemand]. On return, the object&#x27;s
+     * active work has been handed to the dispatcher, but cell values may still be pending. The
+     * occurrence may be a root or a newly allocated child; it must enter this lifecycle only once.
+     * Child objects in [source] recursively enter the same lifecycle.
      */
-    fun resolvePassiveObjectValues(
+    fun resolveObjectOccurrence(
         source: EngineObjectData.Sync,
         occurrence: OEROccurrence,
         constructionDemand: Demand&lt;SelectionForest&gt;,
         invocationDemand: SelectionForest = constructionDemand.values,
+        creator: ResolutionTask? = null,
     ) {
-        require(source.schemaType(operation.world.schema) == occurrence.target.type) {
-            &quot;Source type ${source.schemaType(operation.world.schema).name} does not match result type ${occurrence.target.type.name}&quot;
-        }
-        val orchestration = createOrchestrationTask(occurrence, source, constructionDemand)
-        materializePassiveFields(
-            orchestration,
-            closedConstructionDemand(orchestration),
-            invocationDemand,
-        )
+        // Close demand and prepare the task first: passive descent writes into its OER and may add
+        // deferred work to it.
+        val orchestration = closeAndPrepareOrchestration(occurrence, source, constructionDemand, creator)
+
+        // Supply passive fields from the source.
+        materializePassiveFields(orchestration, closedConstructionDemand(orchestration), invocationDemand)
+
+        // Orchestrate: hand the active field and checker work to the dispatcher.
         operation.dispatcher.dispatchOrchestration(orchestration)
     }</code></pre></figure>
 

@@ -8,8 +8,8 @@ interface ResolutionTask {
 }
 
 /**
- * Prepared orchestration task for one object OER and its paired shared Query OER. Its factory
- * closes demand and establishes the state needed by descendants before returning; passive
+ * Prepared orchestration task for one object OER and its paired shared Query OER. It is created
+ * from closed demand and holds the state needed by descendants; passive
  * resolution materializes [objectOER] before handing the paired task to
  * [SharedTaskDispatcher.dispatchOrchestration]. The task supplies its owning context through
  * [operation]; it is not itself an operation context.

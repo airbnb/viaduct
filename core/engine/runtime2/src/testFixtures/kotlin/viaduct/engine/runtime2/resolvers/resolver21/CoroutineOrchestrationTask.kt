@@ -23,7 +23,7 @@ import viaduct.engine.runtime2.resolution.framework.SharedOERContext
 import viaduct.engine.runtime2.resolution.installParentBackedgeFields
 import viaduct.graphql.schema.ViaductSchema
 
-/** Closes one object's demand before passive descent, then prepares and dispatches its field work. */
+/** Prepared from one object's closed demand before passive descent; dispatches its field work afterward. */
 class CoroutineOrchestrationTask private constructor(
     operation: CoroutineOperationContext,
     objectOER: SharedOERContext,

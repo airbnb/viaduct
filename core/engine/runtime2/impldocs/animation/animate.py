@@ -19,13 +19,13 @@ SOURCE = Path(__file__).parent
 RUNTIME2 = SOURCE.parents[1]
 MAIN_SOURCE = "src/main/kotlin/viaduct/engine/runtime2/"
 CODE_POINTERS = {
-    "root": ("Create the root OER and orchestration task", MAIN_SOURCE + "resolution/Resolver.kt", (("val result: ObjectEngineResult =", "dispatcher.dispatchOrchestration(orchestration)"),)),
+    "root": ("Create the root OER and orchestration task", MAIN_SOURCE + "resolution/Resolver.kt", (("val result: ObjectEngineResult =", "    return result"),)),
     "object": ("Allocate the returned object's OER", MAIN_SOURCE + "resolution/framework/SharedPassiveValueResolutionLogic.kt", (("val target = createObjectResult(source.schemaType(operation.world.schema), constructionDemand)", "                target\n"),)),
-    "prepare": ("Prepare orchestration before passive descent", MAIN_SOURCE + "resolution/framework/SharedPassiveValueResolutionLogic.kt", (("val orchestration = createOrchestrationTask(occurrence, source, constructionDemand, creator)", "operation.dispatcher.dispatchOrchestration(orchestration)"),)),
-    "closure": ("Close object and Query construction demand", MAIN_SOURCE + "resolution/OrchestrationTask.kt", (("val closedConstructionDemand =", "initialDemand = OrchestrationConstructionDemand(constructionDemand, Demand.EMPTY),"),)),
+    "prepare": ("Prepare orchestration before passive descent", MAIN_SOURCE + "resolution/framework/SharedPassiveValueResolutionLogic.kt", (("val orchestration = closeAndPrepareOrchestration(occurrence, source, constructionDemand, creator)", "operation.dispatcher.dispatchOrchestration(orchestration)"),)),
+    "closure": ("Close object and Query construction demand", MAIN_SOURCE + "resolution/PassiveValueResolutionLogic.kt", (("source.closeSelectedConstructionDemand(", "initialDemand = OrchestrationConstructionDemand(constructionDemand, Demand.EMPTY),"),)),
     "bindings": ("Declare variable bindings", MAIN_SOURCE + "resolution/OrchestrationTask.kt", (("private fun declareBindings()", "is VariableDefinition.FromField -> Unit"),)),
     "reserve": ("Reserve cells for demanded fields", MAIN_SOURCE + "resolution/FieldCheckerTask.kt", (("fun prepareAll(orchestrationTask: OrchestrationTask)", "if (checkerOccurrence == null) return PreparedFieldCheckerSlot(cell, null)"),)),
-    "query-oer": ("Create the distinct auxiliary Query OER", MAIN_SOURCE + "resolution/OrchestrationTask.kt", (("val emptyQuerySource =", "val queryOccurrence = OEROccurrence(queryResult, emptyList(), queryResult)"),)),
+    "query-oer": ("Create the distinct auxiliary Query OER", MAIN_SOURCE + "resolution/framework/SharedPassiveValueResolutionLogic.kt", (("val queryResult = ObjectEngineResult.of(operation.world.schema.requireQueryTypeDef(), mutable = true)", "val queryOccurrence = OEROccurrence(queryResult, emptyList(), queryResult)"),)),
     "field-task": ("Create the field-resolver task", MAIN_SOURCE + "resolution/FieldResolverTask.kt", (("task = FieldResolverTask(this)", "operation.resolutionObserver.onTaskPrepared?.invoke(task)"),)),
     "claim": ("Claim responsibility for a field value", MAIN_SOURCE + "resolution/FieldResolverTask.kt", (("val objectKey = sourceOccurrence.selection.key", "publicationCell.value.claim()"),)),
     "dispatch": ("Prepare and dispatch active field work", MAIN_SOURCE + "resolution/OrchestrationTask.kt", (("override fun prepareAndDispatchFieldWork()", "(fieldPublications + conditionedPassivePublications).forEach(operation.dispatcher::dispatchFieldResolver)"),)),
@@ -39,7 +39,7 @@ CODE_POINTERS = {
     "object-input": ("Materialize only the required object selections", MAIN_SOURCE + "resolution/MaterializeResolverInput.kt", (("private suspend fun ObjectEngineResult.materializeSelectedObject(", "            fields = selectedValues,\n        )"),)),
     "query-input": ("Materialize this owner's Query projection", MAIN_SOURCE + "resolution/FieldResolutionLogic.kt", (("private suspend fun materializeQueryFragment(", "resultPath = emptyList(),"),)),
     "passive": ("Resolve passive values and publish the result", MAIN_SOURCE + "resolution/FieldResolutionLogic.kt", (("val passiveValue: EngineResult? =", "publication.publicationCell.value.complete(passiveValue)"),)),
-    "passive-fields": ("Complete available passive fields before dispatch", MAIN_SOURCE + "resolution/framework/SharedPassiveValueResolutionLogic.kt", (("val orchestration = createOrchestrationTask(occurrence, source, constructionDemand, creator)", "operation.dispatcher.dispatchOrchestration(orchestration)"),)),
+    "passive-fields": ("Complete available passive fields before dispatch", MAIN_SOURCE + "resolution/framework/SharedPassiveValueResolutionLogic.kt", (("materializePassiveFields(orchestration, closedConstructionDemand(orchestration), invocationDemand)", "operation.dispatcher.dispatchOrchestration(orchestration)"),)),
     "publish": ("Complete the destination cell", MAIN_SOURCE + "resolution/FieldResolutionLogic.kt", (("publication.publicationCell.value.complete(passiveValue)", "publication.publicationCell.value.complete(passiveValue)"),)),
     "completion": ("Wait for structured resolution to finish", "src/testFixtures/kotlin/viaduct/engine/runtime2/resolution/ResolutionDriver.kt", (("return withTimeout(timeoutMillis)", "                ).root\n            }"),)),
     "reference-tail": ("Follow references in the same publication", MAIN_SOURCE + "resolution/FieldResolutionLogic.kt", (("var authoritativeNodeIdentity: NodeReferenceIdentity? = null", "fieldValue =\n            fieldValue.withAuthoritativeNodeId("),)),
@@ -784,16 +784,16 @@ def caption(step, tasks, oers):
     kind, facts = event["kind"], event["facts"]
     task = subject(event, tasks)
     if kind == "BOOTSTRAP":
-        return "Bootstrap resolution", f'<span class="actor">{escape(task_label(task, oers))}</span><p>Resolution begins with a root orchestration task and an empty Query OER{code_pointer("root")}.</p>'
+        return "Bootstrap resolution", f'<span class="actor">{escape(task_label(task, oers))}</span><p>Resolution begins with the operation\'s empty root OER{code_pointer("root")}. The root orchestration task shown here is created in the next step, once the root\'s demand is closed.</p>'
     caller = orchestration_caller(step, tasks)
     inputs = ""
     if kind == "QUERY_OER_PREPARED" or (kind == "TASK_PREPARED" and task["kind"] == "ORCHESTRATION"):
         title = "Prepare object orchestration"
-        body = f'When a resolver returns an object, the field-resolver task allocates an OER for it{code_pointer("object")} and creates and prepares an orchestrator task for it{code_pointer("prepare")}. The orchestrator will close demand{code_pointer("closure")} and bind variable declarations{code_pointer("bindings")}.'
+        body = f'When a resolver returns an object, the field-resolver task allocates an OER for it{code_pointer("object")}, closes its demand{code_pointer("closure")}, and only then creates and prepares an orchestrator task for it{code_pointer("prepare")}, which declares variable bindings{code_pointer("bindings")}.'
         if not task["location"]["path"] and task["creatorId"] is None:
-            body = f'Prepare the operation\'s root OER and its orchestration task{code_pointer("root")}. The orchestrator closes demand{code_pointer("closure")} and declares variable bindings{code_pointer("bindings")}.'
+            body = f'Prepare the operation\'s root OER{code_pointer("root")}: close its demand{code_pointer("closure")}, then create its orchestration task, which declares variable bindings{code_pointer("bindings")}.'
         elif not task["location"]["path"]:
-            body = f'The reference target needs its own Query input. Its publication task creates an independently rooted Query OER and prepares an orchestrator{code_pointer("reference-query")}. The orchestrator closes this input’s construction demand{code_pointer("closure")} and declares its bindings{code_pointer("bindings")}. This is input preparation, before the reference target is invoked.'
+            body = f'The reference target needs its own Query input. Its publication task creates an independently rooted Query OER, closes this input’s construction demand{code_pointer("closure")}, and then prepares an orchestrator{code_pointer("reference-query")}, which declares its bindings{code_pointer("bindings")}. This is input preparation, before the reference target is invoked.'
         body += f' Reserved OER cells hold space for demanded values{code_pointer("reserve")}. Field-resolver tasks will later claim responsibility for the cells they produce.'
         query = next((e["facts"] for e in step if e["kind"] == "QUERY_OER_PREPARED"), None)
         if query and query["oer"]["fields"]:
