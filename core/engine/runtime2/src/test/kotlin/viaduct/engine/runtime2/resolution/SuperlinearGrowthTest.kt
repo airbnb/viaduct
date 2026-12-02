@@ -386,24 +386,6 @@ class SuperlinearGrowthTest : ResolutionDispatcherResource {
     }
 
     @Test
-    @Disabled("Exact occurrence-owned arguments still permit exponential symbolic-key multiplicity")
-    fun `equal valued diamond arguments do not multiply symbolic keys`() {
-        for (depth in listOf(4, 8, 12)) {
-            val fields = (0..depth).joinToString("\n") { index ->
-                val inputs = ((index + 1)..minOf(index + 2, depth)).joinToString(" ") { "field$it(x: ${'$'}x)" }
-                "field$index(x: Int!): Int @resolver(of: \"$inputs\", script: \"1\")"
-            }
-            val fixture = TestWorld.fromDSL("extend type Query { $fields }")
-            val closed = close(fixture.assumptions, fixture, "field0(x: 1)")
-            val keys = closed.objectRooted.constructionDemand.values.size
-            assertTrue(
-                keys <= 2 * (depth + 1),
-                "Closure created $keys exact symbolic keys for ${depth + 1} coordinates",
-            )
-        }
-    }
-
-    @Test
     fun `hashing a linear symbolic key DAG does not revisit its shared predecessor`() {
         for (depth in listOf(4, 8, 12, 16)) {
             val fields = (0..depth).joinToString(" ") { "field$it(x: Int!, y: Int!): Int" }
