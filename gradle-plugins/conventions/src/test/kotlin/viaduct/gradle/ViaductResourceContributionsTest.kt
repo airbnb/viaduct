@@ -1,5 +1,6 @@
 package viaduct.gradle
 
+import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import java.io.File
 import org.gradle.api.Project
 import org.gradle.api.file.DuplicatesStrategy
@@ -241,10 +242,10 @@ class ViaductResourceContributionsTest {
         val result = runner("assembleViaductCentralSchema").buildAndFail()
 
         assertTrue("MissingType" in result.output, result.output)
-        val report = schemaProblemsReport()
-        assertTrue(original.absolutePath in report, "Expected original source location in Problems report")
+        assertTrue(original.canonicalFile in schemaProblemLocations(), "Expected original source location in Problems report")
         val schema = directory.resolve("build/viaduct/centralSchema")
-        assertTrue(schema.walkTopDown().filter { it.isFile }.none { directory.absolutePath in it.readText() })
+        val projectPaths = setOf(directory.absolutePath, directory.canonicalPath)
+        assertTrue(schema.walkTopDown().filter { it.isFile }.none { file -> projectPaths.any { it in file.readText() } })
     }
 
     @Test
@@ -259,8 +260,7 @@ class ViaductResourceContributionsTest {
         val result = runner("assembleViaductCentralSchema").buildAndFail()
 
         assertTrue("Invalid developer SDL" in result.output, result.output)
-        val report = schemaProblemsReport()
-        assertTrue(original.absolutePath in report, "Expected original syntax-error location in Problems report")
+        assertTrue(original.canonicalFile in schemaProblemLocations(), "Expected original syntax-error location in Problems report")
     }
 
     @Test
@@ -276,9 +276,9 @@ class ViaductResourceContributionsTest {
         val result = runner("assembleViaductCentralSchema").buildAndFail()
 
         assertTrue("Conflicting GraphQL definition 'Shared'" in result.output, result.output)
-        val report = schemaProblemsReport()
+        val locations = schemaProblemLocations()
         listOf(first, second).forEach { original ->
-            assertTrue(original.absolutePath in report, "Expected conflicting source ${original.name} in Problems report")
+            assertTrue(original.canonicalFile in locations, "Expected conflicting source ${original.name} in Problems report")
         }
     }
 
@@ -292,9 +292,9 @@ class ViaductResourceContributionsTest {
         val result = runner("assembleViaductCentralSchema").buildAndFail()
 
         assertTrue("Conflicting GraphQL definition 'Shared'" in result.output, result.output)
-        val report = schemaProblemsReport()
+        val locations = schemaProblemLocations()
         listOf(base, common).forEach { original ->
-            assertTrue(original.absolutePath in report, "Expected original application source ${original.name}")
+            assertTrue(original.canonicalFile in locations, "Expected original application source ${original.name}")
         }
     }
 
@@ -319,10 +319,15 @@ class ViaductResourceContributionsTest {
         assertTrue(collected.readText().contains("catalogStatus: String"))
     }
 
-    private fun schemaProblemsReport(): String {
+    private fun schemaProblemLocations(): Set<File> {
         val report = directory.resolve("build/reports/problems/problems-report.html")
         assertTrue(report.isFile, "Expected schema failure to produce a Problems report")
-        return report.readText()
+        val data = report.readText().substringAfter("// begin-report-data").substringBefore("// end-report-data")
+        return jacksonObjectMapper().readTree(data)["diagnostics"]
+            .flatMap { it["locations"] ?: emptyList() }
+            .mapNotNull { it["path"]?.asText() }
+            .map { File(it).canonicalFile }
+            .toSet()
     }
 
     private fun writeBuild(body: String) {
