@@ -1,9 +1,14 @@
 package viaduct.engine.runtime2.model
 
 import graphql.schema.GraphQLObjectType
+import kotlinx.coroutines.CancellationException
 import viaduct.apiannotations.InternalApi
 import viaduct.engine.api.EngineObjectData
+import viaduct.errors.DataFailureException
+import viaduct.errors.PassthroughException
+import viaduct.errors.TenantException
 import viaduct.errors.UnsetFieldException
+import viaduct.errors.handleAccessorErrors
 import viaduct.graphql.schema.ViaductSchema
 import viaduct.graphql.schema.graphqljava.gjDef
 import viaduct.utils.collections.HMap
@@ -173,9 +178,20 @@ internal interface Runtime2EngineObjectData : EngineObjectData.Sync {
     fun outputValue(selection: String): ResolverOutputData?
 }
 
-internal class EngineErrorDataReadException(
+@OptIn(InternalApi::class)
+internal open class EngineErrorDataReadException private constructor(
     val errorData: EngineErrorData,
-) : RuntimeException(errorData.cause)
+) : RuntimeException(errorData.cause) {
+    companion object {
+        fun of(errorData: EngineErrorData): EngineErrorDataReadException =
+            when (errorData.cause) {
+                is PassthroughException, is TenantException, is DataFailureException, is CancellationException -> Attributed(errorData)
+                else -> EngineErrorDataReadException(errorData)
+            }
+    }
+
+    private class Attributed(errorData: EngineErrorData) : EngineErrorDataReadException(errorData), PassthroughException
+}
 
 @OptIn(InternalApi::class)
 private class Runtime2EngineObjectDataImpl(
@@ -185,16 +201,16 @@ private class Runtime2EngineObjectDataImpl(
     override val additionalContextForResolver: Any?,
     override val selectionFields: Map<String, ViaductSchema.ObjectField>,
 ) : Runtime2EngineObjectData {
-    override suspend fun fetch(selection: String): Any? = get(selection)
+    override suspend fun fetch(selection: String): Any? = handleAccessorErrors("${type.name}.$selection") { get(selection) }
 
-    override suspend fun fetchOrNull(selection: String): Any? = getOrNull(selection)
+    override suspend fun fetchOrNull(selection: String): Any? = handleAccessorErrors("${type.name}.$selection") { getOrNull(selection) }
 
     override suspend fun fetchSelections(): Iterable<String> = getSelections()
 
     override fun get(selection: String): Any? {
         val value = outputValue(selection)
         value.firstErrorDataOrNull()?.let { errorData ->
-            throw EngineErrorDataReadException(errorData)
+            throw EngineErrorDataReadException.of(errorData)
         }
         return value
     }

@@ -1,3 +1,5 @@
+@file:OptIn(viaduct.apiannotations.InternalApi::class)
+
 package viaduct.engine.runtime.execution
 
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -5,10 +7,16 @@ import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import viaduct.engine.api.mocks.EngineTestModule
 import viaduct.engine.api.mocks.MockSchema
 import viaduct.engine.api.mocks.createEngineObjectData
 import viaduct.engine.api.mocks.getAs
+import viaduct.engine.api.testing.executors.fromDSL
+import viaduct.errors.TenantException
+import viaduct.errors.handleAccessorErrors
+import viaduct.errors.nullOnDataFailure
 
 interface FieldPolicyCheckContract : QueryExecutionContract {
     val schemaSDL get() =
@@ -141,4 +149,95 @@ interface FieldPolicyCheckContract : QueryExecutionContract {
         assertEquals(listOf("canNotAccessField"), result.errors.single().path)
         assertTrue(result.errors.single().message.contains("This field is not accessible"))
     }
+
+    @ParameterizedTest(name = "soft checked-field read allowed={0}")
+    @ValueSource(booleans = [true, false])
+    fun `soft checked field reads preserve sibling response fields`(allowed: Boolean) {
+        val denial = PolicyDetailDeniedException()
+        val module = EngineTestModule.fromDSL(
+            """
+            extend type Query {
+                policy: Policy @resolver(script: "{'title': 'House rules'}")
+            }
+            type Policy {
+                title: String
+                detail: String @resolver(script: "'lock code'")
+                summary: String
+            }
+            """.trimIndent()
+        ) {
+            field("Policy" to "detail") {
+                checker { fn { _, _ -> if (!allowed) throw denial } }
+            }
+            field("Policy" to "summary") {
+                resolver {
+                    objectSelections("title detail")
+                    fn { _, obj, _, _, _ ->
+                        val detail = nullOnDataFailure { handleAccessorErrors("Policy.detail") { obj.get("detail") as String? } }
+                        "${obj.get("title")}: ${detail ?: "unavailable"}"
+                    }
+                }
+            }
+        }
+
+        val result = executeQuery(module, "{ policy { title detail summary } }")
+
+        assertEquals(
+            mapOf(
+                "policy" to mapOf(
+                    "title" to "House rules",
+                    "detail" to if (allowed) "lock code" else null,
+                    "summary" to if (allowed) "House rules: lock code" else "House rules: unavailable"
+                )
+            ),
+            result.toSpecification()["data"]
+        )
+        if (allowed) {
+            assertTrue(result.errors.isEmpty())
+        } else {
+            assertEquals(1, result.errors.size)
+            assertEquals(listOf("policy", "detail"), result.errors.single().path)
+            assertTrue(result.errors.single().message.contains("detail denied"))
+        }
+    }
+
+    @Test
+    fun `hard checked field reads preserve denial attribution and sibling results`() {
+        val module = EngineTestModule.fromDSL(
+            """
+            extend type Query {
+                policy: Policy @resolver(script: "{'title': 'House rules'}")
+            }
+            type Policy {
+                title: String
+                detail: String @resolver(script: "'unreachable'")
+                summary: String
+            }
+            """.trimIndent()
+        ) {
+            field("Policy" to "detail") {
+                checker { fn { _, _ -> throw PolicyDetailDeniedException() } }
+            }
+            field("Policy" to "summary") {
+                resolver {
+                    objectSelections("detail")
+                    fn { _, obj, _, _, _ -> handleAccessorErrors("Policy.detail") { obj.get("detail") } }
+                }
+            }
+        }
+
+        val result = executeQuery(module, "{ policy { title denied: detail hard: summary } }")
+
+        assertEquals(mapOf("policy" to mapOf("title" to "House rules", "denied" to null, "hard" to null)), result.getData())
+        assertEquals(setOf(listOf("policy", "denied"), listOf("policy", "hard")), result.errors.map { it.path }.toSet())
+        assertEquals(2, result.errors.size)
+        for (error in result.errors) {
+            assertTrue(error.message.contains("detail denied"))
+            assertFalse(error.message.contains("FrameworkException"))
+            assertFalse(error.message.contains("EngineErrorDataReadException"))
+            assertFalse(error.extensions?.get("isFrameworkError").toString() == "true")
+        }
+    }
 }
+
+private class PolicyDetailDeniedException : RuntimeException("detail denied"), TenantException

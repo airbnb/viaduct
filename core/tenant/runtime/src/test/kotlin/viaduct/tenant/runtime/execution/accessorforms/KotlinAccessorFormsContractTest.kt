@@ -2,6 +2,10 @@ package viaduct.tenant.runtime.execution.accessorforms
 
 import graphql.schema.GraphQLObjectType
 import kotlin.coroutines.cancellation.CancellationException
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import viaduct.api.internal.InternalContext
 import viaduct.api.resolver.Resolver
 import viaduct.engine.api.EngineObjectData
@@ -9,6 +13,7 @@ import viaduct.errors.ErroneousFieldException
 import viaduct.errors.FieldError
 import viaduct.errors.FrameworkException
 import viaduct.errors.TenantResolverException
+import viaduct.service.api.spi.FlagManager
 import viaduct.tenant.runtime.execution.accessorforms.resolverbases.QueryResolvers
 import viaduct.tenant.runtime.execution.accessorforms.resolverbases.WidgetResolvers
 
@@ -46,6 +51,32 @@ private fun classify(
 ): String = "$label=${blocks.joinToString(",") { classify(it) }}"
 
 class KotlinAccessorFormsContractTest : AccessorFormsContractTest() {
+    @ParameterizedTest
+    @ValueSource(booleans = [false, true])
+    fun `generated accessors preserve data failure and cancellation behavior on both engines`(engine2: Boolean) {
+        withViaductBuilder {
+            withFlagManager(object : FlagManager {
+                override fun isEnabled(flag: FlagManager.Flag): Boolean = engine2 && flag == FlagManager.Flags.ENGINE2_ENABLED
+            })
+        }
+        val result = execute("{ widget { failureReads } }")
+        @Suppress("UNCHECKED_CAST")
+        val widget = checkNotNull(result.getData())["widget"] as Map<String, Any?>
+        val reads = (widget.getValue("failureReads") as String).split(";").associate {
+            val (label, outcomes) = it.split("=", limit = 2)
+            label to outcomes.split(",")
+        }
+
+        assertTrue(result.errors.isEmpty(), result.errors.toString())
+        for (label in listOf("resolver", "resolverError", "stored", "wrapped")) {
+            assertEquals("null", reads.getValue(label).last(), label)
+        }
+        assertEquals(listOf("FrameworkException", "FrameworkException"), reads.getValue("framework"))
+        for (label in listOf("cancellation", "wrappedCancellation")) {
+            assertEquals(listOf("CancellationException", "CancellationException"), reads.getValue(label))
+        }
+    }
+
     @Resolver
     class Query_WidgetResolver : QueryResolvers.Widget() {
         override suspend fun resolve(ctx: Context) = Widget.Builder(ctx).build()

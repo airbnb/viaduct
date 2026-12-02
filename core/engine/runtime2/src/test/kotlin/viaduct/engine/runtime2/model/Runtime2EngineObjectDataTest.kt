@@ -220,9 +220,9 @@ class Runtime2EngineObjectDataTest {
     }
 
     @Test
-    fun `suspending operations preserve synchronous read behavior`(): Unit =
+    fun `suspending operations preserve classified errors values and absence`(): Unit =
         runBlocking {
-            val error = EngineErrorData.of()
+            val error = EngineErrorData.of(ErroneousFieldException(listOf(FieldError("source failure"))))
             val data =
                 engineObjectDataOf(
                     schemaType = userType,

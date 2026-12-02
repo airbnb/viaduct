@@ -128,7 +128,7 @@ There are two recursive value domains for these objects. `EngineOutputData` is t
 
 #### Presence And Errors
 
-The intended EOD contract distinguishes absence, present null, present value, and present error. `EngineErrorData` is FER's reference-equal error marker for object-field and list-element slots. It may retain an exception as its nullable cause but is not itself an exception. Presence and selection enumeration must not read values or mistake errors for absence.
+The intended EOD contract distinguishes absence, present null, present value, and present error. `EngineErrorData` is FER's reference-equal error marker for object-field and list-element slots. It may retain an exception as its nullable cause but is not itself an exception. `EngineErrorData.of(Throwable)` reuses a stored marker carried by an `EngineErrorDataReadException`; other causes are retained unchanged. Repeated reads and publication therefore preserve error identity without accumulating read wrappers. This normalization does not assign attribution to an unclassified cause. Presence and selection enumeration must not read values or mistake errors for absence.
 
 | Stored selection | `isPresent` | Public `get` | Engine-facing `outputValue` |
 | --- | --- | --- | --- |

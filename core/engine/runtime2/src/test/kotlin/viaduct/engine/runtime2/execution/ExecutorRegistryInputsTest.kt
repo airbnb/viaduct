@@ -73,6 +73,7 @@ import viaduct.engine.runtime2.bootstrap.executorRegistryInputs
 import viaduct.engine.runtime2.bootstrap.resolverRegistryOf
 import viaduct.engine.runtime2.model.Arguments
 import viaduct.engine.runtime2.model.EngineErrorData
+import viaduct.engine.runtime2.model.EngineErrorDataReadException
 import viaduct.engine.runtime2.model.ListEngineResult
 import viaduct.engine.runtime2.model.NodeReferenceIdentity
 import viaduct.engine.runtime2.model.ObjectEngineResult
@@ -1865,6 +1866,26 @@ class ExecutorRegistryInputsTest {
                 assertSame(failure, assertInstanceOf(EngineErrorData::class.java, invokeDispatcherFieldResolver { throw failure }).cause)
                 assertSame(failure, assertInstanceOf(EngineErrorData::class.java, invokeDispatcherNodeResolver { throw failure }).cause)
             }
+        }
+
+    @Test
+    fun `field dispatcher preserves stored error data from dependency reads`(): Unit =
+        runTest {
+            val error = EngineErrorData.of(IllegalStateException("Dependency unavailable"))
+
+            val result = invokeDispatcherFieldResolver { throw EngineErrorDataReadException.of(error) }
+
+            assertSame(error, result)
+        }
+
+    @Test
+    fun `node dispatcher preserves stored error data from dependency reads`(): Unit =
+        runTest {
+            val error = EngineErrorData.of(IllegalStateException("Dependency unavailable"))
+
+            val result = invokeDispatcherNodeResolver { throw EngineErrorDataReadException.of(error) }
+
+            assertSame(error, result)
         }
 
     @Test

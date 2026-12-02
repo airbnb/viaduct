@@ -214,7 +214,7 @@ private fun executorRegistryInputs(
                             it
                         }
                     },
-                    onFailure = { EngineErrorData.of(it) },
+                    onFailure = EngineErrorData::of,
                 )
             }
             val isSelective =
@@ -1096,7 +1096,7 @@ private fun nodeResolversFromExecutors(
                             else -> error("Node executor $typeName returned a non-object value")
                         }
                     },
-                    onFailure = { EngineErrorData.of(it) },
+                    onFailure = EngineErrorData::of,
                 )
             }
             type to

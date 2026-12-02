@@ -21,6 +21,8 @@ import kotlinx.coroutines.withTimeout
 import viaduct.engine.runtime2.bootstrap.fromQueryField
 import viaduct.engine.runtime2.contract.selectionValues
 import viaduct.engine.runtime2.model.Arguments
+import viaduct.engine.runtime2.model.EngineErrorData
+import viaduct.engine.runtime2.model.EngineErrorDataReadException
 import viaduct.engine.runtime2.model.ErrorEngineResult
 import viaduct.engine.runtime2.model.ObjectEngineResult
 import viaduct.engine.runtime2.model.ResolverOccurrenceId
@@ -43,6 +45,29 @@ import viaduct.engine.runtime2.resolution.framework.SharedOperationContext
 import viaduct.engine.runtime2.schema.operationSelectionsFrom
 
 class QueryFragmentProducerTest : ResolutionDispatcherResource {
+    @Test
+    fun `independent Query producer preserves a stored dependency error`(): Unit =
+        runBlocking {
+            val original = EngineErrorData.of(IllegalStateException("dependency failed"))
+            val observer = object : ResolutionObserver {
+                override val onQueryFragmentPrepared: (ResolverOccurrenceId, ObjectEngineResult, OEROccurrence?) -> Unit = { _, _, _ ->
+                    throw EngineErrorDataReadException.of(original)
+                }
+            }
+            val requestJob = Job()
+            try {
+                val resolution = startQueryFragmentResolution(CoroutineScope(resolverDispatcher + requestJob), observer, useReference = true) {
+                    error("Failed Query input must suppress the resolver")
+                }
+                val result = withTimeout(5_000) { resolution.root.getCell(resolution.key).value.await() }
+
+                assertSame(original, assertIs<ErrorEngineResult>(result).errorData)
+                assertTrue(requestJob.isActive)
+            } finally {
+                requestJob.cancelAndJoin()
+            }
+        }
+
     @Test
     fun `Query producer failure publishes a field error and terminates its bindings`(): Unit =
         runBlocking {

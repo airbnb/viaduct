@@ -11,6 +11,21 @@ import viaduct.graphql.schema.ViaductSchema
 
 class EngineValueDataTest {
     @Test
+    fun `error factories preserve stored errors across repeated reads`() {
+        val schema = TestWorld.fromSDL(SCHEMA_SDL).schema
+        val original = EngineErrorData.of(IllegalStateException("upstream failure"))
+        var stored = original
+
+        repeat(3) {
+            val value = engineObjectDataOf(schema.requireQueryTypeDef(), mapOf("float" to stored))
+            val failure = assertFailsWith<EngineErrorDataReadException> { value.get("float") }
+            stored = EngineErrorData.of(failure)
+
+            assertSame(original, stored)
+        }
+    }
+
+    @Test
     fun `object-or-error data retains its precise outcome`() {
         val schema = TestWorld.fromSDL(SCHEMA_SDL).schema
         val objectValue = engineObjectDataOf(schema.requireQueryTypeDef())

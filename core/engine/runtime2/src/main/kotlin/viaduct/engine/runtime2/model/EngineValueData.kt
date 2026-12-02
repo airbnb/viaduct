@@ -127,8 +127,8 @@ sealed interface EngineErrorData {
         /** Creates an output error with no metadata. */
         fun of(): EngineErrorData = EngineErrorDataImpl(null)
 
-        /** Creates an output error retaining the exact executor [cause]. */
-        fun of(cause: Throwable): EngineErrorData = EngineErrorDataImpl(cause)
+        /** Reuses a read failure's stored error; otherwise retains the exact [cause]. */
+        fun of(cause: Throwable): EngineErrorData = (cause as? EngineErrorDataReadException)?.errorData ?: EngineErrorDataImpl(cause)
     }
 }
 

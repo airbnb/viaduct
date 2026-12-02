@@ -16,9 +16,15 @@ import viaduct.service.api.spi.globalid.GlobalIDCodecDefault
     """
     extend type Query {
       item(id: ID! @idOf(type: "Item")): Item @resolver
+      dependentItem(id: ID! @idOf(type: "DependentItem")): DependentItem @resolver
+      dependency: String @resolver
     }
 
     type Item implements Node @resolver(isSelective: true, isBatching: true) {
+      id: ID!
+    }
+
+    type DependentItem implements Node @resolver(isBatching: true) {
       id: ID!
     }
     """
