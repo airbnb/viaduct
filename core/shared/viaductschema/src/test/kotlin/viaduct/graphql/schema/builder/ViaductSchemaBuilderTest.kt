@@ -240,6 +240,38 @@ class ViaductSchemaBuilderTest {
     }
 
     @Test
+    fun `derived memberships list each referencing type once in definition order`() {
+        val stringType = TypeExprBuilder("String")
+        val schema =
+            ViaductSchemaBuilder(
+                queryTypeName = null,
+                noStandardDefs = true,
+            ).addDefinition(ScalarTypeBuilder("String"))
+                .addDefinition(UnionTypeBuilder("Late").addMember("B").addMember("A"))
+                .addDefinition(ObjectTypeBuilder("B").addInterface("Node").addField(OutputFieldBuilder("id", stringType)))
+                .addDefinition(InterfaceTypeBuilder("Node").addField(OutputFieldBuilder("id", stringType)))
+                .addDefinition(InterfaceTypeBuilder("Unimplemented").addField(OutputFieldBuilder("id", stringType)))
+                .addDefinition(ObjectTypeBuilder("A").addField(OutputFieldBuilder("id", stringType)))
+                .addDefinition(ObjectTypeExtensionBuilder("A").addInterface("Node"))
+                .addDefinition(ObjectTypeBuilder("Alone").addField(OutputFieldBuilder("id", stringType)))
+                .addDefinition(UnionTypeBuilder("Early").addMember("A"))
+                .addDefinition(UnionTypeExtensionBuilder("Early").addMember("A").addMember("B"))
+                .build()
+
+        val a = schema.types.getValue("A") as ViaductSchema.Object
+        val b = schema.types.getValue("B") as ViaductSchema.Object
+        val alone = schema.types.getValue("Alone") as ViaductSchema.Object
+        val node = schema.types.getValue("Node") as ViaductSchema.Interface
+        val unimplemented = schema.types.getValue("Unimplemented") as ViaductSchema.Interface
+
+        assertEquals(listOf("Late", "Early"), a.unions.map { it.name })
+        assertEquals(listOf("Late", "Early"), b.unions.map { it.name })
+        assertTrue(alone.unions.isEmpty())
+        assertEquals(listOf("B", "A"), node.possibleObjectTypes.map { it.name })
+        assertTrue(unimplemented.possibleObjectTypes.isEmpty())
+    }
+
+    @Test
     fun `duplicate contained additions use the last value`() {
         val schema =
             ViaductSchemaBuilder(

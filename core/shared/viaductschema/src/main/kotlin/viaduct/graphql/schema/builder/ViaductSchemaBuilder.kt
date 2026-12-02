@@ -86,6 +86,10 @@ private class ViaductSchemaBuilderDecoder(
     private lateinit var types: Map<String, SchemaWithData.TypeDef>
     private lateinit var directives: Map<String, SchemaWithData.Directive>
 
+    // Indexed once: scanning every type per object or interface is quadratic in schema size.
+    private lateinit var possibleObjectsByInterface: Map<String, Set<SchemaWithData.Object>>
+    private lateinit var unionsByMember: Map<String, List<SchemaWithData.Union>>
+
     init {
         definitions.forEach { definition ->
             when (definition) {
@@ -114,6 +118,8 @@ private class ViaductSchemaBuilderDecoder(
         directives = directiveBuilders.mapValues { (_, builder) ->
             SchemaWithData.Directive(schema, builder.name, builder.state.buildHolder())
         }
+        possibleObjectsByInterface = indexPossibleObjectsByInterface()
+        unionsByMember = indexUnionsByMember()
 
         directiveBuilders.values.forEach(::populateDirective)
         typeBuilders.values.forEach(::populateType)
@@ -292,12 +298,7 @@ private class ViaductSchemaBuilderDecoder(
                     )
                 }
             }
-        val possibleObjects =
-            typeBuilders.values
-                .filterIsInstance<ObjectTypeBuilder>()
-                .filter { objectInterfaces(it).contains(builder.name) }
-                .map { types.getValue(it.name) as SchemaWithData.Object }
-                .toSet()
+        val possibleObjects = possibleObjectsByInterface[builder.name].orEmpty()
         interfaceDef.populate(extensions, possibleObjects, builder.state.description)
     }
 
@@ -339,11 +340,7 @@ private class ViaductSchemaBuilderDecoder(
                     )
                 }
             }
-        val unions =
-            typeBuilders.values
-                .filterIsInstance<UnionTypeBuilder>()
-                .filter { unionMembers(it).contains(builder.name) }
-                .map { types.getValue(it.name) as SchemaWithData.Union }
+        val unions = unionsByMember[builder.name].orEmpty()
         objectDef.populate(extensions, unions, builder.state.description)
     }
 
@@ -481,6 +478,24 @@ private class ViaductSchemaBuilderDecoder(
                 }
             ViaductSchema.AppliedDirective.of(definition, arguments)
         }
+
+    private fun indexPossibleObjectsByInterface(): Map<String, Set<SchemaWithData.Object>> {
+        val index = mutableMapOf<String, MutableSet<SchemaWithData.Object>>()
+        typeBuilders.values.filterIsInstance<ObjectTypeBuilder>().forEach { builder ->
+            val objectDef = types.getValue(builder.name) as SchemaWithData.Object
+            objectInterfaces(builder).forEach { index.getOrPut(it) { linkedSetOf() }.add(objectDef) }
+        }
+        return index
+    }
+
+    private fun indexUnionsByMember(): Map<String, List<SchemaWithData.Union>> {
+        val index = mutableMapOf<String, MutableList<SchemaWithData.Union>>()
+        typeBuilders.values.filterIsInstance<UnionTypeBuilder>().forEach { builder ->
+            val union = types.getValue(builder.name) as SchemaWithData.Union
+            unionMembers(builder).distinct().forEach { index.getOrPut(it) { mutableListOf() }.add(union) }
+        }
+        return index
+    }
 
     private fun objectInterfaces(builder: ObjectTypeBuilder): List<String> =
         builder.interfaces +

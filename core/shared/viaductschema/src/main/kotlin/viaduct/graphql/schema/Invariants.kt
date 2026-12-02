@@ -2,6 +2,8 @@
 
 package viaduct.graphql.schema
 
+import java.util.Collections
+import java.util.IdentityHashMap
 import viaduct.invariants.FailureCollector
 
 /**
@@ -74,16 +76,43 @@ fun checkViaductSchemaInvariants(
     checkRootReferentialIntegrity(schema, schema.mutationTypeDef, "MUTATION_ROOT_INTEGRITY", check)
     checkRootReferentialIntegrity(schema, schema.subscriptionTypeDef, "SUBSCRIPTION_ROOT_INTEGRITY", check)
 
+    val memberships = MembershipIndex(schema)
     for (def in schema.types.values) {
         check.withContext(def.name) {
             checkBackPointerInvariants(def, check)
-            checkReferentialIntegrity(schema, def, check)
+            checkReferentialIntegrity(schema, def, memberships, check)
             checkEmptyListInvariants(def, check)
             checkExtensionsInvariants(def, check)
             checkToTypeExprInvariants(def, check)
             checkValidSchemaInvariants(def, check, options)
             checkMiscInvariants(def, check)
         }
+    }
+}
+
+// Indexed once and lazily: scanning every type per object or interface is quadratic in schema size.
+private class MembershipIndex(
+    schema: ViaductSchema
+) {
+    val unionNamesByObject: Map<ViaductSchema.Object, List<String>> by lazy(LazyThreadSafetyMode.NONE) {
+        val index = IdentityHashMap<ViaductSchema.Object, MutableList<String>>()
+        schema.types.values.filterIsInstance<ViaductSchema.Union>().forEach { union ->
+            identityDistinct(union.possibleObjectTypes).forEach { index.getOrPut(it) { mutableListOf() }.add(union.name) }
+        }
+        index
+    }
+
+    val objectNamesByInterface: Map<ViaductSchema.Interface, List<String>> by lazy(LazyThreadSafetyMode.NONE) {
+        val index = IdentityHashMap<ViaductSchema.Interface, MutableList<String>>()
+        schema.types.values.filterIsInstance<ViaductSchema.Object>().forEach { obj ->
+            identityDistinct(obj.supers).forEach { index.getOrPut(it) { mutableListOf() }.add(obj.name) }
+        }
+        index
+    }
+
+    private fun <T> identityDistinct(values: Iterable<T>): List<T> {
+        val seen = Collections.newSetFromMap(IdentityHashMap<T, Boolean>())
+        return values.filter { seen.add(it) }
     }
 }
 
@@ -176,6 +205,7 @@ fun checkExtensionReferentialIntegrity(
 private fun checkReferentialIntegrity(
     schema: ViaductSchema,
     def: ViaductSchema.TypeDef,
+    memberships: MembershipIndex,
     check: FailureCollector
 ) {
     check.isSameInstanceAs(schema.types[def.name]!!, def, "DEF_INTEGRITY")
@@ -184,7 +214,7 @@ private fun checkReferentialIntegrity(
     def.possibleObjectTypes.forEach {
         check.isSameInstanceAs(schema.types[it.name]!!, it, "POSSIBLE_OBJECT_TYPE_INTEGRITY ${it.name}")
     }
-    checkPossibleObjectTypesInvariants(schema, def, check)
+    checkPossibleObjectTypesInvariants(def, memberships, check)
 
     val allExpectedSupers =
         when (def) {
@@ -231,11 +261,7 @@ private fun checkReferentialIntegrity(
         def.supers.forEach { check.isSameInstanceAs(schema.types[it.name]!!, it, "SUP_INTEGRITY ${it.name}") }
         if (def is ViaductSchema.Object) {
             def.unions.forEach { check.isSameInstanceAs(schema.types[it.name]!!, it, "UNION_INTEGRITY ${it.name}") }
-            val expectedUnions =
-                schema.types.values
-                    .filterIsInstance<ViaductSchema.Union>()
-                    .filter { union -> union.possibleObjectTypes.any { it === def } }
-                    .map { it.name }
+            val expectedUnions = memberships.unionNamesByObject[def].orEmpty()
             check.containsExactlyElementsIn(expectedUnions, def.unions.map { it.name }, "OBJECT_UNIONS")
         }
     }
@@ -246,18 +272,14 @@ private fun checkReferentialIntegrity(
 }
 
 private fun checkPossibleObjectTypesInvariants(
-    schema: ViaductSchema,
     def: ViaductSchema.TypeDef,
+    memberships: MembershipIndex,
     check: FailureCollector
 ) {
     val expectedNames =
         when (def) {
             is ViaductSchema.Object -> listOf(def.name)
-            is ViaductSchema.Interface ->
-                schema.types.values
-                    .filterIsInstance<ViaductSchema.Object>()
-                    .filter { obj -> obj.supers.any { it === def } }
-                    .map { it.name }
+            is ViaductSchema.Interface -> memberships.objectNamesByInterface[def].orEmpty()
             is ViaductSchema.Union -> def.extensions.flatMap { it.members }.map { it.name }
             else -> emptyList()
         }
