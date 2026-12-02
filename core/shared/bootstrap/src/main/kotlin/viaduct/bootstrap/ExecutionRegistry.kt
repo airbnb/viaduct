@@ -4,8 +4,9 @@ package viaduct.bootstrap
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties
 import com.fasterxml.jackson.annotation.JsonProperty
+import com.fasterxml.jackson.databind.DeserializationFeature
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
-import com.fasterxml.jackson.module.kotlin.readValue
+import java.io.IOException
 import java.io.InputStream
 
 /**
@@ -24,6 +25,11 @@ import java.io.InputStream
  */
 const val KOTLIN_API_NAME = "kotlin"
 
+enum class InjectionStrategy {
+    SE_DEFINED,
+    NONE,
+}
+
 /**
  * Data model for module index JSON emitted by build tooling (KSP) and consumed by codegen and the engine at runtime.
  *
@@ -40,7 +46,7 @@ const val KOTLIN_API_NAME = "kotlin"
 @JsonIgnoreProperties(ignoreUnknown = true)
 data class ExecutionRegistryConfigFile(
     /**
-     * Version of this wire format, checked by [parse] against [CURRENT_VERSION].
+     * Version of this wire format, checked by [parse].
      *
      * Defaults to [CURRENT_VERSION] so producers don't need their own copy of the literal — and
      * can't silently drift from it. This exists so a config produced by a stale build (e.g. one
@@ -71,11 +77,9 @@ data class ExecutionRegistryConfigFile(
      * stable name without an engine change. A tenant may contribute one config per API implementation
      * when those implementations are compatible; such configs differ in this field.
      *
-     * Open, but not arbitrary: the name must be a **valid Java identifier** (a Java identifier start
-     * character followed by identifier part characters, e.g. `kotlin`, `java`, `builtin_query_node`).
-     * The name appears in build-tool arguments, diagnostics, and generated artifacts, so restricting it
-     * to identifier syntax keeps it usable as a bare token in all of them and keeps names comparable
-     * without normalization rules. Build tooling enforces this when it assembles a config.
+     * Existing producer names are Java identifiers such as `kotlin`, `java`, and `builtin_query_node`.
+     * Third-party Gradle plugins use their versionless marker coordinate,
+     * `<plugin-id>:<plugin-id>.gradle.plugin`.
      *
      * Nullable only for wire compatibility; `ModuleConfigSource.from` rejects sources that omit it
      * or leave it blank.
@@ -87,17 +91,37 @@ data class ExecutionRegistryConfigFile(
     val bootstrapClass: String? = null,
     /** @GraphQLFragment definitions, carried to runtime to resolve spreads in ctx.query/ctx.mutation strings. */
     val namedFragments: List<String> = emptyList(),
+    /** Selects the executor factory's injector. Omission preserves service-defined injection. */
+    val injectionStrategy: InjectionStrategy = InjectionStrategy.SE_DEFINED,
 ) {
+    init {
+        if (injectionStrategy == InjectionStrategy.NONE) {
+            require(bootstrapClass == null) { "injectionStrategy NONE requires bootstrapClass to be omitted or null" }
+            require(version == CURRENT_VERSION) { "injectionStrategy NONE requires execution registry version '$CURRENT_VERSION'" }
+        }
+    }
+
     companion object {
         /**
          * Current wire-format version for this class. Every producer (KSP-driven assembly, the
          * classic emitter, built-in synthetic configs) should stamp [version] with this constant
-         * rather than keeping its own copy, so a bump here is the single point that changes what
-         * [parse] accepts.
+         * rather than keeping its own copy. Version 1 is accepted for service-defined injection.
          */
-        const val CURRENT_VERSION = "1"
+        const val CURRENT_VERSION = "2"
 
-        private val objectMapper = jacksonObjectMapper()
+        private const val SERVICE_INJECTION_VERSION = "1"
+        private val pluginIdPattern = Regex("[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)*")
+        private val objectMapper = jacksonObjectMapper().enable(DeserializationFeature.FAIL_ON_NUMBERS_FOR_ENUMS)
+
+        fun requireValidApiName(apiName: String) {
+            val isJavaIdentifier = apiName.isNotEmpty() &&
+                Character.isJavaIdentifierStart(apiName.first()) && apiName.all(Character::isJavaIdentifierPart)
+            val pluginId = apiName.substringBefore(':')
+            require(isJavaIdentifier || (pluginIdPattern.matches(pluginId) && apiName == "$pluginId:$pluginId.gradle.plugin")) {
+                "apiName must be a valid Java identifier or a versionless Gradle plugin marker coordinate " +
+                    "(<plugin-id>:<plugin-id>.gradle.plugin), but was '$apiName'"
+            }
+        }
 
         /**
          * Parses one registry config from [inputStream], which this function does not close.
@@ -105,15 +129,22 @@ data class ExecutionRegistryConfigFile(
          * Takes a plain [InputStream] rather than an engine-side source abstraction so that this
          * model stays usable from build tooling that has no engine on its classpath.
          *
-         * @throws IllegalArgumentException if the config's `version` does not match [CURRENT_VERSION].
+         * @throws IOException if the stream cannot be read or its JSON cannot be decoded into a config.
+         * @throws IllegalArgumentException if the config is absent or its version is unsupported or required but missing.
          */
         fun parse(inputStream: InputStream): ExecutionRegistryConfigFile {
-            val config = objectMapper.readValue<ExecutionRegistryConfigFile>(inputStream)
-            require(config.version == CURRENT_VERSION) {
+            val document = objectMapper.readTree(inputStream)
+            val config = requireNotNull(objectMapper.treeToValue(document, ExecutionRegistryConfigFile::class.java)) {
+                "Execution registry config file must contain a JSON object"
+            }
+            // A v1 reader defaults a missing version and ignores injectionStrategy.
+            require(config.injectionStrategy != InjectionStrategy.NONE || document.hasNonNull("version")) {
+                "injectionStrategy NONE requires an explicit execution registry version '$CURRENT_VERSION'"
+            }
+            require(config.version == CURRENT_VERSION || config.version == SERVICE_INJECTION_VERSION) {
                 "Execution registry config file version '${config.version}' is not supported by this " +
-                    "engine (expected '$CURRENT_VERSION'). This file was likely produced by a " +
-                    "stale build; regenerate it, e.g. by re-running the Gradle/Bazel task that assembles " +
-                    "it, after upgrading the Viaduct plugin."
+                    "engine (expected '$CURRENT_VERSION' or service-only '$SERVICE_INJECTION_VERSION'). " +
+                    "Regenerate it by re-running the Gradle/Bazel task that assembles it with a compatible Viaduct plugin."
             }
             return config
         }

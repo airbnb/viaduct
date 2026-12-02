@@ -215,7 +215,7 @@ abstract class AbstractDispatcherRegistryFactory(
  */
 class StandardDispatcherRegistryFactory(
     private val moduleConfigSources: List<ModuleConfigSource>,
-    private val tenantModuleInjectorFactory: TenantModuleInjectorFactory,
+    private val tenantModuleInjectorFactory: TenantModuleInjectorFactory?,
     validator: Validator<ExecutorValidatorContext>,
     checkerExecutorFactory: CheckerExecutorFactory,
     private val builtinModuleConfigSourcesProvider: () -> List<ModuleConfigSource> = { emptyList() },

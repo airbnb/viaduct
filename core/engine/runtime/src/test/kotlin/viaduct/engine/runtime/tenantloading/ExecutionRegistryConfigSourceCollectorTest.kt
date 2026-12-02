@@ -64,7 +64,7 @@ class ExecutionRegistryConfigSourceCollectorTest {
     }
 
     @Test
-    fun `fromResources requires a generated index`() {
+    fun `a missing index fails required discovery and returns no optional sources`() {
         URLClassLoader(arrayOf(tempDir.toUri().toURL()), null).use { classLoader ->
             val exception = assertThrows<IllegalArgumentException> {
                 ExecutionRegistryConfigSourceCollector.fromResources(null, classLoader)
@@ -74,6 +74,7 @@ class ExecutionRegistryConfigSourceCollectorTest {
                 .hasMessageContaining("supply module config sources explicitly")
                 .hasMessageContaining("plugins compatible with this runtime")
                 .hasMessageContaining("Replace legacy META-INF/viaduct/modules manifests")
+            assertThat(ExecutionRegistryConfigSourceCollector.fromResources(null, classLoader, requireIndex = false)).isEmpty()
         }
     }
 

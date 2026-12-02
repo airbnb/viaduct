@@ -4,6 +4,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import viaduct.bootstrap.ExecutionRegistryConfigFile
+import viaduct.bootstrap.InjectionStrategy
 import viaduct.engine.api.bootstrap.executionregistry.ModuleConfigSource
 import viaduct.engine.api.spi.ExecutorFactory
 import viaduct.service.api.spi.CodeInjector
@@ -19,10 +20,10 @@ import viaduct.service.api.spi.TenantModuleInjectorFactory
  * the [ExecutorFactory] FQN via the 2-arg constructor (CodeInjector, ExecutionRegistryConfigFile),
  * and creates executors for each entry in the registry.
  *
- * The framework calls [tenantModuleInjectorFactory] once per tenant with the tenant name (taken
- * from the [ModuleConfigSource]) and the bootstrap class from the registry (or null) to obtain a
- * per-tenant [CodeInjector]. Once all tenants have been bootstrapped, the framework calls
- * [TenantModuleInjectorFactory.onBootstrapComplete] before constructing executor factories so
+ * For service-defined manifests, the framework calls [tenantModuleInjectorFactory] once per tenant
+ * with the tenant name and optional bootstrap class. Manifests using [InjectionStrategy.NONE]
+ * receive [CodeInjector.Naive]. If a service factory is configured, the framework calls
+ * [TenantModuleInjectorFactory.onBootstrapComplete] after service bootstrapping and before constructing executor factories so
  * stateful implementations can complete cross-tenant setup. Bootstrap class loading and executor factory
  * construction are concurrent; bootstrapping is intentionally sequential to keep the
  * [TenantModuleInjectorFactory] contract simple.
@@ -32,7 +33,7 @@ import viaduct.service.api.spi.TenantModuleInjectorFactory
  * the tenant package rather than the production constant).
  */
 class ModuleConfigBootstrapper(
-    private val tenantModuleInjectorFactory: TenantModuleInjectorFactory,
+    private val tenantModuleInjectorFactory: TenantModuleInjectorFactory?,
     private val grtPackagePrefix: String? = null,
 ) {
     /**
@@ -59,29 +60,28 @@ class ModuleConfigBootstrapper(
             }.awaitAll()
         }
 
-        // A single tenant may contribute more than one source (e.g. a `kotlin` `<pkg>.json` and a
-        // classic `<pkg>.classic.json`), but the TenantModuleInjectorFactory SPI contract is to
-        // bootstrap each tenant exactly once. Group sources by tenant and bootstrap once per tenant,
-        // reusing the one CodeInjector across all of that tenant's sources.
-        // Note this projects tenantName out of the config key deliberately: injector scope and
-        // bootstrap-class agreement are tenant-module concerns, so keying them by the full
-        // <tenantName, apiName> would give a tenant's per-API configs one injector each.
-        //
-        // Keep bootstrap calls sequential so service-owned TenantModuleInjectorFactory implementations
-        // do not need to be thread-safe when accumulating cross-tenant state prior to onBootstrapComplete().
+        // Bootstrap sequentially so the service can accumulate cross-tenant state before onBootstrapComplete.
+        val serviceRegistries = parsedRegistries.filter { it.registry.injectionStrategy == InjectionStrategy.SE_DEFINED }
         val codeInjectorsByTenant = LinkedHashMap<String, CodeInjector>()
-        parsedRegistries.groupBy { it.source.tenantName }.forEach { (tenantName, tenantRegistries) ->
-            codeInjectorsByTenant[tenantName] = tenantModuleInjectorFactory.bootstrap(
+        // A tenant shares one service injector across its API manifests.
+        serviceRegistries.groupBy { it.source.tenantName }.forEach { (tenantName, tenantRegistries) ->
+            val factory = requireNotNull(tenantModuleInjectorFactory) {
+                "Service-defined execution manifests for tenant '$tenantName' require a TenantModuleInjectorFactory"
+            }
+            codeInjectorsByTenant[tenantName] = factory.bootstrap(
                 tenantName = tenantName,
                 tenantBootstrapClass = bootstrapClassFor(tenantName, tenantRegistries),
             )
         }
 
-        tenantModuleInjectorFactory.onBootstrapComplete()
+        tenantModuleInjectorFactory?.onBootstrapComplete()
 
         return coroutineScope {
             parsedRegistries.map { parsedRegistry ->
-                val codeInjector = codeInjectorsByTenant.getValue(parsedRegistry.source.tenantName)
+                val codeInjector = when (parsedRegistry.registry.injectionStrategy) {
+                    InjectionStrategy.NONE -> CodeInjector.Naive
+                    InjectionStrategy.SE_DEFINED -> codeInjectorsByTenant.getValue(parsedRegistry.source.tenantName)
+                }
                 async {
                     val executorFactory = instantiateExecutorFactory(
                         fqn = parsedRegistry.registry.executorFactory,

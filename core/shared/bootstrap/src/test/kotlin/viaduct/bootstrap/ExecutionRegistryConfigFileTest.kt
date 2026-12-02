@@ -2,6 +2,7 @@ package viaduct.bootstrap
 
 import io.kotest.matchers.string.shouldContain
 import java.io.ByteArrayInputStream
+import java.io.IOException
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotEquals
@@ -20,10 +21,14 @@ import org.junit.jupiter.api.assertThrows
  */
 class ExecutionRegistryConfigFileTest {
     @Test
-    fun `new configs default to the current version`() {
+    fun `default service defined manifests serialize and parse as version two`() {
         val config = ExecutionRegistryConfigFile(executorFactory = "example.Factory")
 
-        assertEquals(ExecutionRegistryConfigFile.CURRENT_VERSION, config.version)
+        val json = ExecutionRegistryConfigFile.toJson(config)
+
+        json shouldContain "\"version\":\"2\""
+        json shouldContain "\"injectionStrategy\":\"SE_DEFINED\""
+        assertEquals(config, parse(json))
     }
 
     @Test
@@ -43,7 +48,7 @@ class ExecutionRegistryConfigFileTest {
     }
 
     @Test
-    fun `parse rejects a version other than current`() {
+    fun `parse rejects an unsupported version`() {
         val ex = assertThrows<IllegalArgumentException> {
             parse("""{"version":"999","executorFactory":"example.Factory"}""")
         }
@@ -78,9 +83,70 @@ class ExecutionRegistryConfigFileTest {
         assertNull(parsed.tenantName)
         assertNull(parsed.apiName)
         assertNull(parsed.bootstrapClass)
+        assertEquals(InjectionStrategy.SE_DEFINED, parsed.injectionStrategy)
         assertTrue(parsed.nodes.isEmpty())
         assertTrue(parsed.fields.isEmpty())
         assertTrue(parsed.namedFragments.isEmpty())
+    }
+
+    @Test
+    fun `explicit strategies parse by wire name`() {
+        assertEquals(
+            InjectionStrategy.SE_DEFINED,
+            parse("""{"executorFactory":"example.Factory","injectionStrategy":"SE_DEFINED"}""").injectionStrategy,
+        )
+        val config = parse(
+            """{"version":"${ExecutionRegistryConfigFile.CURRENT_VERSION}","executorFactory":"example.Factory","injectionStrategy":"NONE","bootstrapClass":null}""",
+        )
+        assertEquals(InjectionStrategy.NONE, config.injectionStrategy)
+        val json = ExecutionRegistryConfigFile.toJson(config)
+        json shouldContain "\"injectionStrategy\":\"NONE\""
+        assertEquals(config, parse(json))
+    }
+
+    @Test
+    fun `NONE requires an explicit version in the JSON`() {
+        val error = assertThrows<IllegalArgumentException> {
+            parse("""{"executorFactory":"example.Factory","injectionStrategy":"NONE"}""")
+        }
+        error.message!! shouldContain "NONE requires an explicit execution registry version"
+    }
+
+    @Test
+    fun `a null manifest is rejected`() {
+        val error = assertThrows<IllegalArgumentException> { parse("null") }
+        error.message!! shouldContain "must contain a JSON object"
+    }
+
+    @Test
+    fun `unknown strategy names ordinals and null are rejected`() {
+        listOf("\"CUSTOM\"", "0", "null").forEach { value ->
+            val error = assertThrows<IOException> {
+                parse("""{"executorFactory":"example.Factory","injectionStrategy":$value}""")
+            }
+            error.message!! shouldContain "injectionStrategy"
+        }
+    }
+
+    @Test
+    fun `NONE forbids a bootstrap class`() {
+        val error = assertThrows<IOException> {
+            parse(
+                """{"version":"${ExecutionRegistryConfigFile.CURRENT_VERSION}","executorFactory":"example.Factory","injectionStrategy":"NONE","bootstrapClass":"example.Bootstrap"}""",
+            )
+        }
+        error.message!! shouldContain "NONE requires bootstrapClass to be omitted or null"
+    }
+
+    @Test
+    fun `version one only supports service injection`() {
+        val config = parse("""{"version":"1","executorFactory":"example.Factory"}""")
+        assertEquals(InjectionStrategy.SE_DEFINED, config.injectionStrategy)
+
+        val error = assertThrows<IOException> {
+            parse("""{"version":"1","executorFactory":"example.Factory","injectionStrategy":"NONE"}""")
+        }
+        error.message!! shouldContain "NONE requires execution registry version '${ExecutionRegistryConfigFile.CURRENT_VERSION}'"
     }
 
     @Test
@@ -111,6 +177,32 @@ class ExecutionRegistryConfigFileTest {
         // Written into every Kotlin tenant config at build time and matched at runtime, so changing
         // this literal breaks every already-generated config.
         assertEquals("kotlin", KOTLIN_API_NAME)
+    }
+
+    @Test
+    fun `api names accept existing identifiers and versionless plugin marker coordinates`() {
+        val validNames = listOf("java", KOTLIN_API_NAME, "builtin_query_node2", "dev.example.supplemental-plugin:dev.example.supplemental-plugin.gradle.plugin")
+        validNames.forEach(ExecutionRegistryConfigFile::requireValidApiName)
+    }
+
+    @Test
+    fun `api names reject malformed identifiers and plugin marker coordinates`() {
+        val invalidNames = listOf(
+            "",
+            "  ",
+            "my api",
+            "kotlin-api",
+            "kotlin.api",
+            "1kotlin",
+            "dev..example:dev..example.gradle.plugin",
+            "dev.example_plugin:dev.example_plugin.gradle.plugin",
+            "dev.example:dev.other.gradle.plugin",
+            "dev.example:dev.example.gradle.plugin:1.0",
+        )
+        invalidNames.forEach { apiName ->
+            val error = assertThrows<IllegalArgumentException> { ExecutionRegistryConfigFile.requireValidApiName(apiName) }
+            error.message!! shouldContain "versionless Gradle plugin marker coordinate"
+        }
     }
 
     @Test

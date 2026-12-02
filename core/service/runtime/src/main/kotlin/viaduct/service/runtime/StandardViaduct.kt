@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.future.await
 import viaduct.apiannotations.InternalApi
 import viaduct.apiannotations.VisibleForTest
+import viaduct.bootstrap.InjectionStrategy
 import viaduct.engine.EngineConfiguration
 import viaduct.engine.EngineKind
 import viaduct.engine.api.EngineExecutionContext
@@ -49,10 +50,10 @@ import viaduct.service.api.Viaduct
 import viaduct.service.api.spi.ErrorReporter
 import viaduct.service.api.spi.FlagManager
 import viaduct.service.api.spi.GlobalIDCodec
-import viaduct.service.api.spi.NaiveTenantModuleInjectorFactory
 import viaduct.service.api.spi.ResolverErrorBuilder
 import viaduct.service.api.spi.TenantModuleInjectorFactory
 import viaduct.service.api.spi.globalid.GlobalIDCodecDefault
+import viaduct.utils.slf4j.logger
 
 /**
  * An immutable implementation of Viaduct interface, it configures and executes queries against the Viaduct runtime
@@ -115,6 +116,10 @@ class StandardViaduct
             }
 
         class Builder {
+            private companion object {
+                val log by logger()
+            }
+
             private var airbnbModeEnabled: Boolean = false
             private var instrumentation: Instrumentation? = null
             private var flagManager: FlagManager? = null
@@ -154,8 +159,8 @@ class StandardViaduct
 
             /**
              * Configures the [TenantModuleInjectorFactory] used to provide per-tenant code injectors.
-             * Called once per tenant during startup with the tenant name and the
-             * `@TenantBootstrapper`-annotated class from the tenant's config file (or `null` if absent).
+             * Called once per tenant with a service-defined manifest during startup, with the tenant
+             * name and its optional `@TenantBootstrapper`-annotated class.
              */
             fun withTenantModuleInjectorFactory(tenantModuleInjectorFactory: TenantModuleInjectorFactory): Builder =
                 apply {
@@ -365,18 +370,30 @@ class StandardViaduct
                     )
                 }
 
-                // Primary path: resource-backed module configs are bootstrapped in-engine using the
-                // service-supplied injector factory. Generated built-ins (Query.node/nodes,
-                // @namespaceType) are appended later in schema scope. When no injector factory is
-                // configured, no config sources are bootstrapped through this path.
+                val explicitSources = executorRegistryConfigSources
+                if (tenantModuleInjectorFactory == null && explicitSources != null) {
+                    explicitSources.forEach { source ->
+                        require(source.config.injectionStrategy != InjectionStrategy.SE_DEFINED) {
+                            "Explicit service-defined execution manifest ${source.key} from ${source.source} requires a TenantModuleInjectorFactory"
+                        }
+                    }
+                }
+                val moduleConfigSources = explicitSources ?: if (tenantModuleInjectorFactory != null) {
+                    ExecutionRegistryConfigSourceCollector.fromResources()
+                } else {
+                    val (defaultInjected, serviceDefined) = ExecutionRegistryConfigSourceCollector.fromResourcesIfPresent()
+                        .partition { it.config.injectionStrategy == InjectionStrategy.NONE }
+                    if (serviceDefined.isNotEmpty()) {
+                        log.warn(
+                            "Skipping service-defined execution manifests because no TenantModuleInjectorFactory is configured: {}",
+                            serviceDefined.joinToString { it.key.toString() },
+                        )
+                    }
+                    defaultInjected
+                }
                 val moduleBootstrapConfiguration = ModuleBootstrapConfiguration(
-                    moduleConfigSources = if (tenantModuleInjectorFactory != null) {
-                        executorRegistryConfigSources
-                            ?: ExecutionRegistryConfigSourceCollector.fromResources()
-                    } else {
-                        emptyList()
-                    },
-                    tenantModuleInjectorFactory = tenantModuleInjectorFactory ?: NaiveTenantModuleInjectorFactory,
+                    moduleConfigSources = moduleConfigSources,
+                    tenantModuleInjectorFactory = tenantModuleInjectorFactory,
                     grtPackagePrefix = executorRegistryGrtPackagePrefix,
                     defaultQueryNodeResolversEnabled = defaultQueryNodeResolversEnabled,
                 )

@@ -10,6 +10,7 @@ Contents of `viaduct.bootstrap`:
 - `ExecutionRegistryConfigFile` and its entry types (`NodeEntryConfig`, `FieldEntryConfig`,
   `SelectionsBlockConfig`, `VariableProviderEntryConfig`, `ProviderVariablesAPIData`) — the wire
   format, plus `parse`/`toJson`.
+- `InjectionStrategy` — service-defined injection or the runtime's default injector for a manifest.
 - `ConfigKey` — the `<tenantName, apiName>` identity of one configuration.
 - `KOTLIN_API_NAME` — the `apiName` wire value for the tenant API this engine ships.
 

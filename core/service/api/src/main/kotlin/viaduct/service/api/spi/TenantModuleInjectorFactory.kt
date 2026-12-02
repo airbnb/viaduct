@@ -9,11 +9,11 @@ import viaduct.apiannotations.StableApi
 /**
  * SPI for service engineers to provide per-tenant code injection.
  *
- * The framework calls [bootstrap] once per tenant module during startup, sequentially and
- * never concurrently, passing the tenant module name and the bootstrap class declared in the
- * tenant's config file (or `null` if no bootstrap class is present). After all bootstrap calls
- * complete successfully, the framework calls [onBootstrapComplete] exactly once. The returned
- * [CodeInjector]s are not used until [onBootstrapComplete] has completed.
+ * The framework calls [bootstrap] once for each tenant with a service-defined manifest, sequentially,
+ * passing the tenant name and its declared bootstrap class, if any. After service bootstrapping
+ * succeeds, the framework calls [onBootstrapComplete] exactly once, including when there are no
+ * service-defined manifests. The framework uses the returned [CodeInjector]s after
+ * [onBootstrapComplete] has completed.
  *
  * These hooks are `suspend` functions, idiomatic for Kotlin implementers. Java implementers should
  * extend [JavaTenantModuleInjectorFactory], which adapts the suspend hooks to plain blocking methods

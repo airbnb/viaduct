@@ -20,7 +20,7 @@ import viaduct.service.api.spi.TenantModuleInjectorFactory
  */
 data class ModuleBootstrapConfiguration(
     val moduleConfigSources: List<ModuleConfigSource>,
-    val tenantModuleInjectorFactory: TenantModuleInjectorFactory,
+    val tenantModuleInjectorFactory: TenantModuleInjectorFactory?,
     val grtPackagePrefix: String?,
     val defaultQueryNodeResolversEnabled: Boolean,
 )

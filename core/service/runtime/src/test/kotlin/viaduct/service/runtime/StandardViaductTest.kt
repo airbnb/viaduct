@@ -16,6 +16,8 @@ import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
+import java.io.File
+import java.net.URLClassLoader
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
@@ -52,13 +54,16 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertDoesNotThrow
 import org.junit.jupiter.api.assertThrows
+import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.ValueSource
 import viaduct.apiannotations.InternalApi
 import viaduct.bootstrap.ExecutionRegistryConfigFile
 import viaduct.bootstrap.FieldEntryConfig
+import viaduct.bootstrap.InjectionStrategy
 import viaduct.bootstrap.NodeEntryConfig
+import viaduct.bootstrap.ViaductResourceIndexes
 import viaduct.engine.EngineImpl
 import viaduct.engine.EngineKind
 import viaduct.engine.api.CompletedEntry
@@ -1122,6 +1127,106 @@ class StandardViaductTest {
         assertEquals(true, recording.finalized, "finalize() must be called via the file-based bootstrap path")
     }
 
+    @ParameterizedTest(name = "explicitSource={0}")
+    @ValueSource(booleans = [false, true])
+    fun `builder executes a default injected manifest without a service factory`(
+        explicitSource: Boolean,
+        @TempDir resources: File,
+    ) {
+        val defaultManifest = defaultInjectedRegistrySource()
+        val builder = StandardViaduct.Builder().withSchemaConfiguration(
+            SchemaConfiguration.fromSdl("extend type Query { generatedRegistryTestField: String @resolver }")
+        )
+        if (explicitSource) {
+            builder.withExecutorRegistryConfigSources(listOf(defaultManifest))
+        } else {
+            resources.writeIndexedManifests(
+                SERVICE_REGISTRY_PATH to ExecutionRegistryConfigFile.toJson(generatedRegistryConfigSource("service-only").config),
+                DEFAULT_REGISTRY_PATH to ExecutionRegistryConfigFile.toJson(defaultManifest.config),
+            )
+        }
+        val viaduct = withRegistryClassLoader(resources, builder::build)
+
+        val result = runBlocking {
+            viaduct.execute(
+                ExecutionInput.create(operationText = "{ generatedRegistryTestField }", requestContext = Any()),
+                SchemaId.Base,
+            )
+        }
+
+        assertEquals(emptyList<GraphQLError>(), result.errors)
+        assertEquals(mapOf("generatedRegistryTestField" to "default-injected"), result.getData())
+    }
+
+    @Test
+    fun `builder rejects an explicit service defined manifest without a service factory`() {
+        val error = assertThrows<IllegalArgumentException> {
+            StandardViaduct.Builder()
+                .withExecutorRegistryConfigSources(
+                    listOf(defaultInjectedRegistrySource(), generatedRegistryConfigSource("explicit-service")),
+                )
+                .withSchemaConfiguration(
+                    SchemaConfiguration.fromSdl("extend type Query { generatedRegistryTestField: String @resolver }")
+                )
+                .build()
+        }
+
+        assertTrue(error.message.orEmpty().contains("<generatedregistrytest, kotlin>"), error.message)
+        assertTrue(error.message.orEmpty().contains("generated-registry-explicit-service"), error.message)
+        assertTrue(error.message.orEmpty().contains("TenantModuleInjectorFactory"), error.message)
+    }
+
+    @Test
+    fun `builder can start without an index or a service factory`(
+        @TempDir resources: File
+    ) {
+        withRegistryClassLoader(resources) {
+            StandardViaduct.Builder()
+                .withSchemaConfiguration(SchemaConfiguration.fromSdl("extend type Query { test: String }"))
+                .build()
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["{", """{"version":"0","executorFactory":"example.Factory"}"""])
+    fun `builder without a service factory names invalid indexed manifests`(
+        manifest: String,
+        @TempDir resources: File,
+    ) {
+        resources.writeIndexedManifests(SERVICE_REGISTRY_PATH to manifest)
+
+        val error = assertThrows<IllegalArgumentException> {
+            withRegistryClassLoader(resources) {
+                StandardViaduct.Builder()
+                    .withSchemaConfiguration(SchemaConfiguration.fromSdl("extend type Query { test: String }"))
+                    .build()
+            }
+        }
+
+        assertTrue(error.message.orEmpty().contains(SERVICE_REGISTRY_PATH), error.message)
+    }
+
+    @Test
+    fun `builder without a service factory rejects duplicate indexed service manifest keys`(
+        @TempDir resources: File
+    ) {
+        val copyPath = SERVICE_REGISTRY_PATH.replace("/generatedregistrytest.json", "/copy.json")
+        val manifest = ExecutionRegistryConfigFile.toJson(generatedRegistryConfigSource("service-only").config)
+        resources.writeIndexedManifests(SERVICE_REGISTRY_PATH to manifest, copyPath to manifest)
+
+        val error = assertThrows<IllegalArgumentException> {
+            withRegistryClassLoader(resources) {
+                StandardViaduct.Builder()
+                    .withSchemaConfiguration(SchemaConfiguration.fromSdl("extend type Query { test: String }"))
+                    .build()
+            }
+        }
+
+        assertTrue(error.message.orEmpty().contains("<generatedregistrytest, kotlin>"), error.message)
+        assertTrue(error.message.orEmpty().contains(SERVICE_REGISTRY_PATH), error.message)
+        assertTrue(error.message.orEmpty().contains(copyPath), error.message)
+    }
+
     @ParameterizedTest
     @ValueSource(booleans = [false, true])
     fun `caller supplied module config sources contribute resolvers`(engine2Enabled: Boolean) {
@@ -1313,6 +1418,46 @@ private class RecordingFinalizingTenantModuleInjectorFactory : TenantModuleInjec
         finalized = true
     }
 }
+
+private const val DEFAULT_REGISTRY_PATH = "META-INF/viaduct/execution-manifest/module/generatedregistrytest/generated/dev.test/generatedregistrytest.json"
+private const val SERVICE_REGISTRY_PATH = "META-INF/viaduct/execution-manifest/module/generatedregistrytest/generated/com.airbnb.viaduct.module-gradle-plugin/generatedregistrytest.json"
+
+private fun defaultInjectedRegistrySource(): ModuleConfigSource {
+    val config = generatedRegistryConfigSource("default-injected").config.copy(
+        version = ExecutionRegistryConfigFile.CURRENT_VERSION,
+        apiName = "dev.test:dev.test.gradle.plugin",
+        injectionStrategy = InjectionStrategy.NONE,
+    )
+    return ModuleConfigSource.from(InputStreamSource.fromString(ExecutionRegistryConfigFile.toJson(config), "default-injected"))
+}
+
+private fun File.writeIndexedManifests(vararg manifests: Pair<String, String>) {
+    manifests.forEach { (path, content) ->
+        resolve(path).apply {
+            parentFile.mkdirs()
+            writeText(content)
+        }
+    }
+    resolve(ViaductResourceIndexes.EXECUTION_REGISTRY).apply {
+        parentFile.mkdirs()
+        writeText(manifests.map { it.first }.sorted().joinToString("\n", postfix = "\n"))
+    }
+}
+
+private fun <T> withRegistryClassLoader(
+    resources: File,
+    block: () -> T,
+): T =
+    URLClassLoader(arrayOf(resources.toURI().toURL()), null).use { classLoader ->
+        val thread = Thread.currentThread()
+        val originalLoader = thread.contextClassLoader
+        thread.contextClassLoader = classLoader
+        try {
+            block()
+        } finally {
+            thread.contextClassLoader = originalLoader
+        }
+    }
 
 private fun generatedRegistryConfigSource(value: String): ModuleConfigSource =
     ModuleConfigSource.from(

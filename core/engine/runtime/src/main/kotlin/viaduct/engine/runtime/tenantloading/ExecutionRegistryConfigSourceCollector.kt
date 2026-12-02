@@ -1,5 +1,6 @@
 package viaduct.engine.runtime.tenantloading
 
+import java.io.IOException
 import viaduct.bootstrap.ViaductResourceIndexes
 import viaduct.engine.api.bootstrap.executionregistry.ModuleConfigSource
 import viaduct.service.api.spi.InputStreamSource
@@ -12,24 +13,25 @@ private const val REGISTRY_RESOURCE_PATH = "META-INF/${ViaductResourcePaths.MANI
 
 object ExecutionRegistryConfigSourceCollector {
     /** Loads indexed module configs as immutable snapshots, rejecting duplicate tenant/API keys. */
-    fun fromResources(packagePrefix: String? = null): List<ModuleConfigSource> =
-        fromResources(
-            packagePrefix,
-            Thread.currentThread().contextClassLoader ?: ExecutionRegistryConfigSourceCollector::class.java.classLoader,
-        )
+    fun fromResources(packagePrefix: String? = null): List<ModuleConfigSource> = fromResources(packagePrefix, discoveryClassLoader())
+
+    fun fromResourcesIfPresent(): List<ModuleConfigSource> = fromResources(null, discoveryClassLoader(), requireIndex = false)
 
     internal fun fromResources(
         packagePrefix: String?,
         classLoader: ClassLoader,
+        requireIndex: Boolean = true,
     ): List<ModuleConfigSource> {
         val prefix = "$REGISTRY_RESOURCE_PATH/"
-        val index = requireNotNull(
-            ClasspathResourceIndex.load(ViaductResourceIndexes.EXECUTION_REGISTRY, classLoader)
-        ) {
-            "No Viaduct execution-registry resource index found at '${ViaductResourceIndexes.EXECUTION_REGISTRY}'. " +
-                "Declare the application with includeViaductApplication in settings.gradle.kts and rebuild, or supply module config sources explicitly. " +
-                "Use settings and module language plugins compatible with this runtime. " +
-                "Replace legacy META-INF/viaduct/modules manifests with indexed manifest resources."
+        val index = ClasspathResourceIndex.load(ViaductResourceIndexes.EXECUTION_REGISTRY, classLoader)
+        if (index == null) {
+            require(!requireIndex) {
+                "No Viaduct execution-registry resource index found at '${ViaductResourceIndexes.EXECUTION_REGISTRY}'. " +
+                    "Declare the application with includeViaductApplication in settings.gradle.kts and rebuild, or supply module config sources explicitly. " +
+                    "Use settings and module language plugins compatible with this runtime. " +
+                    "Replace legacy META-INF/viaduct/modules manifests with indexed manifest resources."
+            }
+            return emptyList()
         }
         val claims = ViaductResourceClaims()
         val paths = index.paths.filter { it.startsWith(prefix) && it.endsWith(".json") }.filter { path ->
@@ -40,11 +42,9 @@ object ExecutionRegistryConfigSourceCollector {
         return fromResourcePaths(paths, classLoader)
     }
 
-    fun fromResourcePaths(paths: Iterable<String>): List<ModuleConfigSource> =
-        fromResourcePaths(
-            paths,
-            Thread.currentThread().contextClassLoader ?: ExecutionRegistryConfigSourceCollector::class.java.classLoader,
-        )
+    fun fromResourcePaths(paths: Iterable<String>): List<ModuleConfigSource> = fromResourcePaths(paths, discoveryClassLoader())
+
+    private fun discoveryClassLoader(): ClassLoader = Thread.currentThread().contextClassLoader ?: ExecutionRegistryConfigSourceCollector::class.java.classLoader
 
     internal fun fromResourcePaths(
         paths: Iterable<String>,
@@ -55,7 +55,15 @@ object ExecutionRegistryConfigSourceCollector {
         require(sortedPaths.distinct().size == sortedPaths.size) { "Execution registry resource paths must be unique" }
 
         val sources = sortedPaths.map { path ->
-            ModuleConfigSource.from(InputStreamSource.fromUrl(classLoader.requireResourceUrl(path)))
+            val source = InputStreamSource.fromUrl(classLoader.requireResourceUrl(path))
+            // Parser errors can omit the source name, so keep the indexed path in startup diagnostics.
+            try {
+                ModuleConfigSource.from(source)
+            } catch (e: IOException) {
+                throw IllegalArgumentException("Could not read execution registry manifest '$path': ${e.message}", e)
+            } catch (e: IllegalArgumentException) {
+                throw IllegalArgumentException("Invalid execution registry manifest '$path': ${e.message}", e)
+            }
         }
         return ModuleConfigSource.requireUniqueKeys(sources)
     }

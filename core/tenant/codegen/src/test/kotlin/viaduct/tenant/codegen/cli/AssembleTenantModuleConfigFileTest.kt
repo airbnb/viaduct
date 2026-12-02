@@ -34,6 +34,7 @@ class AssembleTenantModuleConfigFileTest {
         schemaRoot: File? = null,
         forbiddenSelectionDirectives: List<String> = emptyList(),
         tenantMetadata: String? = null,
+        generatorPluginId: String = KOTLIN_GENERATOR,
     ) {
         val args = mutableListOf(
             "--descriptor-dir",
@@ -45,7 +46,7 @@ class AssembleTenantModuleConfigFileTest {
             "--api-name",
             apiName,
             "--generator-plugin-id",
-            KOTLIN_GENERATOR,
+            generatorPluginId,
             "--output-dir",
             out.absolutePath,
         )
@@ -273,15 +274,22 @@ class AssembleTenantModuleConfigFileTest {
     }
 
     @Test
-    fun `fails with clear error when apiName is not a Java identifier`() {
-        // apiName travels through build args, diagnostics, and generated artifacts, so it is
-        // restricted to identifier syntax rather than any nonblank string.
-        listOf("", "  ", "my api", "kotlin-api", "kotlin.api", "1kotlin").forEach { apiName ->
-            val exception = assertThrows<IllegalArgumentException> {
-                runCli(apiName = apiName, out = outputDir())
-            }
-            assertTrue(exception.message!!.contains("apiName must be a valid Java identifier"), exception.message)
+    fun `rejects a versioned plugin marker coordinate`() {
+        val exception = assertThrows<IllegalArgumentException> {
+            runCli(apiName = "dev.example:dev.example.gradle.plugin:1.0")
         }
+        assertTrue(exception.message!!.contains("versionless Gradle plugin marker coordinate"), exception.message)
+    }
+
+    @Test
+    fun `versionless marker coordinate is written to JSON with a literal plugin ID in the resource path`() {
+        val pluginId = "dev.example.supplemental-plugin"
+        val apiName = "$pluginId:$pluginId.gradle.plugin"
+        runCli(apiName = apiName, generatorPluginId = pluginId)
+
+        val output = outputDir().resolve("viaduct/execution-manifest/module/feature/generated/$pluginId/com.example.feature.json")
+        val config = output.inputStream().use(ExecutionRegistryConfigFile::parse)
+        assertEquals(apiName, config.apiName)
     }
 
     @Test

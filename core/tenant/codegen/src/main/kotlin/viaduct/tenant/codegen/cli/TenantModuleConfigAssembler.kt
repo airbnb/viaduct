@@ -97,10 +97,7 @@ internal object TenantModuleConfigAssembler {
         forbiddenSelectionDirectives: Set<String> = emptySet(),
         tenantMetadata: Map<String, String> = emptyMap(),
     ) {
-        require(apiName.isJavaIdentifier()) {
-            "apiName must be a valid Java identifier, but was '$apiName': it is half of the " +
-                "<tenantName, apiName> config key (see ExecutionRegistryConfigFile.apiName)"
-        }
+        ExecutionRegistryConfigFile.requireValidApiName(apiName)
 
         val bootstrapClasses = descriptors.mapNotNull { it.bootstrapClass }
         if (bootstrapClasses.size > 1) {
@@ -146,13 +143,6 @@ internal object TenantModuleConfigAssembler {
             ),
         )
     }
-
-    /**
-     * Java identifier syntax: a non-empty string whose first character is a Java identifier start and
-     * whose remaining characters are Java identifier parts (every start character is also a part).
-     * This is the shape required of `apiName`; see [ExecutionRegistryConfigFile.apiName] for why.
-     */
-    private fun String.isJavaIdentifier(): Boolean = isNotEmpty() && Character.isJavaIdentifierStart(first()) && all { Character.isJavaIdentifierPart(it) }
 
     private fun validateAgainstSchema(
         descriptors: List<PerSourceDescriptorFile>,

@@ -24,7 +24,7 @@ Examples:
 ```text
 <data/demo-todo, kotlin>
 <data/demo-todo, java>
-<data/payments, acme-dsl>
+<data/payments, dev.acme.dsl:dev.acme.dsl.gradle.plugin>
 ```
 
 At any point when we build a dispatcher registry, the input configurations form a finite *map*,
@@ -40,8 +40,8 @@ are compatible, but those configurations have different keys — for example a t
 resolvers from two compatible tenant APIs:
 
 ```text
-<data/demo-todo, kotlin>   -> kotlin config
-<data/demo-todo, acme-dsl> -> acme-dsl config
+<data/demo-todo, kotlin>                                             -> Kotlin config
+<data/demo-todo, dev.acme.supplement:dev.acme.supplement.gradle.plugin> -> supplemental config
 ```
 
 Not every pair of tenant APIs is compatible. That compatibility constraint is separate from key
@@ -82,6 +82,29 @@ tenant artifacts with module language plugins and runtime libraries compatible w
 Automatic discovery uses the canonical execution-registry index only; it does not fall back to the
 old `META-INF/viaduct/modules` subtree. Integrations that supply explicit config sources own their
 resource selection.
+
+### Injector selection
+
+Each manifest selects its injector through `injectionStrategy`. An omitted strategy defaults to
+`SE_DEFINED`. All service-defined manifests for an owner share one service-provided injector and
+must agree on any non-null `bootstrapClass`. A configured service factory runs
+`onBootstrapComplete()` once after successful service bootstrapping, including when there are zero
+service-defined manifests. Executor factories are constructed after that callback.
+
+`NONE` uses `CodeInjector.Naive` and requires an omitted or null `bootstrapClass`. The manifest's
+executor factory receives that injector, and resolver implementations need accessible zero-argument
+constructors. A module can use both strategies.
+
+A service without an injector factory discovers `NONE` manifests when an execution-registry index
+is present. Startup validates the whole index before selecting an injection strategy so invalid
+resources and duplicate tenant/API keys fail across both strategies. It logs the keys of any
+service-defined manifests it skips. Startup can proceed with no discovered manifests when the index
+is absent. An explicitly supplied source list replaces discovery, and any explicit `SE_DEFINED`
+manifest requires a service factory.
+
+New producers write format version `2` for both strategies. Rebuild producer artifacts and deploy
+the matching runtime together. The current runtime also reads version `1` for service-defined
+injection. A `NONE` manifest must explicitly declare version `2` in its JSON.
 
 ### Java selective-resolver materialization
 
@@ -124,12 +147,8 @@ including the Java API (in its Bazel macro) and any built outside the engine. Sy
 explicit names appropriate to their producer (e.g. `builtin_query_node`) rather than deriving identity
 from a factory FQN.
 
-Open does not mean arbitrary: a name must be a **valid Java identifier**. It travels through build-tool
-arguments, diagnostics, and generated artifacts, so identifier syntax keeps it usable as a bare token
-everywhere and keeps names comparable without normalization rules. `TenantModuleConfigAssembler`
-rejects anything else at assembly time; at runtime `ModuleConfigSource.from` requires only a nonblank
-name, so configs produced outside this engine's build tooling are not held to the stricter syntax when
-they are read.
+The assembler accepts existing Java-identifier names and third-party versionless Gradle plugin-marker
+coordinates of the form `<plugin-id>:<plugin-id>.gradle.plugin`. Resource paths use the literal plugin ID.
 
 ## `ModuleConfigSource` semantics
 

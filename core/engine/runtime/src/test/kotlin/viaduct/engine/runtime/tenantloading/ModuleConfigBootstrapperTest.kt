@@ -2,10 +2,13 @@ package viaduct.engine.runtime.tenantloading
 
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertSame
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import viaduct.bootstrap.ExecutionRegistryConfigFile
 import viaduct.bootstrap.FieldEntryConfig
+import viaduct.bootstrap.InjectionStrategy
 import viaduct.bootstrap.NodeEntryConfig
 import viaduct.engine.api.EngineSchema
 import viaduct.engine.api.bootstrap.executionregistry.ModuleConfigSource
@@ -17,22 +20,23 @@ import viaduct.service.api.spi.InputStreamSource
 import viaduct.service.api.spi.TenantModuleInjectorFactory
 
 class ModuleConfigBootstrapperTest {
-    private val executorFactoryFqn = "viaduct.engine.runtime.tenantloading.TestExecutorFactory"
-
     private fun source(
         tenantName: String,
         name: String,
         apiName: String = "kotlin",
         bootstrapClass: Class<*>? = null,
+        injectionStrategy: InjectionStrategy = InjectionStrategy.SE_DEFINED,
+        executorFactory: Class<out ExecutorFactory> = TestExecutorFactory::class.java,
     ): ModuleConfigSource =
         ModuleConfigSource.from(
             InputStreamSource.fromString(
                 """
                 {
-                  "version": "1",
+                  "version": "${ExecutionRegistryConfigFile.CURRENT_VERSION}",
                   "tenantName": "$tenantName",
                   "apiName": "$apiName",
-                  "executorFactory": "$executorFactoryFqn",
+                  "executorFactory": "${executorFactory.name}",
+                  "injectionStrategy": "$injectionStrategy",
                   ${bootstrapClass?.let { "\"bootstrapClass\": \"${it.name}\"," } ?: ""}
                   "nodes": [],
                   "fields": []
@@ -160,6 +164,78 @@ class ModuleConfigBootstrapperTest {
             }
         }
     }
+
+    @Test
+    fun `mixed manifests for one tenant receive their own injector after service bootstrap completes`(): Unit =
+        runTest {
+            val serviceInjector = TestServiceCodeInjector()
+            val calls = mutableListOf<String>()
+            val factory = object : TenantModuleInjectorFactory {
+                override suspend fun bootstrap(
+                    tenantName: String,
+                    tenantBootstrapClass: Class<*>?
+                ): CodeInjector {
+                    assertSame(TestBootstrapClass::class.java, tenantBootstrapClass)
+                    calls += tenantName
+                    return serviceInjector
+                }
+
+                override suspend fun onBootstrapComplete() {
+                    serviceInjector.ready = true
+                }
+            }
+            val registries = ModuleConfigBootstrapper(factory).bootstrap(
+                listOf(
+                    source(
+                        tenantName = "alpha",
+                        name = "service",
+                        bootstrapClass = TestBootstrapClass::class.java,
+                        executorFactory = ServiceInjectionTestExecutorFactory::class.java,
+                    ),
+                    defaultInjectedSource("alpha"),
+                ),
+            )
+
+            assertEquals(listOf("alpha"), calls)
+            assertEquals(2, registries.size)
+        }
+
+    @Test
+    fun `default injected manifests load without a service factory`(): Unit =
+        runTest {
+            val manifests = ModuleConfigBootstrapper(null).bootstrap(listOf(defaultInjectedSource("alpha")))
+
+            assertEquals(1, manifests.size)
+        }
+
+    @Test
+    fun `default injected manifests skip tenant bootstrap and complete the configured service lifecycle once`(): Unit =
+        runTest {
+            var completions = 0
+            val factory = object : TenantModuleInjectorFactory {
+                override suspend fun bootstrap(
+                    tenantName: String,
+                    tenantBootstrapClass: Class<*>?
+                ): CodeInjector = error("Unexpected service bootstrap for $tenantName")
+
+                override suspend fun onBootstrapComplete() {
+                    completions++
+                }
+            }
+            val manifests = ModuleConfigBootstrapper(factory).bootstrap(listOf(defaultInjectedSource("alpha")))
+
+            assertEquals(1, completions)
+            assertEquals(1, manifests.size)
+        }
+
+    private fun defaultInjectedSource(tenantName: String): ModuleConfigSource =
+        source(
+            tenantName,
+            name = "supplemental",
+            apiName = "dev.test.supplemental:dev.test.supplemental.gradle.plugin",
+            injectionStrategy = InjectionStrategy.NONE,
+            executorFactory = DefaultInjectionTestExecutorFactory::class.java,
+        )
 }
 
 class OtherTestBootstrapClass
@@ -177,6 +253,24 @@ class TestExecutorFactory(
         configData: NodeEntryConfig,
         schema: EngineSchema
     ): NodeResolverExecutor = throw UnsupportedOperationException("not needed for bootstrapper tests")
+}
+
+class TestServiceCodeInjector : CodeInjector by CodeInjector.Naive {
+    var ready: Boolean = false
+}
+
+class ServiceInjectionTestExecutorFactory(injector: CodeInjector, registry: ExecutionRegistryConfigFile) :
+    ExecutorFactory by TestExecutorFactory(injector, registry) {
+    init {
+        assertTrue((injector as TestServiceCodeInjector).ready, "Service bootstrap must complete before factory construction")
+    }
+}
+
+class DefaultInjectionTestExecutorFactory(injector: CodeInjector, registry: ExecutionRegistryConfigFile) :
+    ExecutorFactory by TestExecutorFactory(injector, registry) {
+    init {
+        assertSame(CodeInjector.Naive, injector)
+    }
 }
 
 class RecordingTenantModuleInjectorFactory : TenantModuleInjectorFactory {
