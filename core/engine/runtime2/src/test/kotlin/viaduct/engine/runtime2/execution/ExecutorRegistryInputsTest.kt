@@ -1785,6 +1785,36 @@ class ExecutorRegistryInputsTest {
         }
 
     @Test
+    fun `nonselective node output adaptation receives empty demand whatever the caller demands`() =
+        runTest {
+            val fixture = Fixture("type Query { item: Item } interface Node { id: ID! } type Item implements Node { id: ID! value: String }")
+            val type = fixture.schemas.loweredSchema.requireType("Item") as ViaductSchema.Object
+            val demand = fixture.schemas.selectionsFrom("fragment Demand on Item { value }").second
+            val raw = fixture.resolved("Item", mapOf("id" to "id"))
+            val adaptedDemands = mutableListOf<SelectionForest>()
+            val nodeExecutor = MockNodeUnbatchedResolverExecutor(typeName = "Item", isSelective = false) { _, _, _ -> raw }
+            val inputs = dispatcherRegistryInputs(
+                fullSchema = fixture.engineSchema,
+                schemas = fixture.schemas,
+                dispatcherRegistry = DispatcherRegistry.Impl(
+                    emptyMap(),
+                    mapOf("Item" to viaduct.engine.runtime.NodeResolverDispatcherImpl(nodeExecutor)),
+                    emptyMap(),
+                    emptyMap(),
+                ),
+                outputAdapter = ResolverOutputAdapter { value, _, selections, _ ->
+                    adaptedDemands += selections
+                    value
+                },
+            )
+
+            inputs.nodeResolvers.getValue(type)("id", demand, fixture.resolutionContext)
+
+            assertEquals(1, adaptedDemands.size)
+            assertTrue(adaptedDemands.single().isEmpty())
+        }
+
+    @Test
     fun `node output adapter accepts null errors and references but rejects wrong objects`() =
         runTest {
             val fixture = Fixture(NODE_SCHEMA)
