@@ -108,6 +108,7 @@ interface IViaductInstrumentation {
      * Follow-up work beneath removed or nulled objects is discarded.
      * Runs for each deferred task and for the root only when deferred tasks exist.
      * An execution task can serve several delivery groups.
+     * For deferred tasks, recoverable exceptions fail their delivery groups. Cancellation and fatal errors propagate.
      */
     fun instrumentExecutionGroupResult(
         result: ExecutionResult,

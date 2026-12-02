@@ -17,6 +17,8 @@ import io.kotest.matchers.collections.shouldContainExactly
 import io.mockk.every
 import io.mockk.mockk
 import java.util.concurrent.CompletableFuture
+import java.util.concurrent.CompletionException
+import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executors
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -62,6 +64,93 @@ import viaduct.engine.runtime.execution.ExecutionTestHelpers.runExecutionTest
 
 @Timeout(10)
 class ExecutionSessionTest {
+    @ParameterizedTest
+    @ValueSource(strings = ["exception", "missing message", "missing errors", "missing data"])
+    fun `execution group instrumentation failures preserve healthy delivery groups`(failure: String): Unit =
+        runExecutionTest<Unit> {
+            val schema = createSchema(
+                "type Query { obj: Obj } type Obj { x: Int y: Int }",
+                mapOf(
+                    "Query" to mapOf("obj" to DataFetcher { mapOf("y" to 2) }),
+                    "Obj" to mapOf("x" to DataFetcher<Int?> { throw IllegalArgumentException("resolver failed") }),
+                ),
+            )
+            val instrumentation = object : ViaductInstrumentationBase() {
+                override fun instrumentExecutionGroupResult(
+                    result: ExecutionResult,
+                    parameters: InstrumentationExecutionStrategyParameters,
+                    state: InstrumentationState?
+                ): ExecutionResult {
+                    if (result.getData<Map<String, Any?>>()?.containsKey("x") != true) return result
+                    return when (failure) {
+                        "exception" -> throw IllegalStateException("Private diagnostic details")
+                        "missing message" -> throw IllegalStateException()
+                        "missing errors" -> result.transform { it.data(null).errors(emptyList()) }
+                        else -> ExecutionResult.newExecutionResult().errors(result.errors).build()
+                    }
+                }
+            }
+            val engine = createViaductGraphQL(schema, instrumentations = listOf(instrumentation.asStandardInstrumentation()))
+            val input = createExecutionInput(
+                schema,
+                "{ obj { ... @defer(label: \"bad\") { x } ... @defer(label: \"good\") { y } ... @defer(label: \"shared\") { x } } }",
+                incrementalExecution = true,
+            )
+            val result = engine.executeAsync(input).await() as IncrementalExecutionResult
+            try {
+                val updates = result.updates.toList()
+                val ids = result.pending.associate { it.label to it.id }
+                val data = updates.flatMap { it.incremental }.filterIsInstance<IncrementalEntry.Object>()
+                assertEquals(mapOf("obj" to emptyMap<String, Any?>()), result.getData<Map<String, Any?>>())
+                assertEquals(listOf(ids.getValue("good")), data.map { it.id })
+                assertEquals(listOf(mapOf("y" to 2)), data.map { it.data })
+                val completed = updates.flatMap { it.completed }.associateBy { it.id }
+                assertEquals(ids.values.toSet(), completed.keys)
+                assertTrue(completed.getValue(ids.getValue("good")).errors.isEmpty())
+                for (label in listOf("bad", "shared")) {
+                    val errors = completed.getValue(ids.getValue(label)).errors
+                    assertEquals(2, errors.size)
+                    assertEquals(listOf("obj", "x"), errors.first().path)
+                    val error = errors.last()
+                    assertEquals(listOf("obj"), error.path)
+                    assertEquals("VIADUCT_INTERNAL_ENGINE_EXCEPTION", error.errorType.toSpecification(error))
+                    assertEquals("Instrumentation of execution group failed", error.message)
+                }
+                assertFalse(updates.last().hasNext)
+            } finally {
+                result.cancel()
+            }
+        }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["cancellation", "wrapped cancellation", "wrapped fatal error"])
+    fun `execution group instrumentation propagates cancellation and fatal errors`(failure: String): Unit =
+        runExecutionTest<Unit> {
+            val cause = if (failure == "wrapped fatal error") AssertionError("stop delivery") else CancellationException("stop delivery")
+            val thrown = if (failure == "cancellation") cause else CompletionException(ExecutionException(cause))
+            val schema = createSchema(
+                "type Query { obj: Obj } type Obj { x: Int }",
+                mapOf("Query" to mapOf("obj" to DataFetcher { mapOf("x" to 1) })),
+            )
+            val instrumentation = object : ViaductInstrumentationBase() {
+                override fun instrumentExecutionGroupResult(
+                    result: ExecutionResult,
+                    parameters: InstrumentationExecutionStrategyParameters,
+                    state: InstrumentationState?
+                ): ExecutionResult = if (result.getData<Map<String, Any?>>()?.containsKey("x") == true) throw thrown else result
+            }
+            val engine = createViaductGraphQL(schema, instrumentations = listOf(instrumentation.asStandardInstrumentation()))
+            val result = engine.executeAsync(createExecutionInput(schema, "{ obj { ... @defer { x } } }", incrementalExecution = true)).await() as IncrementalExecutionResult
+            try {
+                val received = mutableListOf<Update>()
+                val observed = assertThrows<Throwable> { result.updates.toList(received) }
+                assertTrue(generateSequence(observed) { it.cause }.any { it === cause })
+                received.shouldBeEmpty()
+            } finally {
+                result.cancel()
+            }
+        }
+
     @ParameterizedTest
     @ValueSource(booleans = [false, true])
     fun `pruned unresolved work does not delay the final response`(keepHealthyGroup: Boolean): Unit =
