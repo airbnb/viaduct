@@ -344,11 +344,6 @@ class Engine2AccessCheckExecutionContractTest : AccessCheckExecutionContract, En
         super<AccessCheckExecutionContract>.`field access check errors are handled`()
     }
 
-    @Engine2Disabled(Engine2DisabledKind.TODO, "CheckerErrorData: Preserve list item results and custom error metadata on checker failure")
-    override fun `list item access check errors are handled`() {
-        super<AccessCheckExecutionContract>.`list item access check errors are handled`()
-    }
-
     @Engine2Disabled(Engine2DisabledKind.TODO, "CheckerVarsRSS: Checker variables resolvers with their own required selections are unsupported")
     override fun `type checker RSS variable resolver can fetch from current object`() {
         super<AccessCheckExecutionContract>.`type checker RSS variable resolver can fetch from current object`()

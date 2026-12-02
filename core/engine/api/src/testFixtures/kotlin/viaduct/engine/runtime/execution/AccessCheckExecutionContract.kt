@@ -1459,8 +1459,8 @@ interface AccessCheckExecutionContract : QueryExecutionContract {
                     resolver {
                         fn { _, _, _, _, _ ->
                             listOf(
-                                createEngineObjectData(bazType, mapOf("id" to 1)),
-                                createEngineObjectData(bazType, mapOf("id" to 2)),
+                                createEngineObjectData(bazType, mapOf("id" to "1")),
+                                createEngineObjectData(bazType, mapOf("id" to "2")),
                             )
                         }
                     }
@@ -1470,7 +1470,7 @@ interface AccessCheckExecutionContract : QueryExecutionContract {
                         objectSelections("key", "id")
                         fn { _, objectDataMap ->
                             val eod = objectDataMap["key"]!!
-                            if (eod.fetch("id") == 2) throw IllegalAccessException("permission denied")
+                            if (eod.fetch("id") == "2") throw IllegalAccessException("permission denied")
                         }
                     }
                 }
