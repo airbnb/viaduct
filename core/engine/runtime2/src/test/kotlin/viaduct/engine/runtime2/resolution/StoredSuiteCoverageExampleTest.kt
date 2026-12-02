@@ -81,7 +81,22 @@ class StoredSuiteCoverageExampleTest : CorrectResolutionPostTestPolicy, Resoluti
         }
 
     // Resolution may observe concurrent occurrences in a different order, and occurrence IDs number them in that order.
-    private fun List<ResolverCoverageRow>.withoutObservationOrder(): List<ResolverCoverageRow> = map { it.copy(occurrenceId = "occurrence") }.sortedBy(ResolverCoverageRow::toString)
+    private fun List<ResolverCoverageRow>.withoutObservationOrder(): List<ResolverCoverageRow> {
+        val canonicalIds =
+            groupBy(ResolverCoverageRow::occurrenceId)
+                .mapValues { (_, rows) -> rows.map { "${it.resultPath}|${it.fieldCoordinate}" }.sorted().joinToString(";") }
+                .entries
+                .sortedBy { it.value }
+                .mapIndexed { index, entry -> entry.key to "occurrence-$index" }
+                .toMap()
+
+        return map { row ->
+            row.copy(
+                occurrenceId = canonicalIds.getValue(row.occurrenceId),
+                containingObjectOccurrenceId = canonicalIds[row.containingObjectOccurrenceId] ?: "external",
+            )
+        }.sortedBy(ResolverCoverageRow::toString)
+    }
 
     @Test
     fun `replaying a test preserves its saved suite ID`() {

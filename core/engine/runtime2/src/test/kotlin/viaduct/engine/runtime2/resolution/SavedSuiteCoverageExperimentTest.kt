@@ -119,7 +119,7 @@ class SavedSuiteCoverageExperimentTest : CorrectResolutionPostTestPolicy, Resolu
     @ParameterizedTest
     @EnumSource(
         value = ResolverTestSuiteDefinition::class,
-        names = ["ROOT_FIELD_REFERENCE", "SOMETIMES_PASSIVE", "RESOLUTION_MIXED_VARIABLES"],
+        names = ["ROOT_FIELD_REFERENCE", "RESOLUTION_TYPE_CHECKER_SUCCESS", "RESOLUTION_MIXED_VARIABLES"],
     )
     fun `coverage measurements round trip for representative saved suites`(definition: ResolverTestSuiteDefinition): Unit =
         runTest {
@@ -133,17 +133,18 @@ class SavedSuiteCoverageExperimentTest : CorrectResolutionPostTestPolicy, Resolu
                 measurement.rows.any { it.resolutionRole == ResolutionRole.INVOKED },
                 "${definition.id} produced no invoked resolver occurrences",
             )
-            val csv = StringBuilder().also { ResolverCoverageCsv.write(measurement.rows, it) }.toString()
+            val csv = StringBuilder().also { ResolverCoverageCsv.write(measurement.csvOccurrences, it) }.toString()
             val collectionId = "csv-import"
             val restoredRows = ResolverCoverageCsv.read(csv.reader(), listOf(suite.manifest), collectionId)
             val report = measurement.report()
             val reportJson = StringBuilder().also { ResolverCoverageReportJson.write(report, it) }.toString()
             val restoredReport = ResolverCoverageReportJson.read(reportJson.reader())
 
-            assertEquals(
-                measurement.rows.map { it.copy(runId = collectionId, executionId = it.test.testCaseId.toString()) },
-                restoredRows,
-            )
+            val expectedCsvRows = measurement.csvOccurrences.map { it.copy(runId = collectionId, executionId = it.test.testCaseId.toString()) }
+            assertEquals(expectedCsvRows.size, restoredRows.size)
+            expectedCsvRows.zip(restoredRows).forEachIndexed { index, (expected, actual) ->
+                assertEquals(expected, actual, "CSV row $index for ${definition.id}")
+            }
             assertEquals(report, restoredReport)
 
             val metricSupport = report.metrics.associate { it.id to it.support.tests }
@@ -175,7 +176,7 @@ class SavedSuiteCoverageExperimentTest : CorrectResolutionPostTestPolicy, Resolu
             }
             val measurement = measureSavedSuiteCoverage(suite, selectedCase = sampleCase)
             assertEquals(1, measurement.executions.size)
-            val csv = StringBuilder().also { ResolverCoverageCsv.write(measurement.rows, it) }.toString()
+            val csv = StringBuilder().also { ResolverCoverageCsv.write(measurement.csvOccurrences, it) }.toString()
             val collectionId = "csv-import"
             val restoredRows = ResolverCoverageCsv.read(csv.reader(), listOf(suite.manifest), collectionId)
             val report = measurement.report()
@@ -183,7 +184,7 @@ class SavedSuiteCoverageExperimentTest : CorrectResolutionPostTestPolicy, Resolu
             val restoredReport = ResolverCoverageReportJson.read(reportJson.reader())
 
             assertEquals(
-                measurement.rows.map { it.copy(runId = collectionId, executionId = it.test.testCaseId.toString()) },
+                measurement.csvOccurrences.map { it.copy(runId = collectionId, executionId = it.test.testCaseId.toString()) },
                 restoredRows,
             )
             assertEquals(report, restoredReport)

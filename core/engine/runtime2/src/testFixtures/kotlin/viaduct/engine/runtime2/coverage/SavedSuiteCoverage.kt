@@ -24,6 +24,7 @@ suspend fun ResolverContract.measureCoverage(
     require(runId.isNotBlank())
     val executions = mutableListOf<CoverageExecution>()
     val rows = mutableListOf<ResolverCoverageRow>()
+    val csvOccurrences = mutableListOf<ResolverCoverageRow>()
     val dependencies = mutableListOf<ResolverDependencyRow>()
     val checkerOccurrences = mutableListOf<CheckerCoverageOccurrence>()
     val expectedCases = candidate.replay { world, testCase, test ->
@@ -35,11 +36,12 @@ suspend fun ResolverContract.measureCoverage(
         // The permutation execution validates correctness; it is not another supporting test.
         val records = observation.ordinary.subject.coverageRecords(execution)
         rows += records.occurrences
+        csvOccurrences += records.csvOccurrences
         dependencies += records.dependencies
         checkerOccurrences += records.checkerOccurrences
     }
     check(executions.size == expectedCases) { "Incomplete ${candidate.label} measurement: ${executions.size} of $expectedCases cases" }
-    return ResolverCoverageMeasurement(executions, rows, dependencies = dependencies, checkerOccurrences = checkerOccurrences)
+    return ResolverCoverageMeasurement(executions, rows, dependencies = dependencies, checkerOccurrences = checkerOccurrences, csvOccurrences = csvOccurrences)
 }
 
 /** Compares saved suites through the same correctness-checked replay used for coverage measurement. */

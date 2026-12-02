@@ -1,6 +1,7 @@
 package viaduct.engine.runtime2.resolution
 
 import kotlinx.coroutines.test.runTest
+import org.apache.commons.csv.CSVFormat
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertThrows
@@ -10,10 +11,13 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
 import viaduct.engine.api.EngineObjectData
 import viaduct.engine.runtime2.contract.CorrectResolutionPostTestPolicy
+import viaduct.engine.runtime2.contract.ResolverContract
 import viaduct.engine.runtime2.contract.ResolverResolutionObservation
 import viaduct.engine.runtime2.contract.resolveAndValidateObserved
+import viaduct.engine.runtime2.correctresolution.CorrectnessResolverObserver
 import viaduct.engine.runtime2.coverage.ArgumentState
 import viaduct.engine.runtime2.coverage.CoverageExecution
+import viaduct.engine.runtime2.coverage.CoverageOccurrenceKind
 import viaduct.engine.runtime2.coverage.CoverageTestId
 import viaduct.engine.runtime2.coverage.DeclaredOutputShape
 import viaduct.engine.runtime2.coverage.OutputKind
@@ -27,19 +31,30 @@ import viaduct.engine.runtime2.coverage.ResolverLocus
 import viaduct.engine.runtime2.coverage.StampClass
 import viaduct.engine.runtime2.coverage.coverageRecords
 import viaduct.engine.runtime2.coverage.coverageRows
+import viaduct.engine.runtime2.model.Arguments
 import viaduct.engine.runtime2.model.ObjectEngineResult
 import viaduct.engine.runtime2.model.ResolverOccurrenceId
+import viaduct.engine.runtime2.model.ResolverTarget
 import viaduct.engine.runtime2.model.SelectionForest
+import viaduct.engine.runtime2.model.materializeSelectionForestOf
+import viaduct.engine.runtime2.model.registry.ResolverFragmentTemplates
+import viaduct.engine.runtime2.model.registry.TypeCheckerResolver
+import viaduct.engine.runtime2.model.registry.VariableDefinition
+import viaduct.engine.runtime2.model.requireQueryTypeDef
+import viaduct.engine.runtime2.model.requireType
 import viaduct.engine.runtime2.model.testing.TestWorld
+import viaduct.engine.runtime2.model.testing.fragmentFrom
 import viaduct.engine.runtime2.model.testing.objectOf
 import viaduct.engine.runtime2.resolution.framework.ProviderCellOutcome
 import viaduct.engine.runtime2.resolution.framework.ResolutionObserver
 import viaduct.engine.runtime2.resolution.framework.SharedOperationContext
 import viaduct.engine.runtime2.schema.operationSelectionsFrom
+import viaduct.graphql.schema.ViaductSchema
 
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class ResolverCoverageExtractionTest : CorrectResolutionPostTestPolicy, ResolutionDispatcherResource {
     private lateinit var rows: List<ResolverCoverageRow>
+    private lateinit var csvRows: List<ResolverCoverageRow>
     private lateinit var dependencies: List<ResolverDependencyRow>
     private lateinit var rowsWithoutInvocationEvidence: List<ResolverCoverageRow>
     private lateinit var execution: CoverageExecution
@@ -56,11 +71,12 @@ class ResolverCoverageExtractionTest : CorrectResolutionPostTestPolicy, Resoluti
             val world = TestWorld.fromDSL(schemaSDL = RUNTIME_SCHEMA)
             val observation = resolveAndValidateObserved(
                 world,
-                "query { items { passive passiveError active consumer child { output dependency } } mixed(seed: 7) mixedAgain(seed: 7) multiDependency bad nullable(input: {values: [1, null]}) { active } nullableConsumer }",
+                "query { items { passive passiveError active checkerOnly consumer child { output dependency } } mixed(seed: 7) mixedAgain(seed: 7) multiDependency bad nullable(input: {values: [1, null]}) { active } nullableConsumer }",
             )
             execution = CoverageExecution("fixture", "E1", CoverageTestId("fixture/b001", "schema", "R1", "Q1"))
             val records = observation.coverageRecords(execution)
             rows = records.occurrences
+            csvRows = records.csvOccurrences
             dependencies = records.dependencies
             rowsWithoutInvocationEvidence = withoutInvocationEvidence(observation).coverageRows(execution)
         }
@@ -73,6 +89,135 @@ class ResolverCoverageExtractionTest : CorrectResolutionPostTestPolicy, Resoluti
     @Test
     fun `source supplied resolver fields are identified`() {
         assertEquals(setOf(ResolutionRole.SOURCE_SUPPLIED), rowsFor("Item.passive").map { it.resolutionRole }.toSet())
+    }
+
+    @Test
+    fun `checker-only fields appear in CSV rows but not resolver measurements`() {
+        val checkerOnlyRows = csvRows.filter { it.fieldCoordinate == "Item.checkerOnly" }
+        assertEquals(2, checkerOnlyRows.size)
+        val checkerOnly = checkerOnlyRows.first()
+        assertEquals(CoverageOccurrenceKind.PASSIVE_FIELD, checkerOnly.occurrenceKind)
+        assertEquals("", checkerOnly.resolverName)
+        assertTrue(checkerOnly.hasFieldCheck)
+        assertTrue(checkerOnly.fieldCheckInvoked)
+        assertTrue(checkerOnly.fieldCheckInvocationCount > 0)
+        assertEquals(2, checkerOnly.fieldCheckCoverage?.objectFragmentCount)
+        assertEquals(2, checkerOnly.fieldCheckCoverage?.objectFragment?.selections)
+        assertFalse(rows.any { it.fieldCoordinate == "Item.checkerOnly" })
+    }
+
+    @Test
+    fun `type check information is shared by fields on the same object`() =
+        runTest {
+            val observation = resolveAndValidateObserved(typeCheckerWorld(), "query { items { active } }")
+            val activeRows = observation.coverageRecords(execution).csvOccurrences.filter { it.fieldCoordinate == "Item.active" }
+            val byObject = activeRows.groupBy { it.containingObjectOccurrenceId }
+            assertEquals(2, byObject.size)
+            byObject.values.forEach { siblingRows ->
+                val first = siblingRows.first()
+                assertTrue(first.hasTypeCheck)
+                assertTrue(first.typeCheckInvoked)
+                assertEquals(1, first.typeCheckInvocationCount)
+                assertEquals(2, first.typeCheckCoverage?.objectFragment?.selections)
+                assertEquals(2, first.typeCheckCoverage?.queryFragment?.selections)
+                assertTrue(siblingRows.all { it.typeCheckInvocationCount == first.typeCheckInvocationCount })
+                assertTrue(siblingRows.all { it.typeCheckResult == first.typeCheckResult })
+                assertTrue(siblingRows.all { it.typeCheckCoverage == first.typeCheckCoverage })
+            }
+        }
+
+    @Test
+    fun `checker fragment shape remains available when provider fails before invocation`() =
+        runTest {
+            val failure = IllegalStateException("checker provider failed")
+            val world =
+                TestWorld.fromDSL(
+                    """
+                extend type Query { item: Item @resolver(script: "{:}") }
+                type Item {
+                  checked: Int @resolver(script: "1")
+                  dependency(value: Int): Int @resolver(script: "value")
+                }
+                    """.trimIndent(),
+                    typeCheckers = { schema ->
+                        val type = schema.loweredSchema.requireType("Item") as ViaductSchema.Object
+                        val target = ResolverTarget.TypeCheckerTarget(type)
+                        mapOf(
+                            type to TypeCheckerResolver.of(
+                                type,
+                                schema.loweredSchema.requireQueryTypeDef(),
+                                mapOf(
+                                    "input" to ResolverFragmentTemplates(
+                                        objectFragmentTemplate = schema.fragmentFrom(
+                                            "fragment Input on Item { dependency(value: ${'$'}v) }",
+                                            variableTarget = target,
+                                        ).materializeSelections,
+                                        queryFragmentTemplate = materializeSelectionForestOf(),
+                                        variables = mapOf(Arguments.Variable.of(target, "v") to VariableDefinition.FromProvider),
+                                        variablesProvider = { throw failure },
+                                    ),
+                                ),
+                            ) { _, _ -> viaduct.engine.api.CheckerResult.Success },
+                        )
+                    },
+                )
+            val contract =
+                object : ResolverContract {
+                    override fun resolve(
+                        operation: SharedOperationContext<*>,
+                        root: EngineObjectData.Sync,
+                        selections: SelectionForest,
+                    ): ObjectEngineResult = operation.resolveWithTestDispatcher(selections)
+                }
+            val observation =
+                contract.observeResolution(
+                    world.newAssumptions(),
+                    world.schema.objectOf("Query"),
+                    world.schemas.operationSelectionsFrom("{ item { checked } }"),
+                )
+            val record = observation.coverageRecords(execution).csvOccurrences.single { it.fieldCoordinate == "Item.checked" }
+
+            assertTrue(record.hasTypeCheck)
+            assertFalse(record.typeCheckInvoked)
+            assertEquals(viaduct.engine.runtime2.coverage.CheckerResultKind.EXCEPTION, record.typeCheckResult)
+            assertEquals(1, record.typeCheckCoverage?.objectFragment?.selections)
+        }
+
+    @Test
+    fun `coverage extraction fails when an observed checker has no field row`() =
+        runTest {
+            val world = typeCheckerWorld()
+            val observation = resolveAndValidateObserved(world, "query { items { active } }")
+            val checkerObserver = observation.operation.resolutionObserver as CorrectnessResolverObserver
+            val typeCheck = checkerObserver.allCheckerInvocations().first { it.checkerKind.name == "TYPE" }
+            checkerObserver.onCheckerInvocation(typeCheck.copy(occurrencePath = emptyList()), emptyMap())
+
+            val error =
+                try {
+                    observation.coverageRecords(execution)
+                    null
+                } catch (caught: IllegalStateException) {
+                    caught
+                }
+            assertTrue(error?.message?.contains("has no activated field occurrence row") == true)
+        }
+
+    @Test
+    fun `CSV uses occurrence kind and leaves inapplicable resolver values blank`() {
+        val csv = StringBuilder().also { ResolverCoverageCsv.write(csvRows, it) }.toString()
+        val records = CSVFormat.RFC4180.parse(csv.reader()).use { it.records }
+        val header = records.first().toList()
+        assertFalse("resolver_type" in header)
+        val passive = records.drop(1).first { it[header.indexOf("field_coordinate")] == "Item.checkerOnly" }
+
+        fun value(column: String): String = passive[header.indexOf(column)]
+        assertEquals("PASSIVE_FIELD", value("occurrence_kind"))
+        assertEquals("", value("resolution_role"))
+        assertEquals("", value("binding_sources"))
+        assertEquals("", value("max_argument_path_depth"))
+        assertEquals("", value("object_fragment_selections"))
+        assertEquals("", value("object_fragment_failed_resolver_reads"))
+        assertEquals("", value("type_check_max_argument_path_depth"))
     }
 
     @Test
@@ -252,10 +397,10 @@ class ResolverCoverageExtractionTest : CorrectResolutionPostTestPolicy, Resoluti
 
     @Test
     fun `runtime rows survive CSV round trip`() {
-        val csv = StringBuilder().also { ResolverCoverageCsv.write(rows, it) }.toString()
+        val csv = StringBuilder().also { ResolverCoverageCsv.write(csvRows, it) }.toString()
         val collectionId = "csv-import"
         val imported = ResolverCoverageCsv.read(csv.reader(), resolverCoverageCsvManifests(rows), collectionId)
-        assertEquals(rows.map { it.copy(runId = collectionId, executionId = it.test.testCaseId.toString()) }, imported)
+        assertEquals(csvRows.map { it.copy(runId = collectionId, executionId = it.test.testCaseId.toString()) }, imported)
     }
 
     @Test
@@ -347,7 +492,7 @@ private fun queryProviderWorld(): TestWorld {
 private val RUNTIME_SCHEMA =
     """
     extend type Query {
-      items: [[[Item]]] @resolver(script: "[[[{'passive': null, 'passiveError': error, 'child': {'base': 7}}, {'passive': null, 'passiveError': error, 'child': {'base': 7}}]]]")
+      items: [[[Item]]] @resolver(script: "[[[{'passive': null, 'passiveError': error, 'checkerOnly': 5, 'child': {'base': 7}}, {'passive': null, 'passiveError': error, 'checkerOnly': 6, 'child': {'base': 7}}]]]")
       mixed(seed: Int!): Int @resolver(
         of: "source { value } argument: consume(value: ${'$'}seed) field: consume(value: ${'$'}fromSource)"
         pathVars: [{name: "fromSource", path: ["source", "value"]}]
@@ -387,6 +532,10 @@ private val RUNTIME_SCHEMA =
       passive: Int @resolver(script: "99")
       passiveError: Int @resolver(script: "99")
       active: Int @resolver(script: "7")
+      checkerOnly: Int @checker(inputs: [
+        {name: "shallow", of: "passive"}
+        {name: "nested", of: "child { output }"}
+      ], script: "allow")
       consumer: Int @resolver(
         of: "provider argument: consume(value: ${'$'}fromProvider)"
         pathVars: [{name: "fromProvider", path: ["provider"]}]
@@ -408,3 +557,23 @@ private val RUNTIME_SCHEMA =
       consume(value: Int): Int @resolver(script: "1")
     }
     """.trimIndent()
+
+private fun typeCheckerWorld(): TestWorld =
+    TestWorld.fromDSL(
+        """
+        extend type Query {
+          items: [Item] @resolver(script: "[{'active': 1, 'child': {'output': 2}}, {'active': 3, 'child': {'output': 4}}]")
+          mixed(seed: Int!): Int @resolver(script: "1")
+          source: Source @resolver(script: "{'value': 7}")
+        }
+        type Source { value: Int }
+        type Item @checker(inputs: [
+          {name: "shallow", of: "active", qf: "mixed(seed: 7)"}
+          {name: "nested", of: "child { output }", qf: "source { value }"}
+        ], script: "allow") {
+          active: Int @resolver(script: "1")
+          child: Child @resolver(script: "{:}")
+        }
+        type Child { output: Int @resolver(script: "2") }
+        """.trimIndent(),
+    )

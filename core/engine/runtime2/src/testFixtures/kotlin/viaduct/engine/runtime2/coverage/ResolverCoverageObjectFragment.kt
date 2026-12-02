@@ -105,14 +105,25 @@ internal class ObjectFragmentProfile(
     private val shape: ObjectFragmentShape,
     private val directResolverReads: List<ObjectEngineResult.ObjectKey>,
 ) {
+    val staticShape: ObjectFragmentShape get() = shape
+
+    val hasDirectResolverReads: Boolean get() = directResolverReads.isNotEmpty()
+
+    /** Returns null when a direct resolver input could not be observed in this execution. */
+    suspend fun failedResolverReadsIn(parent: ObjectEngineResult): Int? {
+        var failed = 0
+        for (key in directResolverReads) {
+            if (key !in parent.keys) return null
+            val cell = parent.getCell(key)
+            if (!cell.fetchActivated() || !cell.value.isCompleted) return null
+            if (cell.value.get().failedOutput()) failed++
+        }
+        return failed
+    }
+
     /** Only unconditional, variable-free keys name a cell the resolver certainly read; other keys are not matched. */
     suspend fun shapeIn(parent: ObjectEngineResult): ObjectFragmentShape {
-        if (directResolverReads.isEmpty()) return shape
-        val failed =
-            directResolverReads.count { key ->
-                key in parent.keys && parent.getCell(key).let { cell -> cell.fetchActivated() && cell.value.isCompleted && cell.value.get().failedOutput() }
-            }
-        return shape.copy(failedResolverReads = failed)
+        return shape.copy(failedResolverReads = failedResolverReadsIn(parent) ?: 0)
     }
 
     companion object {

@@ -19,7 +19,12 @@ import viaduct.engine.runtime2.resolution.framework.CheckerKind
 import viaduct.engine.runtime2.resolution.framework.ProviderCellOutcome
 
 /** Version of the RFC-271 coverage data and companion report, independent of saved-suite storage versions. */
-const val RESOLVER_COVERAGE_MODEL_VERSION = 13
+const val RESOLVER_COVERAGE_MODEL_VERSION = 14
+
+/** The kind of activated field represented by a saved occurrence row. */
+enum class CoverageOccurrenceKind { FIELD, NODE, PASSIVE_FIELD }
+
+enum class CheckerResultKind { SUCCESS, ERROR, EXCEPTION }
 
 enum class ResolutionRole { INVOKED, SOURCE_SUPPLIED, ARGUMENT_ERROR_NOT_INVOKED, UNKNOWN }
 
@@ -98,13 +103,30 @@ data class ResolverCoverageRow(
     val objectFragment: ObjectFragmentShape = ObjectFragmentShape.EMPTY,
     val resolverName: String = fieldCoordinate,
     val resolverType: ResolverType = ResolverType.FIELD,
+    val occurrenceKind: CoverageOccurrenceKind = CoverageOccurrenceKind.FIELD,
+    val containingObjectOccurrenceId: String = occurrenceId,
+    val hasFieldCheck: Boolean = false,
+    val fieldCheckInvoked: Boolean = false,
+    val fieldCheckInvocationCount: Int = if (fieldCheckInvoked) 1 else 0,
+    val fieldCheckResult: CheckerResultKind? = null,
+    val hasTypeCheck: Boolean = false,
+    val typeCheckInvoked: Boolean = false,
+    val typeCheckInvocationCount: Int = if (typeCheckInvoked) 1 else 0,
+    val typeCheckResult: CheckerResultKind? = null,
+    val fieldCheckCoverage: CheckerFragmentCoverage? = null,
+    val typeCheckCoverage: CheckerFragmentCoverage? = null,
 ) {
     val test: CoverageTestId get() = CoverageTestId(batchId, schemaId, registryId, queryId)
     val execution: CoverageExecution get() = CoverageExecution(runId, executionId, test)
 
     init {
-        require(listOf(runId, executionId, batchId, schemaId, registryId, queryId, occurrenceId, resultPath, fieldCoordinate, resolverName).none(String::isBlank))
+        require(listOf(runId, executionId, batchId, schemaId, registryId, queryId, occurrenceId, resultPath, fieldCoordinate, containingObjectOccurrenceId).none(String::isBlank))
+        require(occurrenceKind == CoverageOccurrenceKind.PASSIVE_FIELD || resolverName.isNotBlank())
         require(listAncestorCount >= 0 && (maxProviderPathDepth == null || maxProviderPathDepth > 0) && maxArgumentPathDepth >= 0)
+        require(!fieldCheckInvoked || hasFieldCheck)
+        require(!typeCheckInvoked || hasTypeCheck)
+        require(fieldCheckInvocationCount >= 0 && typeCheckInvocationCount >= 0)
+        require(fieldCheckInvoked == (fieldCheckInvocationCount > 0) && typeCheckInvoked == (typeCheckInvocationCount > 0))
     }
 }
 
@@ -160,6 +182,8 @@ data class ResolverCoverageRecords(
     val occurrences: List<ResolverCoverageRow>,
     val dependencies: List<ResolverDependencyRow>,
     val checkerOccurrences: List<CheckerCoverageOccurrence> = emptyList(),
+    /** All activated field occurrences, including checker-only fields, for the occurrence CSV. */
+    val csvOccurrences: List<ResolverCoverageRow> = occurrences,
 )
 
 /** One checker call, with runtime binding sources and any matching field-resolver role. */
@@ -172,10 +196,31 @@ data class CheckerCoverageOccurrence(
     val bindingSources: Set<ResolverBindingSource>,
     val maxArgumentPathDepth: Int,
     val correspondingResolverRole: ResolutionRole?,
+    val result: CheckerResultKind? = null,
 ) {
     init {
         require(listOf(execution.runId, execution.executionId, occurrenceId, occurrencePath, checkedCoordinate).none(String::isBlank))
         require(maxArgumentPathDepth >= 0)
+    }
+}
+
+/** Inputs and selected fragment shape for one applicable checker on an occurrence. */
+data class CheckerFragmentCoverage(
+    val bindingSources: Set<ResolverBindingSource>,
+    val maxProviderPathDepth: Int?,
+    val maxArgumentPathDepth: Int?,
+    val objectFragmentCount: Int,
+    val objectFragment: ObjectFragmentShape?,
+    val queryFragment: ObjectFragmentShape?,
+    val objectFragmentFailedResolverReads: Int? = objectFragment?.failedResolverReads,
+    val queryFragmentFailedResolverReads: Int? = queryFragment?.failedResolverReads,
+) {
+    init {
+        require(maxProviderPathDepth == null || maxProviderPathDepth > 0)
+        require(maxArgumentPathDepth == null || maxArgumentPathDepth >= 0)
+        require(objectFragmentCount >= 0)
+        require(objectFragmentFailedResolverReads == null || objectFragmentFailedResolverReads >= 0)
+        require(queryFragmentFailedResolverReads == null || queryFragmentFailedResolverReads >= 0)
     }
 }
 
@@ -914,6 +959,7 @@ data class ResolverCoverageMeasurement(
     val modelVersion: Int = RESOLVER_COVERAGE_MODEL_VERSION,
     val dependencies: List<ResolverDependencyRow> = emptyList(),
     val checkerOccurrences: List<CheckerCoverageOccurrence> = emptyList(),
+    val csvOccurrences: List<ResolverCoverageRow> = rows,
 ) {
     init {
         require(modelVersion == RESOLVER_COVERAGE_MODEL_VERSION) { "Incompatible coverage model" }
@@ -921,11 +967,10 @@ data class ResolverCoverageMeasurement(
         val completedExecutions = executions.toSet()
         require(rows.all { it.execution in completedExecutions }) { "Occurrence does not belong to a completed execution" }
         require(rows.distinctBy { Triple(it.runId, it.executionId, it.occurrenceId) }.size == rows.size) { "Duplicate occurrence ID" }
+        require(csvOccurrences.all { it.execution in completedExecutions }) { "CSV occurrence does not belong to a completed execution" }
+        require(csvOccurrences.distinctBy { Triple(it.runId, it.executionId, it.occurrenceId) }.size == csvOccurrences.size) { "Duplicate CSV occurrence ID" }
         require(dependencies.all { it.execution in completedExecutions }) { "Dependency does not belong to a completed execution" }
         require(checkerOccurrences.all { it.execution in completedExecutions }) { "Checker occurrence does not belong to a completed execution" }
-        require(checkerOccurrences.distinctBy { Triple(it.execution.runId to it.execution.executionId, it.occurrenceId, it.checkerKind to it.checkedCoordinate) }.size == checkerOccurrences.size) {
-            "Duplicate checker occurrence"
-        }
         val occurrencesById = rows.associateBy { Triple(it.runId, it.executionId, it.occurrenceId) }
         require(
             dependencies.all { dependency ->
@@ -1344,6 +1389,9 @@ fun combineCoverageMeasurements(measurements: Collection<ResolverCoverageMeasure
                     occurrence.copy(execution = executionsById.getValue(occurrence.execution.runId to occurrence.execution.executionId))
                 }
             },
+        csvOccurrences = measurements.flatMap { measurement ->
+            measurement.csvOccurrences.map { row -> row.copy(schemaId = row.test.withSuiteScopedSchemaId().schemaId) }
+        },
     )
 }
 

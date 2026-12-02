@@ -159,6 +159,7 @@ fun ResolverCoverageMeasurement.retainingBatches(batchIds: Collection<String>): 
         rows = rows.filter { it.batchId in retained },
         dependencies = dependencies.filter { it.batchId in retained },
         checkerOccurrences = checkerOccurrences.filter { it.execution.test.batchId in retained },
+        csvOccurrences = csvOccurrences.filter { it.batchId in retained },
     )
 }
 

@@ -2,6 +2,7 @@ package viaduct.engine.runtime2.coverage
 
 import java.util.IdentityHashMap
 import viaduct.apiannotations.VisibleForTest
+import viaduct.engine.api.CheckerResult
 import viaduct.engine.api.ResolverType
 import viaduct.engine.runtime2.arbitrary.ResolutionWitnessBoundExceededException
 import viaduct.engine.runtime2.arbitrary.ResolutionWitnessBounds
@@ -15,9 +16,12 @@ import viaduct.engine.runtime2.model.ErrorEngineResult
 import viaduct.engine.runtime2.model.ListEngineResult
 import viaduct.engine.runtime2.model.ObjectEngineResult
 import viaduct.engine.runtime2.model.PathComponent
+import viaduct.engine.runtime2.model.Promise
 import viaduct.engine.runtime2.model.ResolverOccurrenceId
 import viaduct.engine.runtime2.model.ResolverTarget
+import viaduct.engine.runtime2.model.decodeNodeReferenceId
 import viaduct.engine.runtime2.model.fieldExpressions
+import viaduct.engine.runtime2.model.registry.CheckerResolverBase
 import viaduct.engine.runtime2.model.registry.ProviderFragment
 import viaduct.engine.runtime2.model.registry.VariableDefinition
 import viaduct.engine.runtime2.model.render
@@ -78,10 +82,39 @@ private class ResolverCoverageExtractor(
             }.mapTo(supplied) { field -> ResolverOccurrenceId.at(field.root.result, field.path) }
         }
         val occurrencesByIdentity = fields.associate { field ->
-            ResolverOccurrenceId.at(field.root.result, field.path) to occurrenceRow(field, supplied, paths)
+            ResolverOccurrenceId.at(field.root.result, field.path) to occurrenceRow(
+                field,
+                supplied,
+                paths,
+                queryObserver,
+            )
         }
-        val occurrences = occurrencesByIdentity.values.toList()
-        val checkerOccurrences = queryObserver.allCheckerInvocations().map { checker ->
+        val csvOccurrences = occurrencesByIdentity.values.toList()
+        val occurrences = csvOccurrences.filter { it.occurrenceKind != CoverageOccurrenceKind.PASSIVE_FIELD }
+        val observedCheckers = queryObserver.allCheckerInvocations()
+        observedCheckers.forEach { checker ->
+            val checkedName =
+                when (val target = checker.checkedTarget) {
+                    is ResolverTarget.FieldCheckerTarget -> "${target.field.containingDef.name}.${target.field.name}"
+                    is ResolverTarget.TypeCheckerTarget -> target.type.name
+                    else -> target.toString()
+                }
+            val represented =
+                when (val target = checker.checkedTarget) {
+                    is ResolverTarget.FieldCheckerTarget -> fields.any {
+                        it.root.result === checker.logicalQueryRoot && it.path == checker.occurrencePath && it.key.field == target.field
+                    }
+                    is ResolverTarget.TypeCheckerTarget -> fields.any {
+                        it.root.result === checker.logicalQueryRoot && it.path.dropLast(1) == checker.occurrencePath && it.owner.type == target.type
+                    }
+                    else -> false
+                }
+            check(represented) {
+                "Observed ${checker.checkerKind} on $checkedName at ${checker.occurrencePath} " +
+                    "has no activated field occurrence row in the RFC-271 coverage CSV"
+            }
+        }
+        val checkerOccurrences = observedCheckers.map { checker ->
             val checkerId = ResolverOccurrenceId.at(checker.logicalQueryRoot, checker.occurrencePath)
             val root = requireNotNull(rootsByResult[checker.logicalQueryRoot]) { "Checker invocation root was not recorded" }
             val checkerResolver =
@@ -108,7 +141,7 @@ private class ResolverCoverageExtractor(
             )
         }
         val dependencies = dependencyRows(rootsByResult, paths)
-        return ResolverCoverageRecords(occurrences, dependencies, checkerOccurrences)
+        return ResolverCoverageRecords(occurrences, dependencies, checkerOccurrences, csvOccurrences)
     }
 
     /** Prefer the more specific query-fragment label when one result appears in both collections. */
@@ -246,7 +279,7 @@ private class ResolverCoverageExtractor(
                     check(cell.value.isCompleted) { "Coverage requires a completed execution" }
                     val child = cell.value.get()
                     root.addSortSegment(stableCellKey(fieldPath, child.outputKind().name))
-                    if (key.field in operation.world.resolverRegistry) {
+                    if (isCoverageOccurrence(root, value, fieldPath, key.field)) {
                         fields += CoverageField(root, key, fieldPath, child, value)
                     }
                     if (key !is ObjectEngineResult.ParentKey) visit(root, child, fieldPath)
@@ -269,18 +302,63 @@ private class ResolverCoverageExtractor(
         return fields
     }
 
+    private fun isCoverageOccurrence(
+        root: CoverageRoot,
+        owner: ObjectEngineResult,
+        path: List<PathComponent>,
+        field: ViaductSchema.ObjectField,
+    ): Boolean {
+        val registry = operation.world.resolverRegistry
+        return field in registry ||
+            registry.fieldChecker(field) != null ||
+            registry.typeChecker(owner.type)
+                ?.isApplicable(root.result, path.dropLast(1), operation.engineExecutionContext) == true
+    }
+
     private suspend fun occurrenceRow(
         occurrence: CoverageField,
         supplied: Set<ResolverOccurrenceId>,
         paths: CoveragePathEncoder,
+        queryObserver: CorrectnessResolverObserver,
     ): ResolverCoverageRow {
         val key = occurrence.key
         val occurrenceId = ResolverOccurrenceId.at(occurrence.root.result, occurrence.path)
         val arguments = key.groundedArguments(operation)
-        val resolver = operation.world.resolverRegistry.resolver(key.field).declaredDependencies
-        val sources = resolver.variables.values
+        val hasValueResolver = key.field in operation.world.resolverRegistry
+        val nodeIdentity =
+            if (key.field.containingDef.name == "Query" && key.field.name == "node") {
+                (arguments as? Arguments.Resolved)?.fieldValues?.get("id") as? String
+            } else {
+                null
+            }?.let { encodedId -> decodeNodeReferenceId(key.field, encodedId) }
+        val resolver = if (hasValueResolver) operation.world.resolverRegistry.resolver(key.field).declaredDependencies else null
+        val sources = resolver?.variables?.values.orEmpty()
         val ownerPath = occurrence.path.dropLast(1)
+        val fieldChecker = operation.world.resolverRegistry.fieldChecker(key.field)
+        val typeChecker = operation.world.resolverRegistry.typeChecker(occurrence.owner.type)
+        val checkerInvocations = queryObserver.allCheckerInvocations()
+        val fieldCheckerInvocationCount = checkerInvocations.count {
+            it.checkerKind == viaduct.engine.runtime2.resolution.framework.CheckerKind.FIELD &&
+                it.checkedTarget == ResolverTarget.FieldCheckerTarget(key.field) &&
+                it.logicalQueryRoot === occurrence.root.result && it.occurrencePath == occurrence.path
+        }
+        val typeCheckerInvocationCount = checkerInvocations.count {
+            it.checkerKind == viaduct.engine.runtime2.resolution.framework.CheckerKind.TYPE &&
+                it.checkedTarget == ResolverTarget.TypeCheckerTarget(occurrence.owner.type) &&
+                it.logicalQueryRoot === occurrence.root.result && it.occurrencePath == ownerPath
+        }
+        val typeCheckerApplicable = typeChecker?.isApplicable(occurrence.root.result, ownerPath, operation.engineExecutionContext) == true
+        val containingObjectId = ResolverOccurrenceId.at(occurrence.root.result, ownerPath)
+        val fieldCheckCoverage =
+            fieldChecker?.let {
+                checkerCoverage(it, occurrence.owner, containingObjectId, queryObserver, fieldCheckerInvocationCount > 0, includeObjectCount = true)
+            }
+        val typeCheckCoverage =
+            typeChecker?.takeIf { typeCheckerApplicable }?.let {
+                checkerCoverage(it, occurrence.owner, containingObjectId, queryObserver, typeCheckerInvocationCount > 0, includeObjectCount = false)
+            }
         val role = when {
+            !hasValueResolver -> ResolutionRole.UNKNOWN
             occurrenceId in observation.appliedResolverOccurrences.orEmpty() -> ResolutionRole.INVOKED
             arguments == Arguments.Error -> ResolutionRole.ARGUMENT_ERROR_NOT_INVOKED
             occurrenceId in supplied -> ResolutionRole.SOURCE_SUPPLIED
@@ -295,10 +373,15 @@ private class ResolverCoverageExtractor(
             registryId = execution.test.registryId,
             queryId = execution.test.queryId,
             occurrenceId = paths.id(occurrenceId),
+            containingObjectOccurrenceId = paths.id(ResolverOccurrenceId.at(occurrence.root.result, ownerPath)),
             resultPath = paths.path(occurrence.root, occurrence.path),
             fieldCoordinate = "${key.field.containingDef.name}.${key.field.name}",
-            resolverName = "${key.field.containingDef.name}.${key.field.name}",
-            resolverType = ResolverType.FIELD,
+            resolverName = when {
+                nodeIdentity != null -> nodeIdentity.type.name
+                hasValueResolver -> "${key.field.containingDef.name}.${key.field.name}"
+                else -> ""
+            },
+            resolverType = if (nodeIdentity != null) ResolverType.NODE else ResolverType.FIELD,
             resolutionRole = role,
             locus = when {
                 ownerPath.isEmpty() -> ResolverLocus.QUERY_ROOT
@@ -313,8 +396,116 @@ private class ResolverCoverageExtractor(
             argumentState = arguments.argumentState(),
             declaredOutputShape = key.field.declaredOutputShape(),
             outputKind = occurrence.value.outputKind(),
-            objectFragment = fragmentProfiles.getOrPut(key.field) { ObjectFragmentProfile.of(resolver.objectFragment, operation.world.resolverRegistry) }.shapeIn(occurrence.owner),
+            objectFragment = resolver?.let {
+                fragmentProfiles.getOrPut(key.field) { ObjectFragmentProfile.of(it.objectFragment, operation.world.resolverRegistry) }.shapeIn(occurrence.owner)
+            } ?: ObjectFragmentShape.EMPTY,
+            occurrenceKind = when {
+                nodeIdentity != null -> CoverageOccurrenceKind.NODE
+                hasValueResolver -> CoverageOccurrenceKind.FIELD
+                else -> CoverageOccurrenceKind.PASSIVE_FIELD
+            },
+            hasFieldCheck = fieldChecker != null,
+            fieldCheckInvoked = fieldCheckerInvocationCount > 0,
+            fieldCheckInvocationCount = fieldCheckerInvocationCount,
+            fieldCheckResult = checkerResultKind(occurrence.owner.getCell(key).fieldCheckerResult, fieldChecker != null),
+            hasTypeCheck = typeCheckerApplicable,
+            typeCheckInvoked = typeCheckerInvocationCount > 0,
+            typeCheckInvocationCount = typeCheckerInvocationCount,
+            typeCheckResult = checkerResultKind(occurrence.owner.typeCheckerResult, typeCheckerApplicable),
+            fieldCheckCoverage = fieldCheckCoverage,
+            typeCheckCoverage = typeCheckCoverage,
         )
+    }
+
+    private suspend fun checkerCoverage(
+        checker: CheckerResolverBase<*>,
+        owner: ObjectEngineResult,
+        ownerId: ResolverOccurrenceId,
+        queryObserver: CorrectnessResolverObserver,
+        invoked: Boolean,
+        includeObjectCount: Boolean,
+    ): CheckerFragmentCoverage {
+        val variables = checker.variables.values
+        val registry = operation.world.resolverRegistry
+        val objectProfiles =
+            checker.instantiateObjectMaterializationSelections(ownerId).values.map { selections ->
+                ObjectFragmentProfile.of(selections.constructionSelections(), registry)
+            }
+        val queryProfiles =
+            checker.instantiateQueryMaterializationSelections(ownerId).values.map { selections ->
+                ObjectFragmentProfile.of(selections.constructionSelections(), registry)
+            }
+        val queryRoots = if (invoked) queryObserver.queryFragmentResults(checker.target, ownerId) else emptyList()
+        val objectFailedReads = measureFailedResolverReads(objectProfiles, listOf(owner), invoked)
+        val queryFailedReads = measureFailedResolverReads(queryProfiles, queryRoots, invoked)
+        val objectShape = objectProfiles.map(ObjectFragmentProfile::staticShape).maxShape().copy(failedResolverReads = objectFailedReads ?: 0)
+        val queryShape = queryProfiles.map(ObjectFragmentProfile::staticShape).maxShape().copy(failedResolverReads = queryFailedReads ?: 0)
+        return CheckerFragmentCoverage(
+            bindingSources = variables.resolverBindingSources(),
+            maxProviderPathDepth = variables.filterIsInstance<VariableDefinition.FromField>().maxProviderPathDepth(),
+            maxArgumentPathDepth =
+                if (checker.target is ResolverTarget.TypeCheckerTarget) {
+                    null
+                } else {
+                    variables.filterIsInstance<VariableDefinition.FromArgument>().maxOfOrNull { it.inputPath.size } ?: 0
+                },
+            objectFragmentCount = if (includeObjectCount) objectProfiles.count { it.staticShape.selections > 0 } else 0,
+            objectFragment = objectShape,
+            queryFragment = queryShape,
+            objectFragmentFailedResolverReads = objectFailedReads,
+            queryFragmentFailedResolverReads = queryFailedReads,
+        )
+    }
+
+    private suspend fun measureFailedResolverReads(
+        profiles: List<ObjectFragmentProfile>,
+        roots: List<ObjectEngineResult>,
+        invoked: Boolean,
+    ): Int? {
+        if (profiles.none(ObjectFragmentProfile::hasDirectResolverReads)) return 0
+        if (!invoked || roots.isEmpty()) return null
+        val measurements =
+            profiles.flatMap { profile ->
+                if (!profile.hasDirectResolverReads) {
+                    listOf(0)
+                } else {
+                    roots.map { root -> profile.failedResolverReadsIn(root) }
+                }
+            }
+        return measurements.takeIf { values -> values.all { it != null } }?.filterNotNull()?.maxOrNull()
+    }
+
+    private fun List<ObjectFragmentShape>.maxShape(): ObjectFragmentShape {
+        if (isEmpty()) return ObjectFragmentShape.EMPTY
+        return ObjectFragmentShape(
+            selections = maxOf { it.selections },
+            depth = maxOf { it.depth },
+            resolverFields = maxOf { it.resolverFields },
+            nestedResolverFields = maxOf { it.nestedResolverFields },
+            listTraversals = maxOf { it.listTraversals },
+            typeConditionedSelections = maxOf { it.typeConditionedSelections },
+            parentTraversals = 0,
+            failedResolverReads = maxOf { it.failedResolverReads },
+        )
+    }
+
+    private fun checkerResultKind(
+        promise: Promise<CheckerResult?>,
+        applicable: Boolean
+    ): CheckerResultKind? {
+        if (!promise.isCompleted) {
+            check(!applicable) { "Coverage requires a completed result for every applicable checker" }
+            return null
+        }
+        return try {
+            when (promise.get()) {
+                null -> null
+                CheckerResult.Success -> CheckerResultKind.SUCCESS
+                is CheckerResult.Error -> CheckerResultKind.ERROR
+            }
+        } catch (_: Exception) {
+            CheckerResultKind.EXCEPTION
+        }
     }
 
     private suspend fun dependencyRows(
