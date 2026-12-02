@@ -21,6 +21,7 @@ dependencies {
     testImplementation(libs.kotest.assertions.core.jvm)
     testImplementation(libs.junit.params)
     testImplementation(gradleTestKit())
+    testImplementation(libs.jackson.module)
     testImplementation(project(":settings"))
     testImplementation(libs.viaduct.shared.bootstrap)
 }
