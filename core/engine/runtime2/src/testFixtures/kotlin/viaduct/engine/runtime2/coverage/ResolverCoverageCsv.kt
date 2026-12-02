@@ -4,15 +4,14 @@ import java.io.Reader
 import org.apache.commons.csv.CSVFormat
 import org.apache.commons.csv.CSVPrinter
 import viaduct.engine.api.ResolverType
+import viaduct.engine.runtime2.propertytest.ResolverTestCaseId
+import viaduct.engine.runtime2.propertytest.ResolverTestSuiteManifest
 
 /** RFC-4180 quoting preserves structured paths, including embedded quotes and line breaks. */
 object ResolverCoverageCsv {
     private val header = listOf(
-        "run_id",
-        "execution_id",
+        "suite_id",
         "batch_id",
-        "schema_id",
-        "registry_id",
         "query_id",
         "occurrence_id",
         "result_path",
@@ -35,17 +34,22 @@ object ResolverCoverageCsv {
         rows: List<ResolverCoverageRow>,
         output: Appendable
     ) {
+        require(
+            rows.groupBy { it.test.testCaseId }.values.all { caseRows ->
+                caseRows.map { it.runId to it.executionId }.distinct().size == 1 &&
+                    caseRows.map { it.schemaId to it.registryId }.distinct().size == 1 &&
+                    caseRows.map { it.occurrenceId }.distinct().size == caseRows.size
+            },
+        ) { "Each saved test case must have one execution, one batch manifest, and unique occurrences in a coverage CSV export" }
         CSVPrinter(output, CSVFormat.RFC4180).apply {
             printRecord(header)
             rows.forEach { row ->
+                val testCaseId = row.test.testCaseId
                 printRecord(
                     listOf(
-                        row.runId,
-                        row.executionId,
-                        row.batchId,
-                        row.schemaId,
-                        row.registryId,
-                        row.queryId,
+                        testCaseId.suite,
+                        testCaseId.batch,
+                        testCaseId.query,
                         row.occurrenceId,
                         row.resultPath,
                         row.fieldCoordinate,
@@ -68,40 +72,59 @@ object ResolverCoverageCsv {
         }
     }
 
-    fun read(input: Reader): List<ResolverCoverageRow> =
+    /** Reads rows using the saved manifests for content IDs and one caller-supplied collection ID. */
+    fun read(
+        input: Reader,
+        manifests: Collection<ResolverTestSuiteManifest>,
+        collectionId: String,
+    ): List<ResolverCoverageRow> =
         CSVFormat.RFC4180.parse(input).use { parser ->
+            require(collectionId.isNotBlank()) { "Coverage CSV collection ID must not be blank" }
+            val manifestsBySuite = manifests.associateBy { it.id }
+            require(manifestsBySuite.size == manifests.size) { "Coverage CSV manifests contain duplicate suite IDs" }
             val records = parser.records
             require(records.isNotEmpty() && records.first().toList() == header) { "Unexpected resolver coverage CSV header" }
             records.drop(1).map { record ->
                 require(record.size() == header.size) { "Unexpected resolver coverage CSV row width" }
+                val testCaseId = ResolverTestCaseId(record[0], record[1], record[2])
+                val suiteManifest = requireNotNull(manifestsBySuite[testCaseId.suite]) {
+                    "Coverage CSV refers to suite ${testCaseId.suite} without a saved manifest"
+                }
+                val batch = requireNotNull(suiteManifest.batches.singleOrNull { it.id == testCaseId.batch }) {
+                    "Coverage CSV refers to missing saved batch ${testCaseId.suite}/${testCaseId.batch}"
+                }
+                require(testCaseId.query in batch.queries) {
+                    "Coverage CSV refers to query ${testCaseId.query} outside saved batch ${testCaseId.suite}/${testCaseId.batch}"
+                }
+                val test = CoverageTestId.from(testCaseId, batch.ids())
                 ResolverCoverageRow(
-                    runId = record[0],
-                    executionId = record[1],
-                    batchId = record[2],
-                    schemaId = record[3],
-                    registryId = record[4],
-                    queryId = record[5],
-                    occurrenceId = record[6],
-                    resultPath = record[7],
-                    fieldCoordinate = record[8],
-                    resolverName = record[9],
-                    resolverType = ResolverType.valueOf(record[10]),
-                    resolutionRole = ResolutionRole.valueOf(record[11]),
-                    locus = ResolverLocus.valueOf(record[12]),
-                    stampClass = StampClass.valueOf(record[13]),
-                    listAncestorCount = record[14].toInt(),
-                    bindingSources = record[15]
+                    runId = collectionId,
+                    executionId = testCaseId.toString(),
+                    batchId = test.batchId,
+                    schemaId = test.schemaId,
+                    registryId = test.registryId,
+                    queryId = testCaseId.query,
+                    occurrenceId = record[3],
+                    resultPath = record[4],
+                    fieldCoordinate = record[5],
+                    resolverName = record[6],
+                    resolverType = ResolverType.valueOf(record[7]),
+                    resolutionRole = ResolutionRole.valueOf(record[8]),
+                    locus = ResolverLocus.valueOf(record[9]),
+                    stampClass = StampClass.valueOf(record[10]),
+                    listAncestorCount = record[11].toInt(),
+                    bindingSources = record[12]
                         .takeIf(String::isNotEmpty)
                         ?.split('|')
                         ?.map(ResolverBindingSource::valueOf)
                         ?.toSet()
                         ?: emptySet(),
-                    maxProviderPathDepth = record[16].takeIf(String::isNotEmpty)?.toInt(),
-                    maxArgumentPathDepth = record[17].toInt(),
-                    argumentState = ArgumentState.valueOf(record[18]),
-                    declaredOutputShape = DeclaredOutputShape.valueOf(record[19]),
-                    outputKind = OutputKind.valueOf(record[20]),
-                    objectFragment = ObjectFragmentShape.fromCsvValues((21 until header.size).map { record[it].toInt() }),
+                    maxProviderPathDepth = record[13].takeIf(String::isNotEmpty)?.toInt(),
+                    maxArgumentPathDepth = record[14].toInt(),
+                    argumentState = ArgumentState.valueOf(record[15]),
+                    declaredOutputShape = DeclaredOutputShape.valueOf(record[16]),
+                    outputKind = OutputKind.valueOf(record[17]),
+                    objectFragment = ObjectFragmentShape.fromCsvValues((18 until header.size).map { record[it].toInt() }),
                 )
             }
         }

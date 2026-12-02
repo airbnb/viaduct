@@ -145,8 +145,13 @@ class ResolverCoverageObjectFragmentTest : CorrectResolutionPostTestPolicy, Reso
     @Test
     fun `object-fragment shapes round trip through CSV`() {
         val csv = StringBuilder().also { ResolverCoverageCsv.write(measurement.rows, it) }.toString()
+        val collectionId = "csv-import"
+        val imported = ResolverCoverageCsv.read(csv.reader(), resolverCoverageCsvManifests(measurement.rows), collectionId)
 
-        assertEquals(measurement.rows, ResolverCoverageCsv.read(csv.reader()))
+        assertEquals(
+            measurement.rows.map { it.copy(runId = collectionId, executionId = it.test.testCaseId.toString()) },
+            imported,
+        )
     }
 
     private fun shapeOf(coordinate: String): ObjectFragmentShape = invoked(coordinate).map(ResolverCoverageRow::objectFragment).distinct().single()

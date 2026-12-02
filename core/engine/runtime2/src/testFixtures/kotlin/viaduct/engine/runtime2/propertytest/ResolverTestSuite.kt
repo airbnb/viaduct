@@ -157,7 +157,7 @@ private fun ResolverTestSuiteDefinition.unselectedRun(selected: ResolverTestCase
 /** A stored suite whose batch shards load one at a time instead of being generated during the test run. */
 class ResolverTestSuite private constructor(
     val definition: ResolverTestSuiteDefinition,
-    private val manifest: ResolverTestSuiteManifest,
+    val manifest: ResolverTestSuiteManifest,
     private val entries: Map<String, ByteArray>,
 ) {
     val batches: List<ResolverTestSuiteBatch>

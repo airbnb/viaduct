@@ -1,5 +1,6 @@
 package viaduct.engine.runtime2.resolution
 
+import org.apache.commons.csv.CSVFormat
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -873,17 +874,38 @@ class ResolverCoverageMeasurementTest {
             declaredOutputShape = DeclaredOutputShape.LIST,
             outputKind = OutputKind.ERROR,
         )
-        assertEquals(listOf(row), ResolverCoverageCsv.read(writeCsv(listOf(row)).reader()))
+        val rows = listOf(row, row.copy(occurrenceId = "second-occurrence"))
+        val csv = writeCsv(rows)
+        val collectionId = "csv-import"
+        val exportedRecords = CSVFormat.RFC4180.parse(csv.reader()).use { it.records }
+        val importedRows = ResolverCoverageCsv.read(csv.reader(), resolverCoverageCsvManifests(rows), collectionId)
+        assertEquals(
+            rows.map { it.copy(runId = collectionId, executionId = it.test.testCaseId.toString()) },
+            importedRows,
+        )
+        val header = exportedRecords.first().toList()
+        assertEquals(listOf("suite_id", "batch_id", "query_id"), header.take(3))
+        assertTrue(header.none { it in setOf("run_id", "execution_id", "schema_id", "registry_id") })
+        assertEquals(listOf("suite", "b001", "execution"), exportedRecords[1].toList().take(3))
+        assertEquals(
+            1,
+            ResolverCoverageMeasurement(
+                executions = listOf(CoverageExecution(collectionId, row.test.testCaseId.toString(), row.test)),
+                rows = importedRows,
+            ).bothSourcesOnOneOccurrence().tests
+        )
     }
 
     @Test
     fun `CSV round trip handles no rows`() {
-        assertEquals(emptyList<ResolverCoverageRow>(), ResolverCoverageCsv.read(writeCsv(emptyList()).reader()))
+        assertEquals(emptyList<ResolverCoverageRow>(), ResolverCoverageCsv.read(writeCsv(emptyList()).reader(), emptyList(), "csv-import"))
     }
 
     @Test
     fun `CSV reader rejects an unexpected header`() {
-        assertThrows(IllegalArgumentException::class.java) { ResolverCoverageCsv.read("wrong,header\n".reader()) }
+        assertThrows(IllegalArgumentException::class.java) {
+            ResolverCoverageCsv.read("wrong,header\n".reader(), emptyList(), "csv-import")
+        }
     }
 
     private fun workedExampleRows(): List<ResolverCoverageRow> =
@@ -1066,7 +1088,7 @@ private fun row(
     ResolverCoverageRow(
         runId = "run",
         executionId = execution,
-        batchId = "batch",
+        batchId = "suite/b001",
         schemaId = "schema",
         registryId = "registry",
         queryId = execution,

@@ -2,6 +2,8 @@
 
 Use this guide to record the saved test groups, read a new report, and decide what to change. A suite is a named group of saved test cases; a case is one test scenario. A resolver is the code that supplies a value for a GraphQL field.
 
+The occurrence CSV format changed with coverage model version 13, which is recorded with the report; readers reject the old header. Its first three columns are `suite_id`, batch-local `batch_id`, and `query_id`; together they reproduce the saved test address `<suite>/<batch>/<query>`. The CSV omits run and execution IDs because each saved address identifies one query execution in the exported collection. The caller supplies a collection ID when importing, and the reader gets schema and registry IDs from each batch manifest.
+
 ## Run the regular test
 
 The regular test path fully replays three representative suites and checks their resolver behavior plus CSV and JSON round trips. It does not replay every saved case.

@@ -58,7 +58,7 @@ class ResolverCoverageExtractionTest : CorrectResolutionPostTestPolicy, Resoluti
                 world,
                 "query { items { passive passiveError active consumer child { output dependency } } mixed(seed: 7) mixedAgain(seed: 7) multiDependency bad nullable(input: {values: [1, null]}) { active } nullableConsumer }",
             )
-            execution = CoverageExecution("fixture", "E1", CoverageTestId("fixture", "schema", "R1", "Q1"))
+            execution = CoverageExecution("fixture", "E1", CoverageTestId("fixture/b001", "schema", "R1", "Q1"))
             val records = observation.coverageRecords(execution)
             rows = records.occurrences
             dependencies = records.dependencies
@@ -198,7 +198,7 @@ class ResolverCoverageExtractionTest : CorrectResolutionPostTestPolicy, Resoluti
         runTest {
             val world = queryProviderWorld()
             val observation = resolveAndValidateObserved(world, "query { result }")
-            val execution = CoverageExecution("fixture", "query-provider", CoverageTestId("fixture", "schema", "R1", "Q-query-provider"))
+            val execution = CoverageExecution("fixture", "query-provider", CoverageTestId("fixture/b001", "schema", "R1", "Q-query-provider"))
             val records = observation.coverageRecords(execution)
             val measurement =
                 ResolverCoverageMeasurement(
@@ -253,7 +253,9 @@ class ResolverCoverageExtractionTest : CorrectResolutionPostTestPolicy, Resoluti
     @Test
     fun `runtime rows survive CSV round trip`() {
         val csv = StringBuilder().also { ResolverCoverageCsv.write(rows, it) }.toString()
-        assertEquals(rows, ResolverCoverageCsv.read(csv.reader()))
+        val collectionId = "csv-import"
+        val imported = ResolverCoverageCsv.read(csv.reader(), resolverCoverageCsvManifests(rows), collectionId)
+        assertEquals(rows.map { it.copy(runId = collectionId, executionId = it.test.testCaseId.toString()) }, imported)
     }
 
     @Test
@@ -261,7 +263,7 @@ class ResolverCoverageExtractionTest : CorrectResolutionPostTestPolicy, Resoluti
         runTest {
             val world = queryProviderWorld()
             val observation = resolveAndValidateObserved(world, "query { result }")
-            val execution = CoverageExecution("fixture", "query-fragment", CoverageTestId("fixture", "schema", "R1", "Q-query-fragment"))
+            val execution = CoverageExecution("fixture", "query-fragment", CoverageTestId("fixture/b001", "schema", "R1", "Q-query-fragment"))
             val occurrences = observation.coverageRecords(execution).occurrences
 
             assertTrue(occurrences.any { it.fieldCoordinate == "Query.consume" && it.resultPath.contains("queryFragment-") })
@@ -292,7 +294,7 @@ class ResolverCoverageExtractionTest : CorrectResolutionPostTestPolicy, Resoluti
                         override val operation = operation
                     }
                 observation.coverageRecords(
-                    CoverageExecution("fixture", "missing-observer", CoverageTestId("fixture", "schema", "R1", "Q1")),
+                    CoverageExecution("fixture", "missing-observer", CoverageTestId("fixture/b001", "schema", "R1", "Q1")),
                 )
             }
         }
@@ -305,7 +307,7 @@ class ResolverCoverageExtractionTest : CorrectResolutionPostTestPolicy, Resoluti
             val document =
                 "query { items { passive passiveError active consumer child { output dependency } } " +
                     "mixed(seed: 7) mixedAgain(seed: 7) multiDependency bad nullable(input: {values: [1, null]}) { active } nullableConsumer }"
-            val execution = CoverageExecution("fixture", "stable", CoverageTestId("fixture", "schema", "R1", "Q-stable"))
+            val execution = CoverageExecution("fixture", "stable", CoverageTestId("fixture/b001", "schema", "R1", "Q-stable"))
             val first = resolveAndValidateObserved(world, document).coverageRecords(execution)
             val second = resolveAndValidateObserved(world, document).coverageRecords(execution)
 

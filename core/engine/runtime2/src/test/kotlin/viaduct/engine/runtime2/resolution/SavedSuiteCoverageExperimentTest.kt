@@ -134,12 +134,16 @@ class SavedSuiteCoverageExperimentTest : CorrectResolutionPostTestPolicy, Resolu
                 "${definition.id} produced no invoked resolver occurrences",
             )
             val csv = StringBuilder().also { ResolverCoverageCsv.write(measurement.rows, it) }.toString()
-            val restoredRows = ResolverCoverageCsv.read(csv.reader())
+            val collectionId = "csv-import"
+            val restoredRows = ResolverCoverageCsv.read(csv.reader(), listOf(suite.manifest), collectionId)
             val report = measurement.report()
             val reportJson = StringBuilder().also { ResolverCoverageReportJson.write(report, it) }.toString()
             val restoredReport = ResolverCoverageReportJson.read(reportJson.reader())
 
-            assertEquals(measurement.rows, restoredRows)
+            assertEquals(
+                measurement.rows.map { it.copy(runId = collectionId, executionId = it.test.testCaseId.toString()) },
+                restoredRows,
+            )
             assertEquals(report, restoredReport)
 
             val metricSupport = report.metrics.associate { it.id to it.support.tests }
@@ -172,12 +176,16 @@ class SavedSuiteCoverageExperimentTest : CorrectResolutionPostTestPolicy, Resolu
             val measurement = measureSavedSuiteCoverage(suite, selectedCase = sampleCase)
             assertEquals(1, measurement.executions.size)
             val csv = StringBuilder().also { ResolverCoverageCsv.write(measurement.rows, it) }.toString()
-            val restoredRows = ResolverCoverageCsv.read(csv.reader())
+            val collectionId = "csv-import"
+            val restoredRows = ResolverCoverageCsv.read(csv.reader(), listOf(suite.manifest), collectionId)
             val report = measurement.report()
             val reportJson = StringBuilder().also { ResolverCoverageReportJson.write(report, it) }.toString()
             val restoredReport = ResolverCoverageReportJson.read(reportJson.reader())
 
-            assertEquals(measurement.rows, restoredRows)
+            assertEquals(
+                measurement.rows.map { it.copy(runId = collectionId, executionId = it.test.testCaseId.toString()) },
+                restoredRows,
+            )
             assertEquals(report, restoredReport)
 
             val metricSupport = report.metrics.associate { it.id to it.support.tests }

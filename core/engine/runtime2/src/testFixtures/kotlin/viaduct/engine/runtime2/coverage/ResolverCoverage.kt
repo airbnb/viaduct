@@ -1,5 +1,6 @@
 package viaduct.engine.runtime2.coverage
 
+import com.fasterxml.jackson.annotation.JsonIgnore
 import java.io.Reader
 import viaduct.engine.api.ResolverType
 import viaduct.engine.runtime2.arbitrary.Config
@@ -45,6 +46,17 @@ fun suiteBatchIdOf(coverageBatchId: String): String =
 
 /** Saved batch identity is suite-scoped; query IDs are batch-local, and each batch holds one registry. */
 data class CoverageTestId(val batchId: String, val schemaId: String, val registryId: String, val queryId: String) {
+    /** The stable saved-case address; content IDs remain available separately for manifest-based analysis. */
+    @get:JsonIgnore
+    val testCaseId: ResolverTestCaseId
+        get() {
+            val separator = batchId.indexOf('/')
+            require(separator > 0 && separator == batchId.lastIndexOf('/') && separator < batchId.lastIndex) {
+                "Coverage batch ID must include suite and batch: $batchId"
+            }
+            return ResolverTestCaseId(batchId.substring(0, separator), batchId.substring(separator + 1), queryId)
+        }
+
     companion object {
         fun from(
             testCaseId: ResolverTestCaseId,
