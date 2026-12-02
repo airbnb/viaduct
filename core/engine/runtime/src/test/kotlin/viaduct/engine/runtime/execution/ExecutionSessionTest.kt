@@ -10,6 +10,8 @@ import graphql.execution.ResultPath
 import graphql.execution.instrumentation.InstrumentationState
 import graphql.execution.instrumentation.SimplePerformantInstrumentation
 import graphql.execution.instrumentation.parameters.InstrumentationExecutionParameters
+import graphql.execution.instrumentation.parameters.InstrumentationExecutionStrategyParameters
+import graphql.schema.DataFetcher
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContainExactly
 import io.mockk.every
@@ -40,21 +42,78 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.Timeout
 import org.junit.jupiter.api.assertThrows
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import viaduct.engine.api.CompletedEntry
+import viaduct.engine.api.IncrementalEntry
 import viaduct.engine.api.IncrementalExecutionResult
 import viaduct.engine.api.IncrementalExecutionResult.Update
 import viaduct.engine.api.PendingEntry
 import viaduct.engine.api.instrumentation.IncrementalExecutionInstrumentationContext
+import viaduct.engine.api.instrumentation.ViaductInstrumentationBase
 import viaduct.engine.api.instrumentation.ViaductModernGJInstrumentation
 import viaduct.engine.api.spi.CoroutineInterop
 import viaduct.engine.runtime.context.DispatcherLocalContext
 import viaduct.engine.runtime.context.updateCompositeLocalContext
 import viaduct.engine.runtime.execution.ExecutionTestHelpers.createExecutionInput
 import viaduct.engine.runtime.execution.ExecutionTestHelpers.createSchema
+import viaduct.engine.runtime.execution.ExecutionTestHelpers.createViaductGraphQL
 import viaduct.engine.runtime.execution.ExecutionTestHelpers.runExecutionTest
 
 @Timeout(10)
 class ExecutionSessionTest {
+    @ParameterizedTest
+    @ValueSource(booleans = [false, true])
+    fun `pruned unresolved work does not delay the final response`(keepHealthyGroup: Boolean): Unit =
+        runExecutionTest<Unit> {
+            val unresolved = CompletableFuture<String?>()
+            val schema = createSchema(
+                "type Query { viewer: Viewer } type Viewer { id: ID name: String bio: String }",
+                mapOf(
+                    "Query" to mapOf("viewer" to DataFetcher { mapOf("id" to "viewer") }),
+                    "Viewer" to mapOf("name" to DataFetcher { unresolved }, "bio" to DataFetcher { "bio" }),
+                ),
+            )
+            val prune = object : ViaductInstrumentationBase() {
+                override fun instrumentExecutionGroupResult(
+                    result: ExecutionResult,
+                    parameters: InstrumentationExecutionStrategyParameters,
+                    state: InstrumentationState?
+                ): ExecutionResult =
+                    if (parameters.executionStrategyParameters.path.isRootPath) {
+                        result.transform { it.data(checkNotNull(result.getData<Map<String, Any?>>()) + ("failed" to null)) }
+                    } else {
+                        result
+                    }
+            }
+            val engine = createViaductGraphQL(schema, instrumentations = listOf(prune.asStandardInstrumentation()))
+            val healthy = if (keepHealthyGroup) "healthy: viewer { id ... @defer { bio } }" else ""
+            val input = createExecutionInput(
+                schema,
+                "{ failed: viewer { id ... @defer { name } } $healthy }",
+                incrementalExecution = true,
+            )
+            val result = engine.executeAsync(input).await()
+            try {
+                if (!keepHealthyGroup) {
+                    assertFalse(result is IncrementalExecutionResult)
+                    assertEquals(mapOf("failed" to null), result.getData<Map<String, Any?>>())
+                    return@runExecutionTest
+                }
+                result as IncrementalExecutionResult
+                val updates = result.updates.toList()
+
+                assertEquals(mapOf("failed" to null, "healthy" to mapOf("id" to "viewer")), result.getData<Map<String, Any?>>())
+                assertEquals(listOf(listOf("healthy")), result.pending.map { it.path.toList() })
+                val data = updates.flatMap { it.incremental }.filterIsInstance<IncrementalEntry.Object>().map { it.data }
+                data.shouldContainExactly(mapOf("bio" to "bio"))
+                assertFalse(updates.last().hasNext)
+            } finally {
+                (result as? IncrementalExecutionResult)?.cancel()
+                unresolved.cancel(false)
+            }
+        }
+
     private fun observedSession(context: IncrementalExecutionInstrumentationContext) = ExecutionSession { context }
 
     private fun observer(

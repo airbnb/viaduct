@@ -13,6 +13,7 @@ object YieldIncrementalResults {
         parameters: ExecutionParameters,
         initialResult: ExecutionResult,
         work: Work,
+        cancelResolution: () -> Unit = {},
     ): ExecutionResult {
         if (work.tasks.isEmpty()) return initialResult
 
@@ -22,7 +23,10 @@ object YieldIncrementalResults {
             pending = GetPendingEntries(parameters, queue.initialGroups),
             hasNext = true,
             updates = MapIncrementalWorkEventsToResponseEvent(parameters, queue.events),
-            cancelExecution = queue::cancel,
+            cancelExecution = {
+                queue.cancel()
+                cancelResolution()
+            },
         )
     }
 }

@@ -13,6 +13,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.supervisorScope
 import viaduct.engine.runtime.EngineExecutionContextExtensions.incrementalExecutionEnabled
+import viaduct.engine.runtime.RequestScopeCancellationException
 import viaduct.engine.runtime.execution.ViaductExecutionStrategy.Companion.buildExecutionResult
 import viaduct.utils.slf4j.ifDebug
 import viaduct.utils.slf4j.logger
@@ -34,6 +35,7 @@ fun interface ExecuteRootSelectionSet {
             parameters: ExecutionParameters,
             fieldCompletionResult: Result<FieldCompletionResult>,
             errors: List<GraphQLError>,
+            cancelResolution: () -> Unit = {},
         ): ExecutionResult {
             val original = buildExecutionResult(fieldCompletionResult, errors)
             val originalWork = fieldCompletionResult.getOrNull()?.work ?: Work.empty
@@ -50,9 +52,10 @@ fun interface ExecuteRootSelectionSet {
             val result = original.transform { it.data(completed.data).errors(completed.errors) }
             val work = originalWork.retainForData(original.getData(), completed.data, parameters.path)
             return if (completed.data == null || work.tasks.isEmpty()) {
+                cancelResolution()
                 result
             } else {
-                YieldIncrementalResults(parameters, result, work)
+                YieldIncrementalResults(parameters, result, work, cancelResolution)
             }
         }
     }
@@ -72,7 +75,7 @@ private class ExecuteRootSelectionSetImpl(
         val objectType = parameters.executionStepInfo.type as GraphQLObjectType
         val operation = parameters.executionContext.operationDefinition
 
-        CoroutineScope(currentCoroutineContext()).launch {
+        val resolution = CoroutineScope(currentCoroutineContext()).launch {
             supervisorScope {
                 val (_, duration) = measureTimedValue {
                     fieldResolver.fetchObject(objectType, parameters, executionMode = executionMode).await()
@@ -91,7 +94,10 @@ private class ExecuteRootSelectionSetImpl(
             debug("Took $duration to complete query: ${operation.operation.name}.")
         }
         val (result, resultDuration) = measureTimedValue {
-            ExecuteRootSelectionSet.buildExecutionResults(parameters, queryResult, parameters.errorAccumulator.toList())
+            ExecuteRootSelectionSet.buildExecutionResults(parameters, queryResult, parameters.errorAccumulator.toList()) {
+                // The request owns the coordinator until delivery has no more work for it.
+                resolution.cancel(RequestScopeCancellationException("Deferred delivery finished. Cleaning up root resolution."))
+            }
         }
         log.ifDebug {
             debug("Took $resultDuration to build execution result stream: ${operation.operation.name}.")
