@@ -246,9 +246,46 @@ class EngineResultTest {
                 schema.requireObjectField("Query", "required"),
                 emptyMap(),
             )
-        assertFailsWith<IllegalArgumentException> {
+        val nullFailure = assertFailsWith<IllegalArgumentException> {
             ObjectEngineResult.of(schema.requireQueryTypeDef(), mapOf(key to null))
         }
+        assertEquals("Non-null field Query/required resolved to null", nullFailure.message)
+
+        val typeFailure = assertFailsWith<IllegalArgumentException> {
+            ObjectEngineResult.of(schema.requireQueryTypeDef(), mapOf(key to 42))
+        }
+        assertEquals("Query/required result does not conform to ! String", typeFailure.message)
+    }
+
+    @Test
+    fun `deferred field values report null violations before publication`() {
+        val key = schema.key("Query", "required")
+        val result = ObjectEngineResult.of(schema.requireQueryTypeDef(), mutable = true)
+        val cell = result.reserveCell(key)
+        cell.setActivated(true)
+        val writer = cell.value.claim()
+
+        val failure = assertFailsWith<IllegalArgumentException> { writer.complete(null) }
+
+        assertEquals("Non-null field Query/required resolved to null", failure.message)
+        assertFalse(writer.isCompleted)
+        writer.complete("valid")
+        assertEquals("valid", cell.value.get())
+    }
+
+    @Test
+    fun `non-null validation preserves nullable fields and explicit error results`() {
+        val nullableKey = schema.key("Query", "value")
+        val requiredKey = schema.key("Query", "required")
+        val error = ErrorEngineResult.of(EngineErrorData.of())
+
+        val result = ObjectEngineResult.of(
+            schema.requireQueryTypeDef(),
+            mapOf(nullableKey to null, requiredKey to error),
+        )
+
+        assertNull(result.getCell(nullableKey).value.get())
+        assertSame(error, result.getCell(requiredKey).value.get())
     }
 
     @Test

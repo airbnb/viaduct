@@ -1149,8 +1149,12 @@ private fun validateObjectValue(
         }
     }
     require(value.conformsToResultSchemaType(field.field.outputType)) {
-        "${field.field.containingDef.name}/${field.field.name} result does not conform to " +
-            field.field.type
+        if (value == null) {
+            "Non-null field ${field.field.containingDef.name}/${field.field.name} resolved to null"
+        } else {
+            "${field.field.containingDef.name}/${field.field.name} result does not conform to " +
+                field.field.type
+        }
     }
 }
 
