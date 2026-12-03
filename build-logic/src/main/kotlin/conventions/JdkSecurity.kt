@@ -20,7 +20,9 @@ fun requirePatchedJdk(
         throw GradleException(
             "Unpatched build JDK $runtimeVersion at $installation; install JDK $minimum or later " +
                 "in this release line for the Java4Shell and compromised-CA fixes. " +
-                "Gradle's daemon JDK and testJavaVersion do not upgrade installed toolchains."
+                "Gradle's daemon JDK and testJavaVersion do not upgrade installed toolchains. " +
+                "If Gradle does not detect the new JDK, pass -Porg.gradle.java.installations.paths=<jdk-home> " +
+                "-Porg.gradle.java.installations.auto-detect=false, or set them in ~/.gradle/gradle.properties."
         )
     }
 }

@@ -2,7 +2,6 @@
 
 package viaduct.engine.runtime2.propertytest
 
-import java.nio.file.Files
 import java.nio.file.Path
 import kotlinx.coroutines.runBlocking
 import viaduct.engine.runtime2.arbitrary.ResolverTestBatch
@@ -30,18 +29,13 @@ object ResolverTestSuiteMaterializer {
             .filter { definition -> selectedIds.isEmpty() || definition.id in selectedIds }
             .forEach { definition ->
                 when {
-                    !stored(resourcesRoot, definition) || regenerate -> materialize(resourcesRoot, definition)
+                    !isResolverTestSuiteStored(resourcesRoot, definition) || regenerate -> materialize(resourcesRoot, definition)
                     definition.id in selectedIds ->
                         throw IllegalArgumentException("Resolver test suite ${definition.id} is already stored; pass $REGENERATE_FLAG to replace its batches")
                     else -> println("Keeping stored resolver test suite ${definition.id}")
                 }
             }
     }
-
-    private fun stored(
-        resourcesRoot: Path,
-        definition: ResolverTestSuiteDefinition,
-    ): Boolean = Files.exists(resourcesRoot.resolve(suiteArchiveResource(definition.id)))
 
     fun materialize(
         resourcesRoot: Path,

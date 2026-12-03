@@ -3,6 +3,9 @@
 package viaduct.engine.runtime2.coverage
 
 import java.nio.file.Path
+import java.util.concurrent.Callable
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.Executors
 import kotlinx.coroutines.runBlocking
 import viaduct.engine.runtime2.arbitrary.GeneratorConfigData
 import viaduct.engine.runtime2.arbitrary.generateResolverTestBatches
@@ -12,6 +15,7 @@ import viaduct.engine.runtime2.propertytest.ResolverTestSuiteGeneration
 import viaduct.engine.runtime2.propertytest.StoredBatchFeature
 import viaduct.engine.runtime2.propertytest.batchesUsing
 import viaduct.engine.runtime2.propertytest.configDrift
+import viaduct.engine.runtime2.propertytest.isResolverTestSuiteStored
 import viaduct.engine.runtime2.propertytest.poolBatchOf
 import viaduct.engine.runtime2.propertytest.workspaceRelativePath
 import viaduct.engine.runtime2.resolution.ResolutionDispatcherFactory
@@ -21,6 +25,7 @@ import viaduct.engine.runtime2.resolution.configuredResolutionThreadCount
 object ResolverTestSuiteMaintenance {
     private const val USAGE =
         "Usage: ResolverTestSuiteMaintenance <resources-root> drop-using <feature> <suite-id>\n" +
+            "       ResolverTestSuiteMaintenance <resources-root> drop-using <feature> --all [--dry-run]\n" +
             "       ResolverTestSuiteMaintenance <resources-root> add <suite-id> --seed <n> --schemas <S> [--without <feature>]"
 
     @JvmStatic
@@ -29,8 +34,15 @@ object ResolverTestSuiteMaintenance {
         val resourcesRoot = workspaceRelativePath(args[0])
         when (args[1]) {
             "drop-using" -> {
-                require(args.size == 4) { USAGE }
-                dropUsing(resourcesRoot, StoredBatchFeature.byId(args[2]), ResolverTestSuiteDefinition.byId(args[3]))
+                val feature = StoredBatchFeature.byId(args[2])
+                when (val rest = args.drop(3)) {
+                    listOf("--all") -> dropUsingAll(resourcesRoot, feature)
+                    listOf("--all", "--dry-run") -> dropUsingAll(resourcesRoot, feature, dryRun = true)
+                    else -> {
+                        require(rest.size == 1) { USAGE }
+                        dropUsing(resourcesRoot, feature, ResolverTestSuiteDefinition.byId(rest.single()))
+                    }
+                }
             }
             "add" -> {
                 val options = args.drop(3).chunkedOptions()
@@ -54,16 +66,92 @@ object ResolverTestSuiteMaintenance {
         feature: StoredBatchFeature,
         definition: ResolverTestSuiteDefinition,
     ) {
-        // Dropping reads only stored inputs, so it works on a suite whose definition already changed.
-        val suite = ResolverTestSuite.load(definition, resourcesRoot, checkConfigDrift = false)
-        val affected = suite.batchesUsing(feature)
-        println("${definition.id}: ${affected.size} of ${suite.batches.size} batches use ${feature.id}: ${affected.ifEmpty { listOf("none") }.joinToString()}")
-        if (affected.isEmpty()) return
-        require(affected.size < suite.batches.size) {
+        val drop = planDrop(resourcesRoot, feature, definition)
+        println(drop.summary)
+        if (drop.affected.isEmpty()) return
+        require(!drop.dropsEveryBatch) {
             "Every ${definition.id} batch uses ${feature.id}, so no batch survives; choose a new suite from a fresh pool instead"
         }
-        suite.retaining(suite.batches.map { it.id } - affected.toSet()).writeTo(resourcesRoot)
+        drop.write(resourcesRoot)
     }
+
+    /** Plans the drop in every stored suite before writing any, so a suite that would lose every batch leaves all suites unchanged. */
+    fun dropUsingAll(
+        resourcesRoot: Path,
+        feature: StoredBatchFeature,
+        dryRun: Boolean = false,
+        definitions: List<ResolverTestSuiteDefinition> = ResolverTestSuiteDefinition.entries,
+    ): List<SuiteDrop> {
+        val stored = definitions.filter { isResolverTestSuiteStored(resourcesRoot, it) }
+        val drops = inParallel(stored) { planDrop(resourcesRoot, feature, it) }
+        drops.forEach { println(it.summary) }
+        val affected = drops.filter { it.affected.isNotEmpty() }
+        println("${feature.id}: ${affected.size} of ${drops.size} stored suites use it; ${affected.sumOf { it.affected.size }} of ${drops.sumOf { it.batchCount }} batches")
+        val emptied = drops.filter(SuiteDrop::dropsEveryBatch)
+        val emptiedMessage = "Every batch of ${emptied.joinToString { it.definition.id }} uses ${feature.id}, so no batch survives"
+        if (dryRun) {
+            if (emptied.isNotEmpty()) println("$emptiedMessage; a drop would change no suite")
+            return drops
+        }
+        require(emptied.isEmpty()) {
+            "$emptiedMessage; no suite was changed. Choose new suites from fresh pools for those, or pass the others one at a time"
+        }
+        inParallel(affected) { it.write(resourcesRoot) }
+        return drops
+    }
+
+    /** The batches of one stored suite that use [feature]; it keeps only their IDs, so planning every suite holds no archive in memory. */
+    data class SuiteDrop(
+        val definition: ResolverTestSuiteDefinition,
+        val feature: StoredBatchFeature,
+        val batchCount: Int,
+        val affected: List<String>,
+    ) {
+        val dropsEveryBatch: Boolean get() = affected.isNotEmpty() && affected.size == batchCount
+
+        val summary: String get() = "${definition.id}: ${affected.size} of $batchCount batches use ${feature.id}: ${affected.ifEmpty { listOf("none") }.joinToString()}"
+
+        internal fun write(resourcesRoot: Path) {
+            val suite = loadStored(resourcesRoot, definition)
+            suite.retaining(suite.batches.map { it.id } - affected.toSet()).writeTo(resourcesRoot)
+        }
+    }
+
+    private fun planDrop(
+        resourcesRoot: Path,
+        feature: StoredBatchFeature,
+        definition: ResolverTestSuiteDefinition,
+    ): SuiteDrop {
+        val suite = loadStored(resourcesRoot, definition)
+        return SuiteDrop(definition, feature, suite.batches.size, suite.batchesUsing(feature))
+    }
+
+    // Dropping reads only stored inputs, so it works on a suite whose definition already changed.
+    private fun loadStored(
+        resourcesRoot: Path,
+        definition: ResolverTestSuiteDefinition,
+    ): ResolverTestSuite = ResolverTestSuite.load(definition, resourcesRoot, checkConfigDrift = false)
+
+    // Each suite is read whole into memory, so a few at a time keep the 4 GB maintenance heap sufficient.
+    private fun <T, R> inParallel(
+        items: List<T>,
+        action: (T) -> R,
+    ): List<R> {
+        val pool = Executors.newFixedThreadPool(MAX_PARALLEL_SUITES)
+        return try {
+            pool.invokeAll(items.map { item -> Callable { action(item) } }).map { future ->
+                try {
+                    future.get()
+                } catch (e: ExecutionException) {
+                    throw e.cause ?: e
+                }
+            }
+        } finally {
+            pool.shutdownNow()
+        }
+    }
+
+    private const val MAX_PARALLEL_SUITES = 4
 
     /** Writes the suite with a new generation holding the pool batches [selectCoverageBatches] adds, and returns that selection. */
     fun add(

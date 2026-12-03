@@ -25,6 +25,7 @@ class JdkSecurityTest {
             }
             assertTrue(error.message!!.contains("/cached/jdk"))
             assertTrue(error.message!!.contains("install JDK"))
+            assertTrue(error.message!!.contains("-Porg.gradle.java.installations.paths=<jdk-home>"), error.message)
         }
     }
 

@@ -543,6 +543,11 @@ fun suiteArchiveResource(
     part: Int = 1,
 ): String = "$RESOLVER_TEST_SUITES_RESOURCE_ROOT/$suiteId" + (if (part == 1) "" else ".part$part") + ".zip"
 
+fun isResolverTestSuiteStored(
+    resourcesRoot: Path,
+    definition: ResolverTestSuiteDefinition,
+): Boolean = Files.exists(resourcesRoot.resolve(suiteArchiveResource(definition.id)))
+
 // Keeps each checked-in part under git.musta.ch's recommended 5 MB file size.
 const val RESOLVER_TEST_SUITE_PART_BYTES = 4_500_000
 

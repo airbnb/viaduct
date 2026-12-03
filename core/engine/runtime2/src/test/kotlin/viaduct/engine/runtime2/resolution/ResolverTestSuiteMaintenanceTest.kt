@@ -27,6 +27,7 @@ import viaduct.engine.runtime2.propertytest.withGenerationConfig
 
 class ResolverTestSuiteMaintenanceTest {
     private val definition = ResolverTestSuiteDefinition.OBJECT_FRAGMENT
+    private val suites = listOf(definition, ResolverTestSuiteDefinition.NODE)
 
     @Test
     fun `dropping a feature removes only the batches that use it and refuses to remove every batch`() {
@@ -47,6 +48,38 @@ class ResolverTestSuiteMaintenanceTest {
         assertEquals(survivors, dropped.batches.map { it.id })
         val keptEntries = setOf(MANIFEST_ENTRY) + dropped.batches.map { sdlEntry(it.schema) } + dropped.batches.map { shardEntry(it.id) }
         assertEquals(keptEntries, root.archiveEntries().keys, "the written archive must hold only the surviving shards and the schemas they use")
+    }
+
+    @Test
+    fun `dropping across suites writes nothing on a dry run or when a suite would lose every batch`() {
+        val root = storedCopy(definitions = suites)
+        val before = root.archiveEntries(suites)
+
+        val dryRun = ResolverTestSuiteMaintenance.dropUsingAll(root, StoredBatchFeature.LIST_OUTPUTS, dryRun = true, definitions = suites)
+        val afterDryRun = root.archiveEntries(suites)
+        val refused = assertThrows(IllegalArgumentException::class.java) { ResolverTestSuiteMaintenance.dropUsingAll(root, StoredBatchFeature.LIST_OUTPUTS, definitions = suites) }
+
+        assertTrue(dryRun.single { it.definition == definition }.dropsEveryBatch, "a dry run must report a suite that would lose every batch")
+        assertEquals(before, afterDryRun, "a dry run rewrote a suite")
+        assertTrue(refused.message.orEmpty().contains(definition.id), refused.message)
+        assertTrue(refused.message.orEmpty().contains("no suite was changed"), refused.message)
+        assertEquals(before, root.archiveEntries(suites), "a refused drop rewrote a suite")
+    }
+
+    @Test
+    fun `dropping across suites skips unstored suites and removes the batches each stored suite uses`() {
+        val root = storedCopy(definitions = suites)
+        val feature = StoredBatchFeature.ABSTRACT_TYPE_RESOLVER_FRAGMENTS
+        val originals = suites.associateWith { ResolverTestSuite.load(it) }
+
+        val drops = ResolverTestSuiteMaintenance.dropUsingAll(root, feature, definitions = suites + ResolverTestSuiteDefinition.EMPTY_OBJECT_FRAGMENT)
+
+        assertEquals(suites, drops.map { it.definition })
+        assertEquals(suites.map { originals.getValue(it).batchesUsing(feature) }, drops.map { it.affected })
+        assertTrue(drops.any { it.affected.isNotEmpty() }, "a suite must use ${feature.id} for this test to check the drop")
+        drops.forEach { drop ->
+            assertEquals(originals.getValue(drop.definition).batches.map { it.id } - drop.affected.toSet(), ResolverTestSuite.load(drop.definition, root).batches.map { it.id })
+        }
     }
 
     @Test
@@ -118,11 +151,20 @@ class ResolverTestSuiteMaintenanceTest {
         assertTrue(reused.message.orEmpty().contains("generation g1 already used seed $seed"), reused.message)
     }
 
-    private fun storedCopy(batches: Int? = null): Path =
+    private fun storedCopy(
+        batches: Int? = null,
+        definitions: List<ResolverTestSuiteDefinition> = listOf(definition),
+    ): Path =
         Files.createTempDirectory("resolver-test-suite-maintenance").also { root ->
-            val stored = ResolverTestSuite.load(definition)
-            (if (batches == null) stored else stored.retaining(stored.batches.take(batches).map { it.id })).writeTo(root)
+            definitions.forEach { suite ->
+                val stored = ResolverTestSuite.load(suite)
+                (if (batches == null) stored else stored.retaining(stored.batches.take(batches).map { it.id })).writeTo(root)
+            }
         }
 
     private fun Path.archiveEntries(): Map<String, ByteArray> = readResolverTestSuiteParts(definition.id, this)
+
+    // Lists compare by content where ByteArrays would compare by identity.
+    private fun Path.archiveEntries(definitions: List<ResolverTestSuiteDefinition>): Map<String, Map<String, List<Byte>>> =
+        definitions.associate { suite -> suite.id to readResolverTestSuiteParts(suite.id, this).mapValues { it.value.toList() } }
 }

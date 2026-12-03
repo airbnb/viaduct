@@ -48,6 +48,7 @@ internal data class GeneratedFieldCheckerCoverageSnapshot(
     val generated: Set<GeneratedFieldCheckerCoverageSignature>,
     val activated: Set<GeneratedFieldCheckerCoverageSignature>,
     val activatedApplications: Map<GeneratedFieldCheckerCoverageSignature, Int>,
+    val withheld: Set<GeneratedFieldCheckerCoverageSignature>,
 ) {
     init {
         require(generated.containsAll(activated)) {
@@ -66,6 +67,8 @@ class GeneratedFieldCheckerCoverage(
         GeneratedFieldCheckerCoverageSignature.entries.associateWithTo(linkedMapOf()) { 0 }
     private val activatedApplications =
         GeneratedFieldCheckerCoverageSignature.entries.associateWithTo(linkedMapOf()) { 0 }
+    private val withheldCases =
+        GeneratedFieldCheckerCoverageSignature.entries.associateWithTo(linkedMapOf()) { 0 }
 
     fun record(
         registry: ArbitraryRegistry,
@@ -77,6 +80,7 @@ class GeneratedFieldCheckerCoverage(
         snapshot.activatedApplications.forEach { (signature, count) ->
             activatedApplications.increment(signature, count)
         }
+        snapshot.withheld.forEach { signature -> if (signature !in snapshot.generated) withheldCases.increment(signature) }
     }
 
     fun requireCovered(
@@ -87,13 +91,7 @@ class GeneratedFieldCheckerCoverage(
         val missingActivated = required.filterTo(linkedSetOf()) { activatedCases.getValue(it) == 0 }
         run.requireCoverage(
             missingGenerated.isEmpty() && missingActivated.isEmpty(),
-            buildString {
-                append("Generated field-checker profile missed required coverage signatures")
-                if (missingGenerated.isNotEmpty()) append("; not generated=$missingGenerated")
-                if (missingActivated.isNotEmpty()) append("; not activated=$missingActivated")
-                append("; ")
-                append(summary())
-            },
+            missedFieldCheckerCoverageMessage(mode, missingGenerated, missingActivated, withheldCases, summary()),
         )
     }
 
@@ -103,11 +101,38 @@ class GeneratedFieldCheckerCoverage(
             "activatedApplications=$activatedApplications"
 }
 
+/** Names the missed signatures, and those that [mode] withholds by installing no checker on the only coordinates that carry them. */
+fun missedFieldCheckerCoverageMessage(
+    mode: GeneratedFieldCheckerMode,
+    missingGenerated: Set<GeneratedFieldCheckerCoverageSignature>,
+    missingActivated: Set<GeneratedFieldCheckerCoverageSignature>,
+    withheldCases: Map<GeneratedFieldCheckerCoverageSignature, Int>,
+    summary: String,
+): String =
+    buildString {
+        append("Generated field-checker profile missed required coverage signatures")
+        if (missingGenerated.isNotEmpty()) append("; not generated=$missingGenerated")
+        if (missingActivated.isNotEmpty()) append("; not activated=$missingActivated")
+        val withheld = missingGenerated.filter { withheldCases.getOrDefault(it, 0) > 0 }
+        if (withheld.isNotEmpty()) {
+            append("; withheld by $mode=")
+            append(withheld.joinToString(prefix = "[", postfix = "]") { "$it in ${withheldCases.getValue(it)} cases" })
+            append(
+                " (each occurs only at generated checker coordinates $mode leaves without a checker; " +
+                    "ArbitraryRegistry.generatedFieldCheckerCoordinates chooses them, so restore an installed witness there " +
+                    "rather than topping up the suite)",
+            )
+        }
+        append("; ")
+        append(summary)
+    }
+
 private fun ArbitraryRegistry.fieldCheckerCoverage(
     mode: GeneratedFieldCheckerMode,
     observation: GeneratedCaseObservation,
 ): GeneratedFieldCheckerCoverageSnapshot {
     val installedCheckerCoordinates = generatedFieldCheckerCoordinates(mode)
+    val uncheckedCoordinates = generatedFieldCheckerCoordinates - installedCheckerCoordinates
     val generated =
         installedCheckerCoordinates
             .flatMapTo(linkedSetOf()) { sourceField -> generatedCheckerSignatures(sourceField) }
@@ -189,7 +214,7 @@ private fun ArbitraryRegistry.fieldCheckerCoverage(
                 ) {
                     add(GeneratedFieldCheckerCoverageSignature.CHECKER_DENIAL)
                 }
-                if ((generatedFieldCheckerCoordinates - installedCheckerCoordinates).isNotEmpty()) {
+                if (uncheckedCoordinates.isNotEmpty()) {
                     add(GeneratedFieldCheckerCoverageSignature.RESOLVER_WITHOUT_CHECKER)
                 }
             }
@@ -335,6 +360,7 @@ private fun ArbitraryRegistry.fieldCheckerCoverage(
         generated = generated,
         activated = activatedApplications.keys,
         activatedApplications = activatedApplications,
+        withheld = uncheckedCoordinates.flatMapTo(linkedSetOf()) { generatedCheckerSignatures(it) },
     )
 }
 
