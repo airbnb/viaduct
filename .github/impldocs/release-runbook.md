@@ -165,7 +165,7 @@ Demo apps have `gradle.properties` files with a `viaductVersion` property that *
 
 During the team meeting, a release manager is selected for the week.
 
-> **Before every push to `release/v${RELEASE_VER}`:** confirm no release is running. The `release.yml` jobs that build, publish and push demo apps check out the branch by name, so a push during a run can mix commits. This must print nothing (a run can also be `queued` or `waiting`, not only `in_progress`):
+> **Before every push to `release/v${RELEASE_VER}`:** confirm no release is running. `publish-branch.yml` builds and publishes the commit the branch points at when it starts, and `push-demoapps` copies that commit. A push during a run still leaves the release branch ahead of what was published and tagged. This must print nothing (a run can also be `queued` or `waiting`, not only `in_progress`):
 >
 > ```bash
 > gh run list --repo airbnb/viaduct --workflow=release.yml --limit 20 \
@@ -412,7 +412,7 @@ cat VERSION                                   # unchanged
 git push origin release/v${RELEASE_VER}
 ```
 
-Then re-run [Step 4](#4-validate-build), the inspection and the [rehearsal](#pre-publication-rehearsal) on the new head, and continue with the publish step you were on.
+Then re-run [Step 4](#4-validate-build), the inspection and the [rehearsal](#pre-publication-rehearsal) on the new head, and continue with the publish step you were on. If a `release.yml` run failed before publishing, dispatch it again: a re-run of its failed jobs builds the commit that run pinned, not the new head.
 
 ### Pre-publication rehearsal
 
@@ -670,7 +670,7 @@ gh run list --workflow=release.yml --repo airbnb/viaduct --limit 3
 
 A run takes about 1h10–1h30.
 
-The run lists main's SHA as its head because it is dispatched from main; `publish-branch.yml` checks out `release/v${RELEASE_VER}` to build and publish.
+The run lists main's SHA as its head because it is dispatched from main; `publish-branch.yml` builds and publishes the commit `release/v${RELEASE_VER}` points at when it starts.
 
 The workflow runs these steps in sequence:
 
@@ -769,6 +769,17 @@ The release branch must exist before triggering `release.yml`. Create it in Step
 
 The version has already been released. If this was a mistake, contact the team before proceeding.
 
+If `gh release view v${RELEASE_VER} --repo airbnb/viaduct` fails, a run created the tag but not the GitHub release, and that run was re-run with "Re-run all jobs". Re-running it again stops here too, so check the tag by hand and publish the release. `<RUN_ID>` is the run that created the tag, not a later run that stopped here. `gh run view <RUN_ID> --repo airbnb/viaduct --attempt <N>` lists an attempt's annotations: start from the latest attempt and go down until one shows `Commit to publish`.
+
+```bash
+gh run view <RUN_ID> --repo airbnb/viaduct --attempt <N> | grep -o 'Commit to publish [0-9a-f]\{40\}'
+gh api repos/airbnb/viaduct/git/ref/tags/v${RELEASE_VER} --jq .object.sha   # must match the line above
+gh release create v${RELEASE_VER} --repo airbnb/viaduct --verify-tag \
+  --title "Release ${RELEASE_VER}" --notes-file /tmp/release-v${RELEASE_VER}-changelog.md --latest
+```
+
+If the two SHAs differ, stop and ask the team.
+
 ### `release.yml` preflight fails — invalid RC/final inputs
 
 Exactly one mode must be selected:
@@ -788,20 +799,19 @@ If `release.yml` fails in a job after `publish` succeeded (`push-demoapps`, `wai
 gh run rerun <RUN_ID> --repo airbnb/viaduct --failed
 ```
 
+A re-run of failed jobs builds the commit the run pinned, not the branch head.
+
 If `publish` itself failed after part of the upload (e.g., Plugin Portal succeeded but Maven Central failed), investigate before re-running: the publish tasks do not skip versions that are already uploaded, so a re-run can fail on the part that succeeded. For an RC, the re-run stops at `Refuse to overwrite a published release candidate`, so move to the next RC number; see below.
 
 ### `create-release` fails after creating the tag
 
-`create-release` creates the `v${RELEASE_VER}` tag first and then the GitHub release, so re-running the job fails on the tag that already exists. Check that the tag points at the release branch head, then publish the release directly:
+Re-run the failed jobs:
 
 ```bash
-gh api repos/airbnb/viaduct/git/ref/tags/v${RELEASE_VER} --jq .object.sha
-gh api repos/airbnb/viaduct/branches/release/v${RELEASE_VER} --jq .commit.sha   # must match the line above
-gh release create v${RELEASE_VER} --repo airbnb/viaduct --verify-tag \
-  --title "Release ${RELEASE_VER}" --notes-file /tmp/release-v${RELEASE_VER}-changelog.md --latest
+gh run rerun <RUN_ID> --repo airbnb/viaduct --failed
 ```
 
-If the two SHAs differ, stop and ask the team.
+Use the failed-jobs re-run, not "Re-run all jobs": a full re-run stops at `preflight`, because the tag exists. `create-release` keeps a `v${RELEASE_VER}` tag that already points at the commit the run published, and a GitHub release that already exists. If the tag points at another commit, the job fails and names both: stop and ask the team. The release branch may have moved past the published commit since the run started; that does not matter here.
 
 ### RC publication fails partway through
 
@@ -827,9 +837,9 @@ The error names each URL that did not return `404`. A `200` means that RC versio
 
 ### `Derive the published coordinates` fails
 
-This step runs in `publish` before anything is pushed, so Maven Central and the Plugin Portal are untouched and no cleanup is needed. Either a build configuration failure, or `if-no-files-found: error` on a derivation that produced nothing. Reproduce with `./gradlew writePublishedCoordinates` at the release SHA.
+This step runs in `publish` before anything is pushed, so Maven Central and the Plugin Portal are untouched and no cleanup is needed. Either a build configuration failure, or `if-no-files-found: error` on a derivation that produced nothing. Reproduce with `./gradlew writePublishedCoordinates` at the commit in the `Commit to publish` notice of the attempt that ran `validate`.
 
-A release branch cut before this step existed does not carry the task. Cherry-pick it onto the branch before releasing from it.
+A release branch cut before this step existed does not carry the task. Cherry-pick it onto the branch as in [Fix the branch before publishing](#fix-the-branch-before-publishing), then dispatch `release.yml` again.
 
 ### `wait-for-new-artifacts` fails
 
@@ -838,7 +848,7 @@ Artifacts are already on Maven Central, but no tag or GitHub release exists yet.
 - **`not visible after 30m of polling`** — the error names each missing `.pom` URL and its last HTTP status. A `429` or `503` means retry. A persistent `404` means that coordinate is not on the CDN: either the derivation lists something the release does not publish, or the publication dropped it.
 - **`no coordinates found` / `no '<repository>' coordinates found`** — the `published-coordinates` artifact arrived with nothing the probe could use. The derivation itself runs in `publish`, so this points at the artifact hand-off rather than at the Gradle task.
 - **A signature error** (RC mode), such as `missing signature: <url>.asc` or `BADSIG: <url>` — the RC is published but a file is unsigned, altered, or signed by another key. `NO_PUBKEY` means the signing secret holds a key other than `.github/release-signing-key.asc`; `EXPKEYSIG` means the key has expired. Fix the secret or the key file before the final release. When the release key is rotated, replace `.github/release-signing-key.asc` with the new public key in the same change.
-- **`coordinates carry version X, expected Y`** — the published `VERSION` disagrees with the version being probed. `validate` catches an `rc_ver` mismatch before publication, so reaching this points at the release branch moving between `validate` and `publish` rather than at a bad `rc_ver`. Check the branch's history for a push mid-release.
+- **`coordinates carry version X, expected Y`** — the published `VERSION` disagrees with the version being probed. `validate` reads `VERSION` from the commit `publish` builds and catches an `rc_ver` mismatch before publication, so reaching this points at the coordinate derivation rather than at the branch. Reproduce it with `./gradlew writePublishedCoordinates` at the commit in the `Commit to publish` notice of the attempt that ran `validate`.
 - **`::warning::the Plugin Portal does not host <url>`** — a warning, not a failure: the Portal answered with a redirect (HTTP 3xx). Builds still resolve the plugin, because the Portal redirects requests for files it does not host to Maven Central. Expect it for a plugin ID's first release while the Portal reviews the new ID, and for `module-java-gradle-plugin`, which the Portal has not hosted in any release through 3.0.0. For a plugin the Portal hosted in an earlier release, check the `Publish artifacts` log for its `publishPlugins` task. A re-check can repeat the warning for up to 12 hours: the Portal lets caches keep its redirect that long (`Cache-Control: max-age=43200`).
 - **`::warning::could not check whether the Plugin Portal hosts <url>`** — the Portal answered with neither `200` nor a redirect, such as a timeout or a `503`. Check by hand with `curl -s -o /dev/null -w '%{http_code}' <url>`, which does not follow redirects.
 

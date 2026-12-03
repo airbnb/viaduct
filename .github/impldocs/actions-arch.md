@@ -94,7 +94,7 @@ A listener runs on `workflow_run`, after another run completes. It sees that run
 - RC mode publishes `X.Y.Z-rc.N-SNAPSHOT` artifacts to the Central snapshot repository, after refusing a version that is already there. It pushes demo apps to `rc/vX.Y.Z-rc.N`, checks every published file's signature against the release key in `.github/release-signing-key.asc`, and verifies the demo apps against the snapshot repository.
 - Final mode publishes the final `X.Y.Z` release, pushes demo apps to `main`, verifies them, creates the `vX.Y.Z` tag, and publishes the GitHub release.
 
-`release.yml` delegates the actual artifact publication work to `publish-branch.yml`.
+`release.yml` delegates the actual artifact publication work to `publish-branch.yml`. The `validate` job of `publish-branch.yml` pins the commit `ref` points at, and every later job builds that commit.
 
 `rehearse-release.yml` rehearses a release without publishing it. It sets a throwaway version, `X.Y.Z[-rc.N]-rehearsal.<run id>.<run attempt>`, only in its runner. Under that version it builds and signs everything into a local repository and checks every signature against the release key. It then uploads everything to Maven Central as `USER_MANAGED`, which Central validates but does not publish, waits for Central to validate every upload, and drops them all. Last, it validates every plugin against the Gradle Plugin Portal without uploading. For a final version, it first checks that the version is on neither Central nor the Portal. Dispatch it on `main`, with `branch` set to `main` or a release branch.
 

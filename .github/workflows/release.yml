@@ -129,6 +129,7 @@ jobs:
       ref: ${{ needs.preflight.outputs.source_ref }}
       release_mode: ${{ needs.preflight.outputs.is_final == 'true' }}
       destination_branch: ${{ needs.preflight.outputs.destination_branch }}
+      source_sha: ${{ needs.publish.outputs.source_sha }}
     secrets: inherit
 
   # ---------------------------------------------------------------------------
@@ -193,13 +194,21 @@ jobs:
         uses: actions/github-script@v8
         with:
           script: |
-            await github.rest.git.createRef({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              ref: 'refs/tags/v${{ needs.preflight.outputs.published_version }}',
-              sha: '${{ needs.publish.outputs.source_sha }}'
-            })
-            console.log('✅ Created tag v${{ needs.preflight.outputs.published_version }}')
+            const tag = 'v${{ needs.preflight.outputs.published_version }}'
+            const sha = '${{ needs.publish.outputs.source_sha }}'
+            try {
+              await github.rest.git.createRef({ owner: context.repo.owner, repo: context.repo.repo, ref: `refs/tags/${tag}`, sha })
+              console.log(`✅ Created tag ${tag} at ${sha}`)
+            } catch (error) {
+              if (error.status !== 422) throw error
+              const { data } = await github.rest.git.getRef({ owner: context.repo.owner, repo: context.repo.repo, ref: `tags/${tag}` })
+                .catch(lookupError => { throw lookupError.status === 404 ? error : lookupError })
+              if (data.object.sha !== sha) {
+                core.setFailed(`tag ${tag} points at ${data.object.sha}, not at the published commit ${sha}`)
+                return
+              }
+              console.log(`✅ Tag ${tag} already points at the published commit ${sha}`)
+            }
 
       - name: Publish GitHub release
         env:
@@ -207,6 +216,14 @@ jobs:
           RELEASE_NOTES: ${{ inputs.release_notes }}
         run: |
           set -euo pipefail
+          if is_draft="$(gh release view "v${{ needs.preflight.outputs.published_version }}" --repo "${{ github.repository }}" --json isDraft --jq .isDraft 2> /dev/null)"; then
+            if [ "$is_draft" = "true" ]; then
+              echo "::error::release v${{ needs.preflight.outputs.published_version }} exists as a draft; publish or delete it, then re-run the failed jobs"
+              exit 1
+            fi
+            echo "✅ Release v${{ needs.preflight.outputs.published_version }} already exists"
+            exit 0
+          fi
           gh release create "v${{ needs.preflight.outputs.published_version }}" \
             --repo "${{ github.repository }}" \
             --title "Release ${{ needs.preflight.outputs.published_version }}" \

@@ -10,6 +10,8 @@
 #                         before any EXTRA_COPYBARA_ARGS
 #   EXTRA_COPYBARA_ARGS:  any additional copybara options, e.g.:
 #                           --dry-run
+#   SOURCE_NAME (env):    name for SOURCE_REF in the commit message, e.g. the
+#                         branch a SHA was resolved from; defaults to SOURCE_REF
 #
 # Examples:
 #   Production run (checked out on the release branch):
@@ -76,6 +78,9 @@ else
     DEST_URL="git@github.com:viaduct-dev/${DEMOAPP}.git"
 fi
 
+# Copybara splits --labels at commas, so quote the name and escape \ and ".
+SOURCE_LABEL="$(printf '%s' "${SOURCE_NAME:-$SOURCE_REF}" | sed 's/[\\"]/\\&/g')"
+
 exec "$SCRIPT_DIR/run" migrate \
     "airbnb-viaduct-to-${DEMOAPP}" \
     "$SOURCE_REF" \
@@ -83,5 +88,6 @@ exec "$SCRIPT_DIR/run" migrate \
     --git-committer-email=viabot@ductworks.io \
     --git-committer-name=ViaBot \
     --force \
+    --labels="source_name:\"${SOURCE_LABEL}\"" \
     "${TARGET_REF_ARGS[@]}" \
     "$@"
