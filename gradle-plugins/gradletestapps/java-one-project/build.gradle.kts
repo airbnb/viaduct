@@ -13,6 +13,9 @@ dependencies {
     implementation("com.airbnb.viaduct:runtime")
     implementation("com.airbnb.viaduct:javaapi-api")
     implementation("com.airbnb.viaduct:javaapi-runtime")
+
+    // Shares javac's processor path with Viaduct's, to catch bundled classes whose signatures changed.
+    annotationProcessor(project(":second-processor"))
 }
 
 viaductSchemaContributions.create("dev.example.fixture", "common").from(

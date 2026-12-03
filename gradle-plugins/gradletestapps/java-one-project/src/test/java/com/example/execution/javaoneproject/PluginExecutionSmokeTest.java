@@ -31,6 +31,11 @@ public class PluginExecutionSmokeTest {
   private final Path buildDir = Path.of(System.getProperty("projectBuildDir"));
 
   @Test
+  void secondProcessorRanBesideViaducts() throws IOException {
+    assertExists(buildDir.resolve("classes/java/main/second-processor-ran.txt"));
+  }
+
+  @Test
   void generatedSchemaAndResolverOutputsExist() throws IOException {
     assertExists(
         buildDir.resolve("generated/sources/viaduct/grt/java/main/viaduct/java/grts/Query.java"));

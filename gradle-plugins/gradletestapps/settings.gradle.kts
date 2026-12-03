@@ -83,6 +83,7 @@ includeViaductApplication {
 }
 
 include(":validation-rules", ":validation-rule-support")
+include(":second-processor")
 
 includeViaductApplication {
     usePlugin("com.airbnb.viaduct.kotlinapi")
