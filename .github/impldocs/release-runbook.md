@@ -52,6 +52,7 @@ check_poms() {
 | [3. Version bump](#3-bump-version-on-main)                         | `./gradlew setVersion -PsetVersion=${NEXT_VER}-SNAPSHOT`, PR |
 | [4. Validate build](#4-validate-build)                             | `gh workflow run ci-trigger.yml --ref release/v${RELEASE_VER}`, after every push to the branch |
 | [Inspection](#pre-publication-inspection) (before each publish)    | SBOMs, jar contents, `checkTestFixturesPublication` |
+| [Rehearsal](#pre-publication-rehearsal) (before each publish)      | `gh workflow run rehearse-release.yml --ref main -f branch=release/v${RELEASE_VER}` |
 | [5. Publish RC](#5-publish-release-candidate-optional)             | `gh workflow run release.yml -f release_version=${RELEASE_VER} -f rc_ver=${RC_VER}` |
 | [6. Changelog](#6-generate-changelog)                              | `generate_changelog.py origin/release/v${PREV_VER} origin/release/v${RELEASE_VER}` |
 | [7. Confirm release](#7-confirm-release)                           | Team approval of the changelog |
@@ -411,7 +412,22 @@ cat VERSION                                   # unchanged
 git push origin release/v${RELEASE_VER}
 ```
 
-Then re-run [Step 4](#4-validate-build) and the inspection on the new head, and continue with the publish step you were on.
+Then re-run [Step 4](#4-validate-build), the inspection and the [rehearsal](#pre-publication-rehearsal) on the new head, and continue with the publish step you were on.
+
+### Pre-publication rehearsal
+
+`rehearse-release.yml` rehearses the branch head on Maven Central and the Plugin Portal under a throwaway version, and publishes nothing. Run it after the inspection, and publish only the commit it rehearsed:
+
+```bash
+RUN_URL=$(gh workflow run rehearse-release.yml --repo airbnb/viaduct --ref main -f branch=release/v${RELEASE_VER})
+RUN_ID=${RUN_URL##*/}
+echo "${RUN_ID}"   # empty: upgrade gh to 2.87 or later, which prints the new run's URL
+gh run watch ${RUN_ID} --repo airbnb/viaduct --exit-status
+gh run view ${RUN_ID} --repo airbnb/viaduct | grep -o 'Rehearsed [0-9a-f]\{40\}'
+gh api repos/airbnb/viaduct/branches/release/v${RELEASE_VER} --jq .commit.sha   # must match the line above
+```
+
+If it fails, see [`rehearse-release.yml` fails](#rehearse-releaseyml-fails). After any push to the branch, rehearse again.
 
 ### 5) Publish release candidate (optional)
 
@@ -433,7 +449,7 @@ git commit -m "chore: Set version to ${RELEASE_VER}-${RC_VER}-SNAPSHOT"
 git push origin release/v${RELEASE_VER}
 ```
 
-> **Before publishing:** Step 4 must be green on the branch head, and the [Pre-publication inspection](#pre-publication-inspection) must pass on it. Do not trigger the workflow if a fat JAR ships test/build-only libraries.
+> **Before publishing:** Step 4 must be green on the branch head, and the [Pre-publication inspection](#pre-publication-inspection) and [rehearsal](#pre-publication-rehearsal) must pass on it. Do not trigger the workflow if a fat JAR ships test/build-only libraries.
 
 **Publish the RC.** An RC version is never reused, so first confirm this one is not published yet:
 
@@ -618,7 +634,7 @@ git push origin release/v${RELEASE_VER}
 
 > **Warning:** This publishes to Maven Central and Gradle Plugin Portal. Once published, a version cannot be unpublished from Maven Central.
 
-> **Before publishing:** Step 4 must be green on the final commit, and the [Pre-publication inspection](#pre-publication-inspection) must pass on it. Do not trigger the workflow if a fat JAR ships test/build-only libraries.
+> **Before publishing:** Step 4 must be green on the final commit, and the [Pre-publication inspection](#pre-publication-inspection) and [rehearsal](#pre-publication-rehearsal) must pass on it. Do not trigger the workflow if a fat JAR ships test/build-only libraries.
 
 **Pre-flight:**
 
@@ -790,6 +806,20 @@ If the two SHAs differ, stop and ask the team.
 ### RC publication fails partway through
 
 If `release.yml` fails during an RC publication after publishing `${RELEASE_VER}-${RC_VER}-SNAPSHOT`, do not reuse that RC version. Fix the issue, increment to the next RC version, and rerun the workflow.
+
+### `rehearse-release.yml` fails
+
+`rehearse-release.yml` publishes nothing. It runs under a throwaway version, `X.Y.Z[-rc.N]-rehearsal.<run id>.<run attempt>`, so its uploads never touch the release version. The failing step says what to fix:
+
+- **`Maven Central and Plugin Portal: check the final version is not published yet`** — it names each URL that did not return `404`. A `200` means part of the final version is out; see [Publication fails partway through](#publication-fails-partway-through). Any other status means the check could not confirm the version is absent; re-run the failed jobs.
+- **`Maven Central: check every file's signature against the release key`** — it names each file without a good signature from `.github/release-signing-key.asc`. Check the `GPG_PRIVATE_KEY` and `GPG_PASSPHRASE` repository secrets.
+- **`Maven Central: refuse to upload if any upload would publish`** — it lists the projects whose upload would publish instead of waiting for a manual release, which means `CENTRAL_REHEARSAL` did not switch off automatic publishing for them. Nothing was uploaded. Fix the switch in `build-logic/src/main/kotlin/conventions/viaduct-publishing.gradle.kts` before rehearsing again. On a release branch cut before the rehearsal existed, bring that switch over from `main` first. `can no longer tell an upload from a publish` means a gradle-maven-publish-plugin upgrade renamed `enableAutomaticMavenCentralPublishing`; update the guard to the new task name.
+- **`Maven Central: upload every library and plugin without publishing`** — if Central rejects the credentials, check the `VIADUCT_SONATYPE_USERNAME` and `VIADUCT_SONATYPE_PASSWORD` repository secrets.
+- **`Maven Central: wait for Central to validate every upload`** — it prints Central's errors for each failed upload. `Could not find a public key by the key fingerprint` means the release key is missing from the public keyservers Central reads, such as keyserver.ubuntu.com and keys.openpgp.org. If an upload is still validating after 30 minutes, re-run the failed jobs, and drop the old upload by hand on the [Central deployments page](https://central.sonatype.com/publishing/deployments) once Central finishes with it.
+- **`Maven Central: drop every upload`** — it runs even when an earlier step fails or the run is cancelled, and drops each upload as soon as Central has validated or failed it, for up to 200 seconds. If it names an upload it could not drop, drop it by hand on the [Central deployments page](https://central.sonatype.com/publishing/deployments). An upload that is not `USER_MANAGED` means `CENTRAL_REHEARSAL` did not reach the build: Central may publish that throwaway version, so check the page at once.
+- **`Plugin Portal: validate every plugin without uploading`** — it prints the Portal's reason, such as rejected credentials. Check the `VIADUCT_GRADLE_PUBLISH_KEY` and `VIADUCT_GRADLE_PUBLISH_SECRET` repository secrets. If the Portal is unreachable or returns a server error, wait for it to recover and re-run the failed jobs.
+
+After a fix, rehearse again with [Pre-publication rehearsal](#pre-publication-rehearsal).
 
 ### `Refuse to overwrite a published release candidate` fails
 
