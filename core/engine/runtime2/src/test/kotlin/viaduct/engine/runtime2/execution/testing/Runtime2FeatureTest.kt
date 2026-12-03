@@ -12,6 +12,7 @@ import graphql.schema.GraphQLOutputType
 import graphql.schema.GraphQLScalarType
 import graphql.schema.GraphQLTypeUtil
 import java.util.Locale
+import java.util.concurrent.ConcurrentLinkedQueue
 import viaduct.engine.EngineConfiguration
 import viaduct.engine.api.Engine
 import viaduct.engine.api.EngineExecutionContext
@@ -116,14 +117,15 @@ fun EngineTestModule.runRuntime2FeatureTest(
                         }
                 }
         }
+    val rejectedScalarOutputs = ConcurrentLinkedQueue<String>()
     val adaptedModule =
         EngineTestModule(
             fullSchema = fullSchema,
             fieldResolverExecutors = (suppliedFieldExecutors + missingQueryExecutors).map { (coordinate, executor) ->
-                coordinate to fixtureFieldExecutor(coordinate, executor)
+                coordinate to fixtureFieldExecutor(coordinate, executor, rejectedScalarOutputs)
             },
             nodeResolverExecutors = (suppliedNodeExecutors + missingNodeExecutors).map { (typeName, executor) ->
-                typeName to fixtureNodeExecutor(typeName, executor)
+                typeName to fixtureNodeExecutor(typeName, executor, rejectedScalarOutputs)
             },
             checkerExecutors = checkerExecutors,
             typeCheckerExecutors = typeCheckerExecutors,
@@ -135,7 +137,15 @@ fun EngineTestModule.runRuntime2FeatureTest(
             schema = schema,
             engineConfig = engineConfig,
         ) {
-            Runtime2FeatureTest(this).block()
+            var blockFailure: Throwable? = null
+            try {
+                Runtime2FeatureTest(this).block()
+            } catch (failure: Throwable) {
+                blockFailure = failure
+                throw failure
+            } finally {
+                assertNoRejectedScalarOutputs(rejectedScalarOutputs, blockFailure)
+            }
         }
     } catch (failure: RequiredSelectionsAreInvalid) {
         throw IllegalArgumentException("Invalid GraphQL fragment: ${failure.message}", failure)
@@ -163,6 +173,15 @@ private fun InvalidVariableException.asFeatureTestFailure(): IllegalArgumentExce
             else -> message
         }
     return IllegalArgumentException(compatibleMessage, this)
+}
+
+private fun assertNoRejectedScalarOutputs(
+    rejected: Collection<String>,
+    cause: Throwable?,
+) {
+    if (rejected.isNotEmpty()) {
+        throw AssertionError("Fixture resolvers must return canonical scalar values: ${rejected.joinToString("; ")}", cause)
+    }
 }
 
 private fun fixtureDefaultValue(type: GraphQLOutputType): Any? =
@@ -195,6 +214,7 @@ fun MockTenantModuleBootstrapper.runRuntime2FeatureTest(
 internal fun EngineTestModule.fixtureFieldExecutor(
     coordinate: Pair<String, String>,
     executor: FieldResolverExecutor,
+    rejectedScalarOutputs: MutableCollection<String> = mutableListOf(),
 ): FieldResolverExecutor =
     object : FieldResolverExecutor by executor {
         override suspend fun batchResolve(
@@ -203,8 +223,9 @@ internal fun EngineTestModule.fixtureFieldExecutor(
             instrumentationContext: ResolverInstrumentationContext?,
         ): Map<FieldResolverExecutor.Selector, Result<Any?>> {
             val type = fullSchema.schema.getObjectType(coordinate.first).getFieldDefinition(coordinate.second).type
+            val resolver = "${coordinate.first}.${coordinate.second}"
             return executor.batchResolve(selectors, context, instrumentationContext).mapValues { (_, result) ->
-                result.map { fixtureOutput(type, it) }
+                result.map { fixtureOutput(type, it, resolver, rejectedScalarOutputs) }
             }
         }
     }
@@ -212,6 +233,7 @@ internal fun EngineTestModule.fixtureFieldExecutor(
 internal fun EngineTestModule.fixtureNodeExecutor(
     typeName: String,
     executor: NodeResolverExecutor,
+    rejectedScalarOutputs: MutableCollection<String> = mutableListOf(),
 ): NodeResolverExecutor =
     object : NodeResolverExecutor by executor {
         override suspend fun resolve(
@@ -222,7 +244,7 @@ internal fun EngineTestModule.fixtureNodeExecutor(
             executor.resolve(selectors, context, instrumentationContext).mapValues { (selector, result) ->
                 result.map { output ->
                     val type = requireNotNull(fullSchema.schema.getObjectType(typeName))
-                    val prepared = fixtureOutput(type, output) as EngineObjectData
+                    val prepared = fixtureOutput(type, output, "$typeName node", rejectedScalarOutputs) as EngineObjectData
                     if (prepared !is EngineObjectData.Sync || prepared is RootFieldReference || prepared.runtime2SchemaTypeOrNull != null) {
                         prepared
                     } else {
@@ -242,20 +264,30 @@ internal fun EngineTestModule.fixtureNodeExecutor(
             }
     }
 
+private val convertibleScalars = setOf("String", "Boolean", "Date", "DateTime")
+
 private fun fixtureOutput(
     expectedType: GraphQLOutputType,
     value: Any?,
+    resolver: String,
+    rejectedScalarOutputs: MutableCollection<String>,
 ): Any? {
     if (value is RootFieldReference || value is NodeReference || value is EngineErrorData) return value
     if (value is EngineObjectData.Sync && value.runtime2SchemaTypeOrNull != null) return value
-    if (expectedType is GraphQLNonNull) return fixtureOutput(expectedType.wrappedType as GraphQLOutputType, value)
+    if (expectedType is GraphQLNonNull) {
+        return fixtureOutput(expectedType.wrappedType as GraphQLOutputType, value, resolver, rejectedScalarOutputs)
+    }
     if (expectedType is GraphQLList && value is List<*>) {
-        return value.map { fixtureOutput(expectedType.wrappedType as GraphQLOutputType, it) }
+        return value.map { fixtureOutput(expectedType.wrappedType as GraphQLOutputType, it, resolver, rejectedScalarOutputs) }
     }
     if (expectedType is GraphQLScalarType) {
         return value?.let {
             if (it.conformsToScalarOutput(expectedType.name)) {
                 it
+            } else if (expectedType.name !in convertibleScalars) {
+                val rejection = "$resolver returned ${it.javaClass.name} $it for GraphQL ${expectedType.name}"
+                rejectedScalarOutputs += rejection
+                throw IllegalArgumentException(rejection)
             } else {
                 val input = if (expectedType.name == "DateTime") {
                     it
@@ -279,7 +311,7 @@ private fun fixtureOutput(
         }
         else -> return value
     }.mapValues { (name, entry) ->
-        type.getFieldDefinition(name)?.let { fixtureOutput(it.type, entry) } ?: entry
+        type.getFieldDefinition(name)?.let { fixtureOutput(it.type, entry, resolver, rejectedScalarOutputs) } ?: entry
     }.toMutableMap()
     if (type.interfaces.any { it.name == "Node" } && "id" !in fields) {
         fields["id"] = "__runtime2_inline_node__"

@@ -4,6 +4,7 @@ import java.math.BigDecimal
 import java.time.Instant
 import java.time.OffsetDateTime
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.stream.Stream
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -12,7 +13,11 @@ import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlinx.coroutines.test.runTest
+import org.junit.jupiter.api.Assertions
+import org.junit.jupiter.api.Named
+import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.MethodSource
 import viaduct.engine.api.EngineObjectData
 import viaduct.engine.api.ResolvedEngineObjectData
@@ -37,18 +42,16 @@ import viaduct.engine.runtime2.schema.ViaductAndGJSchema
 import viaduct.graphql.schema.ViaductSchema
 
 class EngineTestModuleRuntime2FeatureTest {
-    @ParameterizedTest(name = "{0} source output coercion")
+    @ParameterizedTest(name = "{0} source output")
     @MethodSource("viaduct.engine.runtime2.execution.ScalarFeatureTest#scalars")
-    fun `fixture wrapper coerces source scalar outputs`(scalar: ScalarFeatureTest.ScalarCase) =
+    fun `fixture wrapper keeps canonical scalar outputs and adapts conveniences`(scalar: ScalarFeatureTest.ScalarCase) =
         runTest {
             val sourceValue = when (scalar.name) {
-                "Int" -> 42L
-                "Float" -> BigDecimal("1.25")
                 "String" -> StringBuilder("hello")
                 "Boolean" -> "true"
-                "ID" -> 123L
+                "Date" -> "2024-10-29"
                 "DateTime" -> OffsetDateTime.parse("2024-10-29T16:30:00+02:00")
-                else -> scalar.variable
+                else -> scalar.output
             }
 
             val output = fixtureScalarOutput(scalar.name, sourceValue)
@@ -56,6 +59,31 @@ class EngineTestModuleRuntime2FeatureTest {
             assertEquals(scalar.output, output)
             assertEquals(scalar.output.javaClass, output!!.javaClass)
         }
+
+    @ParameterizedTest(name = "{0} rejects {1}")
+    @MethodSource("noncanonicalScalarOutputs")
+    fun `fixture wrapper rejects noncanonical outputs without a convenience`(
+        typeName: String,
+        value: Any,
+    ) = runTest {
+        assertThrows<IllegalArgumentException> { fixtureScalarOutput(typeName, value) }
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("rejectedFeatureTestOutputs")
+    fun `feature test fails on a noncanonical scalar output even when errors are expected`(
+        module: EngineTestModule,
+        query: String,
+        rejection: String,
+    ) {
+        val failure = assertThrows<AssertionError> {
+            module.runRuntime2FeatureTest {
+                Assertions.assertTrue(runQuery(query).errors.isNotEmpty())
+            }
+        }
+
+        Assertions.assertEquals("Fixture resolvers must return canonical scalar values: $rejection", failure.message)
+    }
 
     @ParameterizedTest(name = "{0} source precision")
     @MethodSource("viaduct.engine.runtime2.execution.ScalarFeatureTest#dateTimeSourceValues")
@@ -81,7 +109,7 @@ class EngineTestModuleRuntime2FeatureTest {
     }
 
     @Test
-    fun `field wrapper adapts nested mock maps objects and scalars before production`() =
+    fun `field wrapper adapts nested mock maps and objects before production`() =
         runTest {
             val module = EngineTestModule(
                 """
@@ -92,10 +120,10 @@ class EngineTestModuleRuntime2FeatureTest {
             ) {}
             val userType = module.fullSchema.schema.getObjectType("User")
             val detailType = module.fullSchema.schema.getObjectType("Detail")
-            val child = object : EngineObjectData.Sync by ResolvedEngineObjectData(detailType, mapOf("weight" to 8)) {}
-            val legacy = object : EngineObjectData.Sync by ResolvedEngineObjectData(userType, mapOf("age" to 9L)) {}
+            val child = object : EngineObjectData.Sync by ResolvedEngineObjectData(detailType, mapOf("weight" to 8.0)) {}
+            val legacy = object : EngineObjectData.Sync by ResolvedEngineObjectData(userType, mapOf("age" to 9)) {}
             val executor = MockFieldUnbatchedResolverExecutor(resolverId = "Query.users") { _, _, _, _, _ ->
-                listOf(mapOf("id" to 42, "age" to 7L, "scores" to listOf(3L, null), "child" to child, "name" to null), legacy)
+                listOf(mapOf("id" to "42", "age" to 7, "scores" to listOf(3, null), "child" to child, "name" to null), legacy)
             }
             val root = ResolvedEngineObjectData(module.fullSchema.schema.queryType, emptyMap())
             val selector = FieldResolverExecutor.Selector(emptyMap(), null, { root }, { root })
@@ -116,7 +144,7 @@ class EngineTestModuleRuntime2FeatureTest {
         }
 
     @Test
-    fun `node wrapper adapts scalar values and supplies only missing demanded nullable fields`() =
+    fun `node wrapper supplies only missing demanded nullable fields`() =
         runTest {
             val module = EngineTestModule(
                 """
@@ -126,7 +154,7 @@ class EngineTestModuleRuntime2FeatureTest {
                 fieldWithValue("User" to "active", "owned")
             }
             val userType = module.fullSchema.schema.getObjectType("User")
-            val legacy = object : EngineObjectData.Sync by ResolvedEngineObjectData(userType, mapOf("age" to 7L)) {}
+            val legacy = object : EngineObjectData.Sync by ResolvedEngineObjectData(userType, mapOf("age" to 7)) {}
             val executor = MockNodeUnbatchedResolverExecutor(typeName = "User", isSelective = true) { _, _, _ -> legacy }
             val context = ContextMocks(myFullSchema = module.fullSchema).engineExecutionContext
             val selections = context.engineSelectionSetFactory.engineSelectionSet("User", "id age nickname active", emptyMap())
@@ -708,5 +736,55 @@ class EngineTestModuleRuntime2FeatureTest {
                 .assertJson("{data: {first: 7, second: 8}}")
         }
         assertEquals(2, calls.get())
+    }
+
+    companion object {
+        @JvmStatic
+        fun noncanonicalScalarOutputs(): Stream<Arguments> =
+            Stream.of(
+                Arguments.of("Int", 42L),
+                Arguments.of("Float", BigDecimal("1.25")),
+                Arguments.of("ID", 123L),
+                Arguments.of("Byte", 127),
+                Arguments.of("Short", 32767),
+                Arguments.of("Long", "9223372036854775807"),
+                Arguments.of("BigInteger", "123456789012345678901234567890"),
+                Arguments.of("BigDecimal", "123.45678901234567890123456789"),
+                Arguments.of("Time", "10:15:30+01:00"),
+            )
+
+        @JvmStatic
+        fun rejectedFeatureTestOutputs(): Stream<Arguments> {
+            val nodeId = java.util.Base64.getEncoder().encodeToString("User:u1".toByteArray())
+            return Stream.of(
+                Arguments.of(
+                    Named.of("root scalar", EngineTestModule("extend type Query { value: Int }") { fieldWithValue("Query" to "value", 42L) }),
+                    "{ value }",
+                    "Query.value returned java.lang.Long 42 for GraphQL Int",
+                ),
+                Arguments.of(
+                    Named.of(
+                        "scalar nested in a map",
+                        EngineTestModule("extend type Query { user: User } type User { age: Int }") {
+                            fieldWithValue("Query" to "user", mapOf("age" to 7L))
+                        },
+                    ),
+                    "{ user { age } }",
+                    "Query.user returned java.lang.Long 7 for GraphQL Int",
+                ),
+                Arguments.of(
+                    Named.of(
+                        "scalar from a node resolver",
+                        EngineTestModule("type User implements Node { id: ID! age: Int }") {
+                            type("User") {
+                                nodeUnbatchedExecutor { id, _, _ -> createEngineObjectData(objectType, mapOf("id" to id, "age" to 7L)) }
+                            }
+                        },
+                    ),
+                    "{ node(id: \"$nodeId\") { ... on User { age } } }",
+                    "User node returned java.lang.Long 7 for GraphQL Int",
+                ),
+            )
+        }
     }
 }

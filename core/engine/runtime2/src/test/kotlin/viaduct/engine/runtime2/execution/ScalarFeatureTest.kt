@@ -309,7 +309,7 @@ class ScalarFeatureTest {
             fieldWithValue("Query" to "invalid", 128)
             fieldWithValue("Query" to "required", 128)
             fieldWithValue("Query" to "valid", Long.MAX_VALUE)
-        }.runRuntime2FeatureTest {
+        }.runStandardViaductFeatureTest(engine2Enabled = true) {
             val nullable = runQuery("{ bad: invalid valid }")
             assertEquals(mapOf("bad" to null, "valid" to Long.MAX_VALUE.toString()), nullable.getData())
             assertEquals(listOf(listOf("bad")), nullable.errors.map { it.path })
