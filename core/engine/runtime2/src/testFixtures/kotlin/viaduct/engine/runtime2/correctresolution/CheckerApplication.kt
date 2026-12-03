@@ -12,6 +12,7 @@ import viaduct.engine.runtime2.model.ObjectEngineResult
 import viaduct.engine.runtime2.model.PathComponent
 import viaduct.engine.runtime2.model.VariableBinding
 import viaduct.engine.runtime2.model.engineObjectDataOf
+import viaduct.engine.runtime2.model.hasOutputValue
 import viaduct.engine.runtime2.model.merge
 import viaduct.engine.runtime2.model.outputValue
 import viaduct.engine.runtime2.model.registry.CheckerInput
@@ -230,7 +231,7 @@ private fun EngineObjectData.Sync.bindingAtResponsePath(path: List<String>): Var
         if (value == null) return VariableBinding.of(null)
         if (value is EngineErrorData) return VariableBinding.Error
         val objectValue = value as EngineObjectData.Sync
-        if (!objectValue.isPresent(responseKey)) return VariableBinding.of(null)
+        if (!objectValue.hasOutputValue(responseKey)) return VariableBinding.of(null)
         value = objectValue.outputValue(responseKey)
     }
 

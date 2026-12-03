@@ -21,6 +21,7 @@ import viaduct.engine.api.mocks.createRSS
 import viaduct.engine.api.mocks.featureTestDefault
 import viaduct.engine.api.mocks.fetchAs
 import viaduct.engine.api.mocks.getAs
+import viaduct.engine.api.testing.executors.fromDSL
 import viaduct.graphql.scopes.SchemaScopingMode
 import viaduct.graphql.scopes.SchemaView
 import viaduct.graphql.scopes.ScopedSchemaBuilder
@@ -2173,6 +2174,142 @@ interface RequiredSelectionsContract : QueryExecutionContract {
         }
 
         assertEquals(1, selectedValueCount.get())
+    }
+
+    @Test
+    fun `resolver reads conditionally excluded required selections as null`() {
+        runQueryTest(
+            EngineTestModule.fromDSL(
+                """
+                extend type Query {
+                    item: Item @resolver(script: "{'kept': 'kept'}")
+                    viaInclude: [String] @resolver(
+                        of: "item { kept guarded @include(if: ${'$'}includeGuarded) }"
+                        vars: {names: ["includeGuarded"], script: "{'includeGuarded': false}"}
+                        script: "[objectValue.item.kept, objectValue.item.guarded]"
+                    )
+                    viaSkip: [String] @resolver(
+                        of: "item { kept guarded @skip(if: ${'$'}skipGuarded) }"
+                        vars: {names: ["skipGuarded"], script: "{'skipGuarded': true}"}
+                        script: "[objectValue.item.kept, objectValue.item.guarded]"
+                    )
+                }
+
+                type Item {
+                    kept: String
+                    guarded: String @resolver(script: "'guarded'")
+                }
+                """.trimIndent()
+            )
+        ) { runQuery ->
+            runQuery("{ viaInclude viaSkip }")
+                .assertJson("""{"data": {"viaInclude": ["kept", null], "viaSkip": ["kept", null]}}""")
+        }
+    }
+
+    @Test
+    fun `resolver reads statically excluded and partially excluded required selections`() {
+        runQueryTest(
+            EngineTestModule.fromDSL(
+                """
+                extend type Query {
+                    item: Item @resolver(script: "{'kept': 'kept'}")
+                    viaLiteral: [String] @resolver(
+                        of: "item { kept guarded @include(if: false) }"
+                        script: "[objectValue.item.kept, objectValue.item.guarded]"
+                    )
+                    viaOtherOccurrence: [String] @resolver(
+                        of: "item { kept guarded @include(if: ${'$'}includeGuarded) ... on Item { guarded } }"
+                        vars: {names: ["includeGuarded"], script: "{'includeGuarded': false}"}
+                        script: "[objectValue.item.kept, objectValue.item.guarded]"
+                    )
+                }
+
+                type Item {
+                    kept: String
+                    guarded: String @resolver(script: "'guarded'")
+                }
+                """.trimIndent()
+            )
+        ) { runQuery ->
+            runQuery("{ viaLiteral viaOtherOccurrence }")
+                .assertJson("""{"data": {"viaLiteral": ["kept", null], "viaOtherOccurrence": ["kept", "guarded"]}}""")
+        }
+    }
+
+    @Test
+    fun `resolver reads an object whose required selections are all conditionally excluded as null`() {
+        runQueryTest(
+            EngineTestModule.fromDSL(
+                """
+                extend type Query {
+                    item: Item @resolver(script: "{:}")
+                    viaNestedObject: [String] @resolver(
+                        of: "item { guarded @skip(if: ${'$'}skipGuarded) }"
+                        vars: {names: ["skipGuarded"], script: "{'skipGuarded': true}"}
+                        script: "[objectValue.item.guarded]"
+                    )
+                    viaNestedLiteral: [String] @resolver(
+                        of: "item { guarded @include(if: false) }"
+                        script: "[objectValue.item.guarded]"
+                    )
+                }
+
+                type Item {
+                    guarded: String @resolver(script: "'guarded'")
+                    viaOwnObject: [String] @resolver(
+                        of: "guarded @include(if: ${'$'}includeGuarded)"
+                        vars: {names: ["includeGuarded"], script: "{'includeGuarded': false}"}
+                        script: "[objectValue.guarded]"
+                    )
+                }
+                """.trimIndent()
+            )
+        ) { runQuery ->
+            runQuery("{ viaNestedObject viaNestedLiteral item { viaOwnObject } }")
+                .assertJson(
+                    """{"data": {"viaNestedObject": [null], "viaNestedLiteral": [null], "item": {"viaOwnObject": [null]}}}"""
+                )
+        }
+    }
+
+    @Test
+    fun `resolver reads conditionally excluded required selections of list elements and deeper objects as null`() {
+        runQueryTest(
+            EngineTestModule.fromDSL(
+                """
+                extend type Query {
+                    items: [Item!]! @resolver(script: "[{'kept': 'a'}, {'kept': 'b'}]")
+                    viaListElements: [String] @resolver(
+                        of: "items { kept guarded @include(if: ${'$'}includeGuarded) }"
+                        vars: {names: ["includeGuarded"], script: "{'includeGuarded': false}"}
+                        script: "var reads = [...]; for (var item : objectValue.items) { reads.add(item.kept); reads.add(item.guarded); } return reads;"
+                    )
+                    viaFullyExcludedListElements: [String] @resolver(
+                        of: "items { guarded @skip(if: ${'$'}skipGuarded) }"
+                        vars: {names: ["skipGuarded"], script: "{'skipGuarded': true}"}
+                        script: "var reads = [...]; for (var item : objectValue.items) { reads.add(item.guarded); } return reads;"
+                    )
+                    viaDeeperObject: [String] @resolver(
+                        of: "items { child { kept guarded @include(if: ${'$'}includeGuarded) } }"
+                        vars: {names: ["includeGuarded"], script: "{'includeGuarded': false}"}
+                        script: "var reads = [...]; for (var item : objectValue.items) { reads.add(item.child.kept); reads.add(item.child.guarded); } return reads;"
+                    )
+                }
+
+                type Item {
+                    kept: String
+                    guarded: String @resolver(script: "'guarded'")
+                    child: Item @resolver(script: "{'kept': 'child'}")
+                }
+                """.trimIndent()
+            )
+        ) { runQuery ->
+            runQuery("{ viaListElements viaFullyExcludedListElements viaDeeperObject }")
+                .assertJson(
+                    """{"data": {"viaListElements": ["a", null, "b", null], "viaFullyExcludedListElements": [null, null], "viaDeeperObject": ["child", null, "child", null]}}"""
+                )
+        }
     }
 
     @Test

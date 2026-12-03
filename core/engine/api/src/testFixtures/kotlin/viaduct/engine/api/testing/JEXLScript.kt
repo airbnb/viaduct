@@ -245,7 +245,7 @@ private class JEXLObjectValue(
             value.getSelections().forEach { key -> add(java.util.AbstractMap.SimpleImmutableEntry(key, get(key))) }
         }
 
-    override fun containsKey(key: String): Boolean = (fromRSS && key == JEXL_FROM_RSS) || value.isPresent(key)
+    override fun containsKey(key: String): Boolean = (fromRSS && key == JEXL_FROM_RSS) || key in value.getSelections()
 
     override fun get(key: String): Any? =
         if (fromRSS && key == JEXL_FROM_RSS) {

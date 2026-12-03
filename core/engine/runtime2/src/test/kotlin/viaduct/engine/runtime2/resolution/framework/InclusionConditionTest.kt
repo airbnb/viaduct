@@ -3,6 +3,7 @@
 package viaduct.engine.runtime2.resolution.framework
 
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
@@ -11,8 +12,11 @@ import viaduct.engine.runtime2.model.InclusionCondition
 import viaduct.engine.runtime2.model.ResolverOccurrenceId
 import viaduct.engine.runtime2.model.VariableBinding
 import viaduct.engine.runtime2.model.requireObjectField
+import viaduct.engine.runtime2.model.requireType
 import viaduct.engine.runtime2.model.testing.TestWorld
+import viaduct.engine.runtime2.model.testing.fragmentFrom
 import viaduct.engine.runtime2.model.testing.testRoot
+import viaduct.graphql.schema.ViaductSchema
 
 class InclusionConditionTest {
     private val world = TestWorld.fromSDL("type Query { value: Boolean! }").assumptions
@@ -34,6 +38,22 @@ class InclusionConditionTest {
                 )
 
             assertTrue(condition.fetchIncluded(operation))
+        }
+
+    @Test
+    fun `conditionally excluded response keys cover only dropped selections of the collected type`(): Unit =
+        runBlocking {
+            val fixture = TestWorld.fromSDL("type Query { node: Node } interface Node { id: ID } type A implements Node { id: ID a: String } type B implements Node { id: ID b: String }")
+            val selections =
+                fixture.schemas
+                    .fragmentFrom("fragment Input on Node { ... on A { dropped: a @skip(if: true) kept: a @skip(if: true) kept: a } ... on B { b } }")
+                    .materializeSelections
+            val included = selections.fetchIncluded(SharedOperationContext.create(fixture.assumptions))
+            val a = fixture.schema.requireType("A") as ViaductSchema.Object
+            val b = fixture.schema.requireType("B") as ViaductSchema.Object
+
+            assertEquals(setOf("dropped"), selections.conditionallyExcludedResponseKeys(included.collect(a)))
+            assertEquals(emptySet(), selections.conditionallyExcludedResponseKeys(included.collect(b)))
         }
 
     @Test

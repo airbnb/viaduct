@@ -82,7 +82,8 @@ private class MaterializationLogic(
     ): EngineObjectData.Sync {
         if (selections.isEmpty()) return operation.world.resolverRegistry.emptyResolverInput(type)
         val collected = selections.fetchIncluded(operation).collect(type)
-        if (collected.isEmpty()) return operation.world.resolverRegistry.emptyResolverInput(type)
+        val conditionallyExcluded = selections.conditionallyExcludedResponseKeys(collected)
+        if (collected.isEmpty() && conditionallyExcluded.isEmpty()) return operation.world.resolverRegistry.emptyResolverInput(type)
         val selectedValues = ArrayList<EngineObjectDataEntry>(collected.size)
         collected.byResponseKey().forEach { (responseKey, selection) ->
             val selectedKey = selection.materializedSymbolicKey()
@@ -116,6 +117,7 @@ private class MaterializationLogic(
         return materializedEngineObjectDataOf(
             schemaType = type,
             fields = selectedValues,
+            conditionallyExcludedSelections = conditionallyExcluded,
         )
     }
 

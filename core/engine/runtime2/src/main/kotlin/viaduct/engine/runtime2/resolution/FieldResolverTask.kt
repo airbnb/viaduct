@@ -26,6 +26,7 @@ import viaduct.engine.runtime2.model.ResolverOccurrenceId
 import viaduct.engine.runtime2.model.VariableBinding
 import viaduct.engine.runtime2.model.engineObjectDataOf
 import viaduct.engine.runtime2.model.guardedBy
+import viaduct.engine.runtime2.model.hasOutputValue
 import viaduct.engine.runtime2.model.outputValue
 import viaduct.engine.runtime2.model.registry.FieldResolverDependencies
 import viaduct.engine.runtime2.model.registry.InteropAncestor
@@ -169,7 +170,7 @@ internal class FieldResolverTask(
                                     check(objectKey.field in operation.world.resolverRegistry) {
                                         "Resolution attempted to install passive key $objectKey"
                                     }
-                                    check(!oer.source.isPresent(objectKey.field.name)) {
+                                    check(!oer.source.hasOutputValue(objectKey.field.name)) {
                                         "Resolution attempted to install source-provided key $objectKey"
                                     }
                                     closedOER.variableProviderReadsByResolverOccurrence.getValue(activeOccurrence.resolverOccurrenceId)

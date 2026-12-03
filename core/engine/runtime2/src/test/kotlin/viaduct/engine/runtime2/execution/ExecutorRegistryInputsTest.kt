@@ -74,6 +74,7 @@ import viaduct.engine.runtime2.bootstrap.resolverRegistryOf
 import viaduct.engine.runtime2.model.Arguments
 import viaduct.engine.runtime2.model.EngineErrorData
 import viaduct.engine.runtime2.model.EngineErrorDataReadException
+import viaduct.engine.runtime2.model.InclusionCondition
 import viaduct.engine.runtime2.model.ListEngineResult
 import viaduct.engine.runtime2.model.NodeReferenceIdentity
 import viaduct.engine.runtime2.model.ObjectEngineResult
@@ -824,6 +825,78 @@ class ExecutorRegistryInputsTest {
         assertTrue(templates.queryFragmentTemplate.isEmpty())
         assertTrue(templates.variables.isEmpty())
         assertNull(templates.variablesProvider)
+    }
+
+    @Test
+    fun `production checker inputs keep statically excluded selections without running their variable definitions`() =
+        runTest {
+            val fixture = Fixture(
+                "type Query { item: Item } " +
+                    "type Item { checked: Int kept: String owner: String policy(owner: String, prefix: String): Boolean }",
+            )
+            val dependency = createRSS("Item", "owner", forChecker = true)
+            val required = createRSS(
+                "Item",
+                "kept policy(owner: \$owner, prefix: \$prefix) @skip(if: true)",
+                variableProviders = listOf(
+                    FromFieldVariablesResolver("owner", listOf("owner"), dependency),
+                    MockVariablesResolver("prefix") { _, _ -> error("Statically excluded callback must not run") },
+                ),
+                forChecker = true,
+            )
+            val dispatchers = DispatcherRegistry.Impl(
+                fieldResolverDispatchers = emptyMap(),
+                nodeResolverDispatchers = emptyMap(),
+                fieldCheckerDispatchers = mapOf(
+                    ("Item" to "checked") to CheckerDispatcherImpl(MockCheckerExecutor(mapOf("input" to required))),
+                ),
+                typeCheckerDispatchers = emptyMap(),
+            )
+
+            val inputs = dispatcherRegistryInputs(fixture.engineSchema, fixture.schemas, dispatchers)
+            val checked = fixture.schemas.loweredSchema.requireObjectField("Item", "checked")
+            val templates = inputs.fieldCheckers.getValue(checked).fragmentTemplates.getValue("input")
+
+            val conditions = buildMap { templates.objectFragmentTemplate.forEach { put(it.responseKey, it.inclusionCondition) } }
+            assertEquals(mapOf("kept" to InclusionCondition.Always, "policy" to InclusionCondition.Never), conditions)
+            assertEquals(
+                mapOf("owner" to VariableDefinition.FromProvider, "prefix" to VariableDefinition.FromProvider),
+                templates.variables.mapKeys { it.key.variableName },
+            )
+            assertEquals(
+                mapOf("owner" to null, "prefix" to null),
+                checkNotNull(templates.variablesProvider)(Arguments.Resolved.of(checked, emptyMap())),
+            )
+        }
+
+    @Test
+    fun `production checker inputs reject a statically excluded parent field on both input roots`() {
+        val fixture = Fixture(
+            "directive @parent on FIELD_DEFINITION " +
+                "type Query { root: Root } " +
+                "type Root { id: Int checked: Int child: Child } " +
+                "type Child { parent: Root @parent }",
+        )
+        val inputsByRoot = mapOf(
+            "object" to createRSS("Root", "child { parent @skip(if: true) { id } }", forChecker = true),
+            "query" to createRSS("Query", "root { child { parent @skip(if: true) { id } } }", forChecker = true),
+        )
+        for ((root, required) in inputsByRoot) {
+            val dispatchers = DispatcherRegistry.Impl(
+                fieldResolverDispatchers = emptyMap(),
+                nodeResolverDispatchers = emptyMap(),
+                fieldCheckerDispatchers = mapOf(
+                    ("Root" to "checked") to CheckerDispatcherImpl(MockCheckerExecutor(mapOf("input" to required))),
+                ),
+                typeCheckerDispatchers = emptyMap(),
+            )
+
+            val failure = assertThrows<IllegalArgumentException> {
+                dispatcherRegistryInputs(fixture.engineSchema, fixture.schemas, dispatchers)
+            }
+
+            assertEquals("Checker input for Root/checked must not select @parent field Child/parent", failure.message, "root=$root")
+        }
     }
 
     @Test

@@ -1,6 +1,7 @@
 package viaduct.engine.runtime.execution
 
 import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -16,6 +17,7 @@ import viaduct.engine.api.FromFieldVariablesResolver
 import viaduct.engine.api.mocks.EngineTestModule
 import viaduct.engine.api.mocks.MockCheckerExecutor
 import viaduct.engine.api.mocks.MockTenantModuleBootstrapper
+import viaduct.engine.api.mocks.MockTenantModuleDSL
 import viaduct.engine.api.mocks.MockVariablesResolver
 import viaduct.engine.api.mocks.createEngineObjectData
 import viaduct.engine.api.mocks.createRSS
@@ -169,6 +171,131 @@ interface AccessCheckExecutionContract : QueryExecutionContract {
             assertEquals(mapOf("item" to mapOf("checked" to 7)), result.getData())
             assertEquals(2, checkerInputs.size)
             checkerInputs.forEach { input -> assertEquals("selected-policy", input.get("selected")) }
+        }
+    }
+
+    @ParameterizedTest(name = "{0} checker: guarded @{1}(if: {2})")
+    @CsvSource(
+        "FIELD, include, false",
+        "FIELD, skip, true",
+        "FIELD, include, \$flag",
+        "FIELD, skip, \$flag",
+        "TYPE, include, false",
+        "TYPE, skip, true",
+        "TYPE, include, \$flag",
+        "TYPE, skip, \$flag",
+        "NESTED, include, false",
+        "NESTED, skip, true",
+        "NESTED, include, \$flag",
+        "NESTED, skip, \$flag",
+    )
+    fun `checker reads conditionally excluded required selections as null`(
+        checkerKind: String,
+        directive: String,
+        condition: String,
+    ) {
+        val reads = checkerReadsOfKeptAndGuarded(
+            checkerKind,
+            "kept guarded @$directive(if: $condition)",
+            flag = (directive == "skip").takeIf { condition == "\$flag" },
+        )
+
+        assertEquals(listOf("kept", null), reads)
+    }
+
+    @ParameterizedTest(name = "{0} checker: guarded {1} and guarded")
+    @CsvSource(
+        "FIELD, @include(if: false)",
+        "FIELD, @skip(if: true)",
+        "TYPE, @include(if: false)",
+        "TYPE, @skip(if: true)",
+        "NESTED, @include(if: false)",
+        "NESTED, @skip(if: true)",
+    )
+    fun `checker reads a required selection that is statically excluded in one occurrence and included in another`(
+        checkerKind: String,
+        directive: String,
+    ) {
+        val reads = checkerReadsOfKeptAndGuarded(checkerKind, "kept guarded $directive ... on Item { guarded }")
+
+        assertEquals(listOf("kept", "guarded"), reads)
+    }
+
+    @ParameterizedTest(name = "guarded {0} on another concrete type")
+    @CsvSource("@include(if: false)", "@skip(if: true)")
+    fun `checker cannot read a required selection that is statically excluded only on another concrete type`(directive: String) {
+        val reads = ConcurrentLinkedQueue<Result<String>>()
+        // The checker stays native: a script cannot observe a failed input read, which fails its checker.
+        keptAndGuardedModule {
+            field("Query" to "gate") {
+                checker {
+                    objectSelections("input", "named { kept ... on Other { guarded $directive } }")
+                    fn { _, inputs ->
+                        val named = inputs.getValue("input").getAs<EngineObjectData.Sync>("named")
+                        reads += runCatching { "${named.get("kept")}:${named.get("guarded")}" }
+                    }
+                }
+            }
+        }.assertGateAndCheckedResolve()
+
+        val read = reads.single()
+        assertTrue(read.exceptionOrNull()?.message.orEmpty().contains("guarded"), read.toString())
+    }
+
+    private fun checkerReadsOfKeptAndGuarded(
+        checkerKind: String,
+        itemSelections: String,
+        flag: Boolean? = null,
+    ): List<String?> {
+        val (selections, item) = when (checkerKind) {
+            "FIELD", "TYPE" -> itemSelections to "inputs.input.objectValue"
+            "NESTED" -> "item { $itemSelections }" to "inputs.input.objectValue.item"
+            else -> error("Unknown checker kind: $checkerKind")
+        }
+        val vars = flag?.let { """, vars: {names: ["flag"], script: "{'flag': $it}"}""" }.orEmpty()
+        val checker = """@checker(inputs: [{name: "input", of: "$selections"$vars}], script: "reads.add($item.kept); reads.add($item.guarded); allow")"""
+        val reads = CopyOnWriteArrayList<String?>()
+        keptAndGuardedModule(
+            gateChecker = checker.takeIf { checkerKind == "NESTED" }.orEmpty(),
+            itemChecker = checker.takeIf { checkerKind == "TYPE" }.orEmpty(),
+            checkedChecker = checker.takeIf { checkerKind == "FIELD" }.orEmpty(),
+            scriptBindings = mapOf("reads" to reads),
+        ).assertGateAndCheckedResolve()
+        return reads.toList()
+    }
+
+    private fun keptAndGuardedModule(
+        gateChecker: String = "",
+        itemChecker: String = "",
+        checkedChecker: String = "",
+        scriptBindings: Map<String, Any?> = emptyMap(),
+        nativeExecutors: MockTenantModuleDSL<Unit>.() -> Unit = {},
+    ): EngineTestModule =
+        EngineTestModule.fromDSL(
+            """
+                extend type Query {
+                    item: Item @resolver(script: "{'kept': 'kept'}")
+                    named: Named @resolver(script: "{'__typename': 'Item', 'kept': 'kept'}")
+                    gate: Int @resolver(script: "1") $gateChecker
+                }
+                interface Named { kept: String }
+                type Item implements Named $itemChecker {
+                    kept: String
+                    guarded: String @resolver(script: "'guarded'")
+                    checked: Int @resolver(script: "7") $checkedChecker
+                }
+                type Other implements Named { kept: String guarded: String }
+            """.trimIndent(),
+            scriptBindings,
+            nativeExecutors,
+        )
+
+    private fun EngineTestModule.assertGateAndCheckedResolve() {
+        runContractTest {
+            val result = withTimeout("{ gate item { checked } }", timeoutMillis = 5_000)
+
+            assertTrue(result.errors.isEmpty(), result.errors.toString())
+            assertEquals(mapOf("gate" to 1, "item" to mapOf("checked" to 7)), result.getData())
         }
     }
 

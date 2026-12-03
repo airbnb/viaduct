@@ -6,6 +6,7 @@ import viaduct.engine.runtime2.model.MaterializeSelectionForest
 import viaduct.engine.runtime2.model.ObjectEngineResult
 import viaduct.engine.runtime2.model.ResolverTarget
 import viaduct.engine.runtime2.model.SelectionForest
+import viaduct.engine.runtime2.model.hasOutputValue
 import viaduct.engine.runtime2.model.objectKey
 import viaduct.engine.runtime2.model.outputValue
 import viaduct.engine.runtime2.model.registry.Assumptions
@@ -100,7 +101,7 @@ class ParentCoverageAnalyzer(
                     .collect(schemaType)
                     .byResponseKey()
                     .forEach { (responseKey, selection) ->
-                        if (!isPresent(responseKey)) return@forEach
+                        if (!hasOutputValue(responseKey)) return@forEach
                         val key = selection.key
                         val isParent = key is ObjectEngineResult.ParentKey
                         val nextParentDepth =

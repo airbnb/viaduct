@@ -12,6 +12,7 @@ import viaduct.engine.runtime2.model.PathComponent
 import viaduct.engine.runtime2.model.ResolverOccurrenceId
 import viaduct.engine.runtime2.model.ResolverOutputData
 import viaduct.engine.runtime2.model.VariableBinding
+import viaduct.engine.runtime2.model.hasOutputValue
 import viaduct.engine.runtime2.model.merge
 import viaduct.engine.runtime2.model.outputType
 import viaduct.engine.runtime2.model.outputValue
@@ -129,7 +130,7 @@ private class ResolverConformanceLogic(
                             path = path + key,
                         )
 
-                source?.isPresent(fieldName) == true -> {
+                source?.hasOutputValue(fieldName) == true -> {
                     sourceSupplied?.add(ResolverOccurrenceId.at(resolverApplicationCache.root, path + key))
                     arguments.fieldValues.isEmpty() &&
                         value.engineResultConformsToResolverValue(

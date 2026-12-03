@@ -8,6 +8,7 @@ import viaduct.engine.runtime2.model.PathComponent
 import viaduct.engine.runtime2.model.ResolverOccurrenceId
 import viaduct.engine.runtime2.model.RootFieldReferenceData
 import viaduct.engine.runtime2.model.engineObjectDataOf
+import viaduct.engine.runtime2.model.hasOutputValue
 import viaduct.engine.runtime2.model.merge
 import viaduct.engine.runtime2.model.outputValue
 import viaduct.engine.runtime2.model.requireQueryTypeDef
@@ -84,7 +85,7 @@ class DepthFirstOrchestrationTask private constructor(
         val fieldQueryOERDepth = queryOERDepth + if (querySide) 1 else 0
         val references = unresolved.keys.mapNotNull { key ->
             val reference =
-                if (oerSource.isPresent(key.field.name)) {
+                if (oerSource.hasOutputValue(key.field.name)) {
                     oerSource.outputValue(key.field.name).rootFieldReferenceDataOrNull()
                 } else {
                     null
@@ -125,7 +126,7 @@ class DepthFirstOrchestrationTask private constructor(
             .filter { key -> !oer.occurrence.target.isCellSet(key) }
             .mapNotNull { key ->
                 val reference =
-                    if (oer.source.isPresent(key.field.name)) {
+                    if (oer.source.hasOutputValue(key.field.name)) {
                         oer.source.outputValue(key.field.name).rootFieldReferenceDataOrNull()
                     } else {
                         null

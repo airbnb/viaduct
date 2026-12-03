@@ -4,10 +4,12 @@ package viaduct.engine.runtime2
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertSame
+import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import viaduct.engine.api.CheckerResult
@@ -30,8 +32,11 @@ import viaduct.engine.runtime2.resolution.framework.CycleCheckState
 import viaduct.engine.runtime2.resolution.framework.CycleTask
 import viaduct.engine.runtime2.resolution.framework.SharedOperationContext
 import viaduct.engine.runtime2.resolution.framework.fieldResolverCycleTask
+import viaduct.engine.runtime2.resolution.framework.materializeResult
+import viaduct.engine.runtime2.resolution.framework.requiresStandardResolution
 import viaduct.engine.runtime2.resolution.materializeResolverInput as materializeResolutionInput
 import viaduct.engine.runtime2.resolvers.materializeResolverInput as materializeGroundedInput
+import viaduct.errors.UnsetFieldException
 
 class MaterializeResolverInputTest {
     @Test
@@ -53,6 +58,110 @@ class MaterializeResolverInputTest {
                 )
                 assertEquals(value, input.get("alias"))
                 assertFalse(input.isPresent("value"))
+            }
+        }
+
+    @Test
+    fun `conditionally excluded selections are present and read as null without a stored value`(): Unit =
+        runBlocking {
+            val fixture = TestWorld.fromSDL("type Query { value: Int other: Int }")
+            val type = fixture.schema.requireQueryTypeDef()
+            val key = ObjectEngineResult.GroundKey.of(fixture.schema.requireObjectField("Query", "value"), emptyMap())
+            val selections = fixture.schemas.fragmentFrom("fragment Input on Query { value dropped: other @skip(if: true) }").materializeSelections
+            val result = ObjectEngineResult.of(type, values = mapOf(key to 1))
+            val operation = SharedOperationContext.create(fixture.assumptions)
+            val reader = result.fieldResolverCycleTask(emptyList())
+            val inputs =
+                withTimeout(1_000) {
+                    listOf(
+                        result.materializeResolutionInput(
+                            operation = operation,
+                            cycleChecker = CycleCheckState.createNOP(),
+                            selections = selections,
+                            reader = reader,
+                            resultPath = emptyList(),
+                            checked = false,
+                        ),
+                        result.materializeResult(
+                            operation = operation,
+                            selections = selections,
+                            reader = reader,
+                            checked = false,
+                        ),
+                    )
+                }
+            for (input in inputs) {
+                assertEquals(1, input.get("value"))
+                assertNull(input.get("dropped"))
+                assertNull(input.fetch("dropped"))
+                assertTrue(input.isPresent("dropped"))
+                assertFailsWith<UnsetFieldException> { input.outputValue("dropped") }
+                assertFalse(input.isPresent("other"))
+                assertEquals(listOf("value"), input.getSelections().toList())
+            }
+        }
+
+    @Test
+    fun `a conditionally excluded selection of a reused input still requires standard resolution`(): Unit =
+        runBlocking {
+            val fixture = TestWorld.fromSDL("type Query { value: Int other: Int }")
+            val type = fixture.schema.requireQueryTypeDef()
+            val value = ObjectEngineResult.GroundKey.of(fixture.schema.requireObjectField("Query", "value"), emptyMap())
+            val other = ObjectEngineResult.GroundKey.of(fixture.schema.requireObjectField("Query", "other"), emptyMap())
+            val result = ObjectEngineResult.of(type, values = mapOf(value to 1))
+            val input = result.materializeResolutionInput(
+                operation = SharedOperationContext.create(fixture.assumptions),
+                cycleChecker = CycleCheckState.createNOP(),
+                selections = fixture.schemas.fragmentFrom("fragment Input on Query { value other @skip(if: true) }").materializeSelections,
+                reader = result.fieldResolverCycleTask(emptyList()),
+                resultPath = emptyList(),
+                checked = false,
+            )
+
+            assertTrue(input.isPresent("other"))
+            assertTrue(input.requiresStandardResolution(other))
+            assertFalse(input.requiresStandardResolution(value))
+        }
+
+    @Test
+    fun `an object whose selections are all conditionally excluded reads them as null`(): Unit =
+        runBlocking {
+            val fixture = TestWorld.fromSDL("type Query { value: Int other: Int }")
+            val type = fixture.schema.requireQueryTypeDef()
+            val key = ObjectEngineResult.GroundKey.of(fixture.schema.requireObjectField("Query", "value"), emptyMap())
+            val selections = fixture.schemas.fragmentFrom("fragment Input on Query { dropped: value @skip(if: true) }").materializeSelections
+            val result = ObjectEngineResult.of(type, values = mapOf(key to 1))
+            val operation = SharedOperationContext.create(fixture.assumptions)
+            val reader = result.fieldResolverCycleTask(emptyList())
+            val inputs =
+                withTimeout(1_000) {
+                    mapOf(
+                        "materializeResolverInput" to
+                            result.materializeResolutionInput(
+                                operation = operation,
+                                cycleChecker = CycleCheckState.createNOP(),
+                                selections = selections,
+                                reader = reader,
+                                resultPath = emptyList(),
+                                checked = false,
+                            ),
+                        "materializeResult" to
+                            result.materializeResult(
+                                operation = operation,
+                                selections = selections,
+                                reader = reader,
+                                checked = false,
+                            ),
+                    )
+                }
+            for ((materializer, input) in inputs) {
+                assertNull(input.get("dropped"), materializer)
+                assertNull(input.fetch("dropped"), materializer)
+                assertTrue(input.isPresent("dropped"), materializer)
+                assertFailsWith<UnsetFieldException>(materializer) { input.outputValue("dropped") }
+                assertFalse(input.isPresent("value"), materializer)
+                assertEquals(emptyList(), input.getSelections().toList(), materializer)
+                assertFailsWith<UnsetFieldException>(materializer) { input.get("other") }
             }
         }
 

@@ -220,6 +220,35 @@ class Runtime2EngineObjectDataTest {
     }
 
     @Test
+    fun `conditionally excluded selections are present and read as null without a stored value`(): Unit =
+        runBlocking {
+            val data =
+                materializedEngineObjectDataOf(
+                    schemaType = userType,
+                    fields = listOf(entry("name", "name", "Ada")),
+                    conditionallyExcludedSelections = setOf("age"),
+                )
+
+            assertNull(data.get("age"))
+            assertNull(data.getOrNull("age"))
+            assertNull(data.fetch("age"))
+            assertNull(data.fetchOrNull("age"))
+            assertTrue(data.isPresent("age"))
+            assertFalse(data.hasOutputValue("age"))
+            assertEquals(listOf("name"), data.getSelections().toList())
+            assertFailsWith<UnsetFieldException> { data.outputValue("age") }
+            assertFalse(data.isPresent("nickname"))
+            assertFailsWith<UnsetFieldException> { data.get("nickname") }
+
+            val overlay = OverlayEngineObjectData(ResolvedEngineObjectData(graphQLUserType, mapOf("nickname" to null)), data)
+            assertTrue(overlay.isPresent("age"))
+            assertNull(overlay.get("age"))
+            assertFalse(overlay.hasOutputValue("age"))
+            assertTrue(overlay.hasOutputValue("name"))
+            assertTrue(overlay.hasOutputValue("nickname"))
+        }
+
+    @Test
     fun `suspending operations preserve classified errors values and absence`(): Unit =
         runBlocking {
             val error = EngineErrorData.of(ErroneousFieldException(listOf(FieldError("source failure"))))

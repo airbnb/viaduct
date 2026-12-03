@@ -9,6 +9,7 @@ import viaduct.engine.runtime2.model.Promise
 import viaduct.engine.runtime2.model.ResolverOccurrenceId
 import viaduct.engine.runtime2.model.SelectionForest
 import viaduct.engine.runtime2.model.engineObjectDataOf
+import viaduct.engine.runtime2.model.hasOutputValue
 import viaduct.engine.runtime2.model.merge
 import viaduct.engine.runtime2.model.outputValue
 import viaduct.engine.runtime2.model.requireQueryTypeDef
@@ -106,7 +107,7 @@ class CoroutineOrchestrationTask private constructor(
                 oer.closedValueSelections.groundKeys().any { key ->
                     key !is ObjectEngineResult.ParentKey &&
                         (
-                            !oer.source.isPresent(key.field.name) ||
+                            !oer.source.hasOutputValue(key.field.name) ||
                                 oer.source.outputValue(key.field.name).rootFieldReferenceDataOrNull() != null ||
                                 (
                                     key in checkedKeys &&
@@ -167,7 +168,7 @@ class CoroutineOrchestrationTask private constructor(
             .keys
             .filter { key -> !oer.occurrence.target.isCellSet(key) }
             .mapNotNull { key ->
-                if (oer.source.isPresent(key.field.name) || key.arguments !is Arguments.Resolved) {
+                if (oer.source.hasOutputValue(key.field.name) || key.arguments !is Arguments.Resolved) {
                     return@mapNotNull null
                 }
                 val queryFragment =

@@ -15,6 +15,7 @@ import viaduct.engine.runtime2.model.PathComponent
 import viaduct.engine.runtime2.model.RootFieldReferenceData
 import viaduct.engine.runtime2.model.SelectionForest
 import viaduct.engine.runtime2.model.engineObjectDataOf
+import viaduct.engine.runtime2.model.hasOutputValue
 import viaduct.engine.runtime2.model.outputType
 import viaduct.engine.runtime2.model.outputValue
 import viaduct.engine.runtime2.model.registry.FieldValueResolver
@@ -101,7 +102,7 @@ class CoroutineFieldResolverTask internal constructor(
                 oer.closedValueSelections.byGroundKey()
                     .filterKeys { !occurrence.target.isCellSet(it) }
                     .map { (key, selection) ->
-                        val reference = if (oer.source.isPresent(key.field.name)) {
+                        val reference = if (oer.source.hasOutputValue(key.field.name)) {
                             requireNotNull(oer.source.outputValue(key.field.name).rootFieldReferenceDataOrNull())
                         } else {
                             null

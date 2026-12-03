@@ -3,6 +3,7 @@ package viaduct.engine.runtime2.resolution.inclusion
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import viaduct.engine.runtime2.model.emptyFragmentOf
+import viaduct.engine.runtime2.model.hasOutputValue
 import viaduct.engine.runtime2.model.registry.fieldResolverOf
 import viaduct.engine.runtime2.model.requireObjectField
 import viaduct.engine.runtime2.model.testing.TestWorld
@@ -43,12 +44,12 @@ internal fun seedAndT3World(vector: T3Vector): SeedAndT3Fixture {
                             val aliases = input.getSelections().toSet()
                             t3InputAliases.set(aliases)
                             var inputFingerprint = 0
-                            if (input.isPresent("left")) {
+                            if (input.hasOutputValue("left")) {
                                 inputFingerprint =
                                     inputFingerprint or
                                     ((input.get("left") as Int) shl LEFT_SHIFT)
                             }
-                            if (input.isPresent("right")) {
+                            if (input.hasOutputValue("right")) {
                                 inputFingerprint =
                                     inputFingerprint or
                                     ((input.get("right") as Int) shl RIGHT_SHIFT)
@@ -121,12 +122,12 @@ internal fun inclusionCombinationWorld(): InclusionCombinationFixture {
                             val snapshot = input.snapshot()
                             t3Input.set(snapshot)
                             var inputFingerprint = 0
-                            if (input.isPresent("left")) {
+                            if (input.hasOutputValue("left")) {
                                 inputFingerprint =
                                     inputFingerprint or
                                     ((input.get("left") as Int) shl LEFT_SHIFT)
                             }
-                            if (input.isPresent("right")) {
+                            if (input.hasOutputValue("right")) {
                                 inputFingerprint =
                                     inputFingerprint or
                                     ((input.get("right") as Int) shl RIGHT_SHIFT)

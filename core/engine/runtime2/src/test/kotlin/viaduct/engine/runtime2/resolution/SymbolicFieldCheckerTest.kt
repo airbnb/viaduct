@@ -191,7 +191,8 @@ open class SymbolicFieldCheckerTest : ResolutionDispatcherResource {
                     mapOf(
                         field to FieldCheckerResolver.of(field, schema.loweredSchema.requireQueryTypeDef(), mapOf("local" to pair, "physical" to physical)) { _, inputs, _ ->
                             val input = inputs.getValue("local")
-                            assertEquals(enabled, input.objectValue.isPresent("excluded"))
+                            assertTrue(input.objectValue.isPresent("excluded"))
+                            assertEquals(enabled, "excluded" in input.objectValue.getSelections())
                             assertEquals(if (enabled) 8 else null, input.queryValue.get("excluded"))
                             assertEquals(8, input.queryValue.get("included"))
                             assertEquals(8, inputs.getValue("physical").objectValue.get("token"))

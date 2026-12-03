@@ -78,16 +78,20 @@ fun engineObjectDataOf(
 
 /**
  * Constructs tenant-visible resolver input from conforming canonical values without rechecking conformance.
+ *
+ * @param conditionallyExcludedSelections Response keys `@skip`/`@include` dropped; these are present and read as null without a stored value.
  */
 fun materializedEngineObjectDataOf(
     schemaType: ViaductSchema.Object,
     fields: Iterable<EngineObjectDataEntry>,
-): EngineObjectData.Sync = constructEngineObjectData(schemaType, fields)
+    conditionallyExcludedSelections: Set<String> = emptySet(),
+): EngineObjectData.Sync = constructEngineObjectData(schemaType, fields, conditionallyExcludedSelections = conditionallyExcludedSelections)
 
 private fun constructEngineObjectData(
     schemaType: ViaductSchema.Object,
     fields: Iterable<EngineObjectDataEntry>,
     additionalContextForResolver: Any? = null,
+    conditionallyExcludedSelections: Set<String> = emptySet(),
 ): EngineObjectData.Sync {
     val size = (fields as? Collection<*>)?.size ?: 0
     val values = LinkedHashMap<String, ResolverOutputData?>(size)
@@ -108,6 +112,7 @@ private fun constructEngineObjectData(
         values = values,
         additionalContextForResolver = additionalContextForResolver,
         selectionFields = selectionFields,
+        conditionallyExcludedSelections = conditionallyExcludedSelections,
     )
 }
 
@@ -162,6 +167,14 @@ fun EngineObjectData.Sync.outputValue(selection: String): ResolverOutputData? {
     }
 }
 
+/** Whether this object stores a value for [selection]; a conditionally excluded selection is present without one. */
+internal fun EngineObjectData.Sync.hasOutputValue(selection: String): Boolean =
+    when (this) {
+        is Runtime2EngineObjectData -> hasOutputValue(selection)
+        // The presence check keeps an absent selection from paying for an overlay's selection union.
+        else -> isPresent(selection) && selection in getSelections()
+    }
+
 private data class EngineObjectDataEntryImpl(
     override val selection: String,
     override val field: ViaductSchema.ObjectField,
@@ -176,6 +189,8 @@ internal interface Runtime2EngineObjectData : EngineObjectData.Sync {
     val selectionFields: Map<String, ViaductSchema.ObjectField>
 
     fun outputValue(selection: String): ResolverOutputData?
+
+    fun hasOutputValue(selection: String): Boolean
 }
 
 @OptIn(InternalApi::class)
@@ -200,6 +215,7 @@ private class Runtime2EngineObjectDataImpl(
     private val values: Map<String, ResolverOutputData?>,
     override val additionalContextForResolver: Any?,
     override val selectionFields: Map<String, ViaductSchema.ObjectField>,
+    private val conditionallyExcludedSelections: Set<String>,
 ) : Runtime2EngineObjectData {
     override suspend fun fetch(selection: String): Any? = handleAccessorErrors("${type.name}.$selection") { get(selection) }
 
@@ -208,6 +224,8 @@ private class Runtime2EngineObjectDataImpl(
     override suspend fun fetchSelections(): Iterable<String> = getSelections()
 
     override fun get(selection: String): Any? {
+        // Raw reads and enumeration stay absent so a reused input never makes a dropped selection source-owned.
+        if (selection in conditionallyExcludedSelections) return null
         val value = outputValue(selection)
         value.firstErrorDataOrNull()?.let { errorData ->
             throw EngineErrorDataReadException.of(errorData)
@@ -216,7 +234,7 @@ private class Runtime2EngineObjectDataImpl(
     }
 
     override fun outputValue(selection: String): ResolverOutputData? {
-        if (!isPresent(selection)) {
+        if (!hasOutputValue(selection)) {
             throw UnsetFieldException(
                 selection,
                 type,
@@ -226,9 +244,11 @@ private class Runtime2EngineObjectDataImpl(
         return values[selection]
     }
 
+    override fun hasOutputValue(selection: String): Boolean = selection in values
+
     override fun getOrNull(selection: String): Any? = if (isPresent(selection)) get(selection) else null
 
-    override fun isPresent(selection: String): Boolean = selection in values
+    override fun isPresent(selection: String): Boolean = selection in values || selection in conditionallyExcludedSelections
 
     override fun getSelections(): Iterable<String> = values.keys
 

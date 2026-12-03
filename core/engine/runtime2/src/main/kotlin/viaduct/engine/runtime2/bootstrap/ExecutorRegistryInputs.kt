@@ -571,6 +571,7 @@ private class CheckerInputCompiler(
     private val variables = linkedMapOf<Arguments.Variable, VariableDefinition>()
     private val conditionProviders = linkedMapOf<String, Pair<InclusionCondition, QueryPlanExecutionCondition>>()
     private val variableConditions = linkedMapOf<String, InclusionCondition>()
+    private val staticallyExcludedNames = linkedSetOf<String>()
     private val reservedVariableNames =
         mutableSetOf<String>().apply {
             addAll(variableDefinitions.fromArguments.variableNames)
@@ -603,10 +604,11 @@ private class CheckerInputCompiler(
             CheckerInputRoot.OBJECT -> target.checkerObjectType()
             CheckerInputRoot.QUERY -> schemas.loweredSchema.requireQueryTypeDef()
         }
-        val selections = fragment.normalizeRoot(rootType, "Checker fragment").withoutStaticallyExcludedSelections()
+        // Statically excluded selections stay in the template so materialization reads them as null.
+        val selections = fragment.normalizeRoot(rootType, "Checker fragment")
         if (selections.isEmpty()) return
         val condition = enclosingCondition.and(conditionFor(required.executionCondition, enclosingCondition))
-        val referencedNames = selections.usedVariables().mapTo(linkedSetOf()) { it.variableName }
+        val referencedNames = selections.withoutStaticallyExcludedSelections().usedVariables().mapTo(linkedSetOf()) { it.variableName }
         referencedNames.forEach { name ->
             variableConditions[name] = variableConditions[name]?.or(condition) ?: condition
         }
@@ -625,7 +627,7 @@ private class CheckerInputCompiler(
     private fun addVariableDefinitions() {
         // Root normalization can remove the only reference to a dispatcher's variable.
         val usedNames =
-            (objectSelections.usedVariables() + querySelections.usedVariables())
+            (objectSelections.withoutStaticallyExcludedSelections().usedVariables() + querySelections.withoutStaticallyExcludedSelections().usedVariables())
                 .mapTo(linkedSetOf()) { it.variableName }
         variableDefinitions.fromArguments.variables.filterKeys { it in usedNames }.forEach { (name, path) ->
             addFromArgument(name, path)
@@ -639,10 +641,18 @@ private class CheckerInputCompiler(
         (variableDefinitions.fromFunction?.variableNames.orEmpty() + conditionProviders.keys).filter { it in usedNames }.forEach { name ->
             putVariable(name, VariableDefinition.FromProvider)
         }
+        // A variable used only by statically excluded selections is bound to null without running its definition.
+        (objectSelections.usedVariables() + querySelections.usedVariables())
+            .map { it.variableName }
+            .filterNot(usedNames::contains)
+            .forEach { name ->
+                staticallyExcludedNames += name
+                putVariable(name, VariableDefinition.FromProvider)
+            }
     }
 
     fun templates(): ResolverFragmentTemplates {
-        val retainedNames = variables.keys.mapTo(linkedSetOf()) { it.variableName }
+        val retainedNames = variables.keys.mapTo(linkedSetOf()) { it.variableName } - staticallyExcludedNames
         val conditions = conditionProviders.filterKeys { it in retainedNames }
         val provider = variableDefinitions.fromFunction?.retainCheckerVariables(retainedNames)
         val providedNames = provider?.variableNames.orEmpty().intersect(retainedNames)
@@ -652,7 +662,7 @@ private class CheckerInputCompiler(
             queryFragmentTemplate = querySelections,
             variables = variables,
             variablesProvider =
-                if (providedNames.isEmpty() && conditions.isEmpty()) {
+                if (providedNames.isEmpty() && conditions.isEmpty() && staticallyExcludedNames.isEmpty()) {
                     null
                 } else {
                     { arguments ->
@@ -688,6 +698,7 @@ private class CheckerInputCompiler(
                             putAll(conditionValues)
                             // Inactive bindings retain the provider's key contract; their guarded selections cannot read them.
                             providedNames.forEach { name -> put(name, values[name]) }
+                            staticallyExcludedNames.forEach { name -> put(name, null) }
                         }
                     }
                 },

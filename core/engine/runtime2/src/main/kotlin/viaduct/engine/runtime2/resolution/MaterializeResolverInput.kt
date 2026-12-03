@@ -20,6 +20,7 @@ import viaduct.engine.runtime2.resolution.framework.CycleCheckState
 import viaduct.engine.runtime2.resolution.framework.CycleSlotKind
 import viaduct.engine.runtime2.resolution.framework.CycleTask
 import viaduct.engine.runtime2.resolution.framework.SharedOperationContext
+import viaduct.engine.runtime2.resolution.framework.conditionallyExcludedResponseKeys
 import viaduct.engine.runtime2.resolution.framework.fetchGroundedArguments
 import viaduct.engine.runtime2.resolution.framework.fetchIncluded
 import viaduct.engine.runtime2.resolution.framework.materializeCheckedValueForResolver
@@ -75,7 +76,8 @@ private class ResolverInputMaterializationLogic(
     ): EngineObjectData.Sync {
         if (selections.isEmpty()) return operation.world.resolverRegistry.emptyResolverInput(type)
         val collected = selections.fetchIncluded(operation).collect(type)
-        if (collected.isEmpty()) return operation.world.resolverRegistry.emptyResolverInput(type)
+        val conditionallyExcluded = selections.conditionallyExcludedResponseKeys(collected)
+        if (collected.isEmpty() && conditionallyExcluded.isEmpty()) return operation.world.resolverRegistry.emptyResolverInput(type)
         val selectedValues = ArrayList<EngineObjectDataEntry>(collected.size)
         collected.byResponseKey().forEach { (responseKey, selection) ->
             val storedKey = selection.materializedObjectKey()
@@ -103,6 +105,7 @@ private class ResolverInputMaterializationLogic(
         return materializedEngineObjectDataOf(
             schemaType = type,
             fields = selectedValues,
+            conditionallyExcludedSelections = conditionallyExcluded,
         )
     }
 

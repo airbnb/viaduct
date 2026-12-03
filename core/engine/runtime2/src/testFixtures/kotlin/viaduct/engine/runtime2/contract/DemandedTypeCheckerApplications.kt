@@ -21,6 +21,7 @@ import viaduct.engine.runtime2.model.ResolverTarget
 import viaduct.engine.runtime2.model.RootFieldReferenceData
 import viaduct.engine.runtime2.model.SelectionForest
 import viaduct.engine.runtime2.model.VariableBinding
+import viaduct.engine.runtime2.model.hasOutputValue
 import viaduct.engine.runtime2.model.includeIfBound
 import viaduct.engine.runtime2.model.merge
 import viaduct.engine.runtime2.model.outputValue
@@ -118,7 +119,7 @@ private class TypeCheckerDemandOracle(
         if (sources.containsKey(id)) return sources[id]
         val source = owner.source()
         val output = when {
-            source?.isPresent(key.field.name) == true -> source.outputValue(key.field.name)
+            source?.hasOutputValue(key.field.name) == true -> source.outputValue(key.field.name)
             key.field in registry && key.groundedArguments(operation) is Arguments.Resolved ->
                 requireNotNull(owner.result.reapplyResolver(operation, cache(owner.root), key, owner.path)) {
                     "Cannot reconstruct source for demanded resolver $id"
@@ -160,7 +161,7 @@ private class TypeCheckerDemandOracle(
                             }
                         }
                         val source = owner.source()
-                        if (canHaveInputs && source?.isPresent(key.field.name) != true && key.field in registry) {
+                        if (canHaveInputs && source?.hasOutputValue(key.field.name) != true && key.field in registry) {
                             demandResolverInputs(owner, path)
                         }
                         demandReferenceInputs(owner, key)

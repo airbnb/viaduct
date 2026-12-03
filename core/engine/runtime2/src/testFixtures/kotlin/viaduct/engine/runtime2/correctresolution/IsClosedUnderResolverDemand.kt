@@ -8,6 +8,7 @@ import viaduct.engine.runtime2.model.ListEngineResult
 import viaduct.engine.runtime2.model.ObjectEngineResult
 import viaduct.engine.runtime2.model.PathComponent
 import viaduct.engine.runtime2.model.ResolverOutputData
+import viaduct.engine.runtime2.model.hasOutputValue
 import viaduct.engine.runtime2.model.outputValue
 import viaduct.engine.runtime2.model.rootFieldReferenceDataOrNull
 import viaduct.engine.runtime2.model.schemaType
@@ -69,7 +70,7 @@ internal class ResolverDemandValidationLogic(
             val value = getCell(key).value.get()
             val fieldName = key.field.name
             val argumentsContainError = arguments.argumentsContainErrorValue()
-            val sourceSuppliesField = source?.isPresent(fieldName) == true
+            val sourceSuppliesField = source?.hasOutputValue(fieldName) == true
             source.requireArgumentlessField(key)
             val fieldResolverDemandIsClosed =
                 when {

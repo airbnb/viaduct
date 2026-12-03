@@ -10,6 +10,7 @@ import viaduct.engine.runtime2.model.RootFieldReferenceDataCarrier
 import viaduct.engine.runtime2.model.SelectionForest
 import viaduct.engine.runtime2.model.additionalContextForResolver
 import viaduct.engine.runtime2.model.engineObjectDataOf
+import viaduct.engine.runtime2.model.hasOutputValue
 import viaduct.engine.runtime2.model.merge
 import viaduct.engine.runtime2.model.outputType
 import viaduct.engine.runtime2.model.outputValue
@@ -75,7 +76,7 @@ fun EngineObjectData.Sync.snipToDemand(
     val selectedFields = ArrayList<EngineObjectDataEntry>(merged.size)
     for ((key, selection) in merged) {
         val concreteField = key.field
-        if (!isPresent(concreteField.name)) continue
+        if (!hasOutputValue(concreteField.name)) continue
         require(concreteField.args.isEmpty()) {
             "Resolver output must not supply argument-bearing field " +
                 "${schemaType.name}/${concreteField.name}"

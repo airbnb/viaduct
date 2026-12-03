@@ -1,6 +1,7 @@
 package viaduct.engine.runtime2.resolution.inclusion
 
 import viaduct.engine.api.EngineObjectData
+import viaduct.engine.runtime2.model.hasOutputValue
 import viaduct.engine.runtime2.model.outputValue
 import viaduct.engine.runtime2.model.testing.objectOf
 import viaduct.graphql.schema.ViaductSchema
@@ -95,7 +96,7 @@ internal fun EngineObjectData.Sync.snapshot(): InputSnapshot {
 internal fun EngineObjectData.Sync.valueAtIfPresent(path: List<String>): Int? {
     var current: EngineObjectData.Sync = this
     path.forEachIndexed { index, responseKey ->
-        if (!current.isPresent(responseKey)) return null
+        if (!current.hasOutputValue(responseKey)) return null
         val value = current.get(responseKey)
         if (index == path.lastIndex) return value as Int
         current = value as EngineObjectData.Sync

@@ -23,6 +23,7 @@ import viaduct.engine.runtime2.model.VariableBinding
 import viaduct.engine.runtime2.model.additionalContextForResolver
 import viaduct.engine.runtime2.model.concatenateSelectionForests
 import viaduct.engine.runtime2.model.engineObjectDataOf
+import viaduct.engine.runtime2.model.hasOutputValue
 import viaduct.engine.runtime2.model.merge
 import viaduct.engine.runtime2.model.nodeReferenceIdentityOrNull
 import viaduct.engine.runtime2.model.outputValue
@@ -734,7 +735,7 @@ private fun EngineResult?.completedOutputDemand(cache: MutableMap<EngineResult, 
     }
 
 internal fun EngineObjectData.Sync?.requireArgumentlessField(key: ObjectEngineResult.ObjectKey) {
-    if (this?.isPresent(key.field.name) == true) {
+    if (this?.hasOutputValue(key.field.name) == true) {
         require(key.field.args.isEmpty()) {
             "Resolver output must not supply argument-bearing field " +
                 "${key.field.containingDef.name}/${key.field.name}"

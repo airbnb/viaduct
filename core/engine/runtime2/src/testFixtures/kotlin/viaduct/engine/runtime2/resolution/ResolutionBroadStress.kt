@@ -40,6 +40,7 @@ import viaduct.engine.runtime2.model.ListEngineResult
 import viaduct.engine.runtime2.model.MaterializeSelectionForest
 import viaduct.engine.runtime2.model.ObjectEngineResult
 import viaduct.engine.runtime2.model.ResolverOccurrenceId
+import viaduct.engine.runtime2.model.hasOutputValue
 import viaduct.engine.runtime2.model.nodeReferenceIdentityOrNull
 import viaduct.engine.runtime2.model.outputValue
 import viaduct.engine.runtime2.model.registry.Assumptions
@@ -789,7 +790,7 @@ private fun EngineOutputData?.materializedParentFieldActivations(
                 .collect(schemaType)
                 .byResponseKey()
                 .flatMap { (responseKey, selection) ->
-                    if (!isPresent(responseKey)) return@flatMap emptyList()
+                    if (!hasOutputValue(responseKey)) return@flatMap emptyList()
                     val isParent = selection.key is ObjectEngineResult.ParentKey
                     val nextParentDepth = if (isParent) parentDepth + 1 else 0
                     buildList {

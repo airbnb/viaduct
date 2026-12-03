@@ -14,6 +14,7 @@ import viaduct.engine.runtime2.model.SelectionForest
 import viaduct.engine.runtime2.model.VariableInstanceId
 import viaduct.engine.runtime2.model.concatenateSelectionForests
 import viaduct.engine.runtime2.model.guardedBy
+import viaduct.engine.runtime2.model.hasOutputValue
 import viaduct.engine.runtime2.model.merge
 import viaduct.engine.runtime2.model.objectKey
 import viaduct.engine.runtime2.model.outputValue
@@ -644,7 +645,7 @@ private fun EngineObjectData.Sync.discoverRootFieldReferences(
     buildMap {
         demand.byKey().forEach { (objectKey, selection) ->
             if (selection.inclusionCondition === InclusionCondition.Never) return@forEach
-            if (!isPresent(objectKey.field.name)) return@forEach
+            if (!hasOutputValue(objectKey.field.name)) return@forEach
             val reference = outputValue(objectKey.field.name).rootFieldReferenceDataOrNull()
                 ?: return@forEach
             require(objectKey is ObjectEngineResult.GroundKey) {
