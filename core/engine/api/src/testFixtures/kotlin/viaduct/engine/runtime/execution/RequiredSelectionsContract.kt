@@ -2389,24 +2389,24 @@ interface RequiredSelectionsContract : QueryExecutionContract {
     }
 
     @Test
-    fun `resolve mutation with queryValueFragment`() {
-        runQueryTest(
-            EngineTestModule("extend type Query { string1: String } extend type Mutation { string1: String }") {
-                fieldWithValue("Query" to "string1", "InitialValue")
-                field("Mutation" to "string1") {
-                    resolver {
-                        querySelections("string1")
-                        fn { _, _, qry, _, _ ->
-                            val currentValue = qry.fetchAs<String>("string1")
-                            "Mutated from: $currentValue"
+    fun `mutation with queryValueFragment is rejected`() {
+        val err = assertThrows<Throwable> {
+            runQueryTest(
+                EngineTestModule("extend type Query { string1: String } extend type Mutation { string1: String }") {
+                    fieldWithValue("Query" to "string1", "InitialValue")
+                    field("Mutation" to "string1") {
+                        resolver {
+                            querySelections("string1")
+                            fn { _, _, _, _, _ -> "should not execute" }
                         }
                     }
                 }
+            ) { runQuery ->
+                runQuery("mutation { string1 }")
             }
-        ) { runQuery ->
-            runQuery("mutation { string1 }")
-                .assertJson("{data: {string1: \"Mutated from: InitialValue\"}}")
         }
+
+        assertMutationSelectionsRejected(err, "Mutation", "string1")
     }
 
     @Test
@@ -2703,4 +2703,15 @@ interface RequiredSelectionsContract : QueryExecutionContract {
         checkNotNull(index.find(childPlan.requiredSelectionSetId)) {
             "Missing QueryPlan for RequiredSelectionSet ${childPlan.requiredSelectionSetId}"
         }
+}
+
+/** Asserts that [error] or one of its causes is the startup rejection of object or Query selections on mutation resolver [typeName].[fieldName]. */
+internal fun assertMutationSelectionsRejected(
+    error: Throwable,
+    typeName: String,
+    fieldName: String
+) {
+    val expected = "Mutation resolver $typeName.$fieldName must not declare object or query selections"
+    val messages = generateSequence(error) { it.cause }.map { it.message.orEmpty() }.toList()
+    assertTrue(messages.any { expected in it }, messages.joinToString("\ncaused by: "))
 }

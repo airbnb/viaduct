@@ -197,11 +197,6 @@ class Engine2RequiredSelectionsContractTest : RequiredSelectionsContract, Engine
         assertEquals("includeSelectedValue", cause.variableName)
     }
 
-    @Engine2Disabled(Engine2DisabledKind.TODO, "Mutation")
-    override fun `resolve mutation with queryValueFragment`() {
-        super<RequiredSelectionsContract>.`resolve mutation with queryValueFragment`()
-    }
-
     @Engine2Disabled(
         Engine2DisabledKind.ALT,
         "Uses a callback-owned RSS for a runtime directive; runtime2 uses its supported no-RSS function provider and coalesces the repeated fragment demand"

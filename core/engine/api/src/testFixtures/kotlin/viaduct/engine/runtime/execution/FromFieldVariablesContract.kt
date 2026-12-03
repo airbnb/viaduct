@@ -189,6 +189,55 @@ interface FromFieldVariablesContract : QueryExecutionContract {
     }
 
     @Test
+    fun `from object field -- mutation object selections are rejected`() {
+        val err = assertThrows<Throwable> {
+            EngineTestModule(
+                """
+                    extend type Mutation { x:Int, y(b:Int):Int, z:Int }
+                    extend type Query { empty:Int }
+                """.trimIndent()
+            ) {
+                fieldWithFromFieldVariables(
+                    coord = "Mutation" to "x",
+                    objectSelectionsText = "y(b:\$b), z",
+                    variables = listOf(FromObjectFieldVariable("b", "z")),
+                ) { _, _, _, _, _ -> 0 }
+                fieldWithValue("Mutation" to "y", 0)
+                fieldWithValue("Mutation" to "z", 2)
+            }.runContractTest {
+                runQuery("mutation { x }")
+            }
+        }
+
+        assertMutationSelectionsRejected(err, "Mutation", "x")
+    }
+
+    @Test
+    fun `from query field -- mutation query selections are rejected`() {
+        val err = assertThrows<Throwable> {
+            EngineTestModule(
+                """
+                extend type Mutation { x:Int, y(b:Int):Int }
+                extend type Query { z:Int }
+                """.trimIndent()
+            ) {
+                fieldWithFromFieldVariables(
+                    coord = "Mutation" to "x",
+                    objectSelectionsText = "y(b:\$z)",
+                    querySelectionsText = "z",
+                    variables = listOf(FromQueryFieldVariable("z", "z")),
+                ) { _, _, _, _, _ -> 0 }
+                fieldWithValue("Mutation" to "y", 0)
+                fieldWithValue("Query" to "z", 2)
+            }.runContractTest {
+                runQuery("mutation { x }")
+            }
+        }
+
+        assertMutationSelectionsRejected(err, "Mutation", "x")
+    }
+
+    @Test
     fun `from object field -- simple`() {
         EngineTestModule("extend type Query { x:Int, y(b:Int):Int, z:Int }") {
             fieldWithFromFieldVariables(
