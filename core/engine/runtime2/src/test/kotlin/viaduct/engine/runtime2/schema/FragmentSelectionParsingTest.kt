@@ -15,6 +15,7 @@ import graphql.schema.GraphQLList
 import graphql.schema.GraphQLObjectType
 import graphql.schema.GraphQLScalarType
 import graphql.schema.GraphQLSchema
+import graphql.schema.GraphQLTypeUtil
 import graphql.schema.InputValueWithState
 import graphql.schema.idl.RuntimeWiring
 import graphql.schema.idl.SchemaGenerator
@@ -49,8 +50,33 @@ import viaduct.engine.runtime2.model.requireObjectField
 import viaduct.engine.runtime2.model.requireQueryTypeDef
 import viaduct.engine.runtime2.model.testing.fromSDL
 import viaduct.engine.runtime2.model.usedVariables
+import viaduct.graphql.utils.ParsedSelections
 
 class FragmentSelectionParsingTest {
+    @Test
+    fun `provider type inference preserves nullability allowed by either selection set`() {
+        for ((objectType, queryType, expected) in listOf(
+            Triple("Float", "Float!", "Float"),
+            Triple("Float!", "Float", "Float"),
+            Triple("[Float]", "[Float!]!", "[Float]"),
+            Triple("[Float!]", "[Float]!", "[Float]"),
+            Triple("[[Float]!]", "[[Float!]!]!", "[[Float]!]"),
+            Triple("[Float!]!", "[Float!]!", "[Float!]!"),
+            Triple("[Float]", "[[Float!]]", null),
+            Triple("Float", "String", null),
+        )) {
+            val schemas = ViaductAndGJSchema.fromSDL(
+                "type Query { item: Item echo(value: $queryType): String } type Item { echo(value: $objectType): String }",
+            )
+            val selections = listOf(
+                ParsedSelections.fromDocument("Item", Parser.parse("fragment Main on Item { echo(value: \$v) }")),
+                ParsedSelections.fromDocument("Query", Parser.parse("fragment Main on Query { echo(value: \$v) }")),
+            )
+            val inferred = schemas.inferVariableTypes(selections)["v"]?.let(GraphQLTypeUtil::simplePrint)
+            assertEquals(expected, inferred, "$objectType and $queryType")
+        }
+    }
+
     @Test
     fun `Time scalar bindings normalize strings and preserve canonical values`() {
         val times = ViaductAndGJSchema.fromSDL("type Query { echo(value: Time): String }")
