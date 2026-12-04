@@ -8,13 +8,19 @@ import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
+import viaduct.engine.api.EngineExecutionContext
 import viaduct.engine.api.EngineObjectData
+import viaduct.engine.api.VariablesResolver
 import viaduct.engine.api.mocks.EngineTestModule
+import viaduct.engine.api.mocks.MockFieldUnbatchedResolverExecutor
 import viaduct.engine.api.mocks.MockTenantModuleBootstrapper
 import viaduct.engine.api.mocks.createEngineObjectData
 import viaduct.engine.api.mocks.createRSS
 import viaduct.engine.api.mocks.fetchAs
 import viaduct.engine.api.mocks.getAs
+import viaduct.engine.api.spi.VariableFromFunctionDefinitions
 
 interface VariablesResolverContract : QueryExecutionContract {
     @Test
@@ -105,6 +111,30 @@ interface VariablesResolverContract : QueryExecutionContract {
         assertQuery(scalarProviderModule("Float", 2.5f), "{ foo }", "{data: {foo: \"Double:2.5\"}}")
     }
 
+    @ParameterizedTest
+    @CsvSource("Float, Float!", "Float!, Float")
+    fun `variables provider -- shared Float is coerced across object and Query nullability requirements`(
+        objectType: String,
+        queryType: String,
+    ) {
+        assertSharedProviderCoercion(objectType, queryType, 2.5f, 2.5)
+    }
+
+    @Test
+    fun `variables provider -- shared list is coerced across object and Query nullability requirements`() {
+        assertSharedProviderCoercion("[Float]", "[Float!]!", listOf(2.5f, 3.5f), listOf(2.5, 3.5))
+    }
+
+    @Test
+    fun `variables provider -- shared nested list is coerced across object and Query nullability requirements`() {
+        assertSharedProviderCoercion(
+            "[[Float]!]",
+            "[[Float!]!]!",
+            listOf(listOf(2.5f), listOf(3.5f, 4.5f)),
+            listOf(listOf(2.5), listOf(3.5, 4.5)),
+        )
+    }
+
     @Test
     fun `variables provider -- Int is coerced to Long`() {
         assertQuery(scalarProviderModule("Long", 3), "{ foo }", "{data: {foo: \"Long:3\"}}")
@@ -167,6 +197,73 @@ interface VariablesResolverContract : QueryExecutionContract {
             "{data: {foo: \"ok\"}}",
         )
         assertEquals("Double:2.5", received.get())
+    }
+
+    fun assertSharedProviderCoercion(
+        objectType: String,
+        queryType: String,
+        providedValue: Any,
+        expectedValue: Any,
+    ) {
+        val objectValue = AtomicReference<Any?>()
+        val queryValue = AtomicReference<Any?>()
+        val provider = object : VariableFromFunctionDefinitions, VariablesResolver {
+            override val variableNames = setOf("v")
+
+            override suspend fun provideVariables(
+                objectData: EngineObjectData.Sync,
+                arguments: Map<String, Any?>,
+                context: EngineExecutionContext,
+            ): Map<String, Any?> = mapOf("v" to providedValue)
+
+            override suspend fun resolve(
+                ctx: VariablesResolver.ResolveCtx,
+                context: EngineExecutionContext,
+            ): Map<String, Any?> = provideVariables(ctx.objectData, ctx.arguments, context)
+        }
+        val module = EngineTestModule(
+            """
+            extend type Query { item: Item echo(value: $queryType): String }
+            type Item { summary: String echo(value: $objectType): String }
+            """.trimIndent(),
+        ) {
+            field("Query" to "item") {
+                resolver { fn { _, _, _, _, _ -> createEngineObjectData(schema.schema.getObjectType("Item"), emptyMap()) } }
+            }
+            field("Item" to "summary") {
+                resolverExecutor {
+                    MockFieldUnbatchedResolverExecutor(
+                        resolverId = resolverId,
+                        objectSelectionSet = createRSS("Item", "echo(value: \$v)", listOf(provider)),
+                        querySelectionSet = createRSS("Query", "echo(value: \$v)", listOf(provider)),
+                        variablesFromFunctionProvider = provider,
+                        unbatchedResolveFn = { _, obj, query, _, _ -> "${obj.fetchAs<String>("echo")}|${query.fetchAs<String>("echo")}" },
+                    )
+                }
+            }
+            field("Item" to "echo") {
+                resolver {
+                    fn { args, _, _, _, _ ->
+                        objectValue.set(args["value"])
+                        "object"
+                    }
+                }
+            }
+            field("Query" to "echo") {
+                resolver {
+                    fn { args, _, _, _, _ ->
+                        queryValue.set(args["value"])
+                        "query"
+                    }
+                }
+            }
+        }
+
+        val result = executeQuery(module, "{ item { summary } }")
+        assertEquals(emptyList<Any>(), result.errors)
+        assertEquals(mapOf("item" to mapOf("summary" to "object|query")), result.getData<Any?>())
+        assertEquals(expectedValue, objectValue.get())
+        assertEquals(expectedValue, queryValue.get())
     }
 
     fun scalarProviderModule(

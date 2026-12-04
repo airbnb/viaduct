@@ -234,16 +234,43 @@ internal fun canonicalizeBoundInputValue(
         coerceBoundInput(type, value, emptyMap(), schema),
     )
 
-/** Infers each variable's input type from its usages in [selections], as the legacy engine does for provider values. */
+/** Infers the type used to canonicalize each provider variable before its arguments are grounded. */
 internal fun ViaductAndGJSchema.inferVariableTypes(selections: List<ParsedSelections>): Map<String, GraphQLInputType> {
     val types = selections.map { parsed ->
         parsed.selections.collectVariableDefinitions(graphQLSchema, parsed.typeName, parsed.fragmentMap)
             .associate { it.name to TypeFromAST.getTypeFromAST(graphQLSchema, it.type) as GraphQLInputType }
     }
-    // A variable whose usages disagree across selection sets keeps its raw value; grounding still checks each use.
     return types.flatMap { it.entries }.groupBy({ it.key }, { it.value })
-        .filterValues { candidates -> candidates.distinctBy(GraphQLTypeUtil::simplePrint).size == 1 }
-        .mapValues { it.value.first() }
+        .mapNotNull { (name, candidates) ->
+            var type = candidates.first()
+            for (candidate in candidates.drop(1)) {
+                type = combineProviderInputTypes(type, candidate) ?: return@mapNotNull null
+            }
+            name to type
+        }.toMap()
+}
+
+private fun combineProviderInputTypes(
+    left: GraphQLInputType,
+    right: GraphQLInputType,
+): GraphQLInputType? {
+    val leftType = GraphQLTypeUtil.unwrapNonNull(left) as GraphQLInputType
+    val rightType = GraphQLTypeUtil.unwrapNonNull(right) as GraphQLInputType
+    val combined = when {
+        leftType is GraphQLList && rightType is GraphQLList ->
+            GraphQLList.list(
+                combineProviderInputTypes(leftType.wrappedType as GraphQLInputType, rightType.wrappedType as GraphQLInputType)
+                    ?: return null,
+            )
+        leftType == rightType -> leftType
+        else -> return null
+    }
+    // A stricter use may be skipped. Grounding checks nullability for each active argument.
+    return if (left is GraphQLNonNull && right is GraphQLNonNull) {
+        GraphQLNonNull.nonNull(combined)
+    } else {
+        combined
+    }
 }
 
 /** Canonicalizes function-provider values like bound `ctx.query` variables, using types from [inferVariableTypes]. */
