@@ -109,7 +109,8 @@ class ContractSchemaPublisherPluginTest {
         override val settingsExtra = """
             pluginManagement {
                 repositories {
-                    gradlePluginPortal()
+                    val mirror = System.getenv("VIADUCT_ARTIFACTORY_MIRROR")
+                    if (mirror != null) maven { url = uri(mirror) } else gradlePluginPortal()
                 }
             }
         """.trimIndent()
@@ -120,7 +121,12 @@ class ContractSchemaPublisherPluginTest {
             id("feature-app-contracts")
         """.trimIndent()
 
-        override val buildExtra = "repositories { mavenCentral() }"
+        override val buildExtra = """
+            repositories {
+                val mirror = System.getenv("VIADUCT_ARTIFACTORY_MIRROR")
+                if (mirror != null) maven { url = uri(mirror) } else mavenCentral()
+            }
+        """.trimIndent()
 
         override fun writeAnnotation(projectDir: File) {
             val dir = projectDir.resolve("src/testFixtures/kotlin/viaduct/api/testing")

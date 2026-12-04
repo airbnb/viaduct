@@ -20,7 +20,14 @@ class JdkSecurityPluginTest {
                 id 'org.jetbrains.kotlin.jvm'
                 id 'conventions.jdk-security'
             }
-            repositories { mavenCentral() }
+            repositories {
+                def mirror = System.getenv('VIADUCT_ARTIFACTORY_MIRROR')
+                if (mirror != null) {
+                    maven { url = uri(mirror) }
+                } else {
+                    mavenCentral()
+                }
+            }
             kotlin { jvmToolchain($feature) }
             tasks.register('runSmoke', JavaExec) {
                 classpath = sourceSets.main.runtimeClasspath
