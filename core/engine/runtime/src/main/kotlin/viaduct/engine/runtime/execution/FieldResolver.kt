@@ -231,10 +231,10 @@ class FieldResolver(
         )
         resolveObjectCtx.onDispatched()
         try {
-            val fields = collectFields(objectType, parameters).collectedFieldsMap.values
+            val collected = collectFields(objectType, parameters)
             val dispatch = when (executionMode) {
-                ExecutionMode.Serial -> dispatchFieldsSerially(objectType, parameters, fields, ledgerReader)
-                ExecutionMode.Normal -> dispatchFieldsInParallel(objectType, parameters, fields, ledgerReader)
+                ExecutionMode.Serial -> dispatchFieldsSerially(objectType, parameters, collected.collectedFieldsMap.values, ledgerReader)
+                ExecutionMode.Normal -> dispatchFieldsInParallel(objectType, parameters, collected, ledgerReader)
             }
 
             val currentOER = parameters.currentObjectEngineResult
@@ -264,22 +264,24 @@ class FieldResolver(
     private fun dispatchFieldsInParallel(
         objectType: GraphQLObjectType,
         parameters: ExecutionParameters,
-        fields: Collection<CollectedField>,
+        collected: CollectFields.Result,
         ledgerReader: LedgerReader?,
     ): Dispatch<Unit> {
-        val results = fields.map { field ->
+        val fields = collected.collectedFieldsMap
+        val results = fields.values.map { field ->
             val newParams = parameters.forField(objectType, field)
             resolveField(newParams, field, ledgerReader)
         }
-        val initialFields = if (parameters.engineExecutionContext.incrementalExecutionEnabled) {
-            BuildExecutionPlan(fields.associateBy { it.responseKey }, parameters.deferUsageSet).collectedFieldsMap.keys
+        val nonDeferred = if (parameters.engineExecutionContext.incrementalExecutionEnabled && collected.requiresExecutionPlan(parameters.deferUsageSet)) {
+            val initialFields = BuildExecutionPlan(fields, parameters.deferUsageSet).collectedFieldsMap
+            fields.keys.zip(results).filter { (key, _) -> key in initialFields }.map { (_, result) -> result.nonDeferred }
         } else {
-            fields.map { it.responseKey }.toSet()
+            results.map { it.nonDeferred }
         }
         return Dispatch(
             shallow = Value.waitAll(results.map { it.shallow }),
             deep = Value.waitAll(results.map { it.deep }),
-            nonDeferred = Value.waitAll(fields.zip(results).filter { it.first.responseKey in initialFields }.map { it.second.nonDeferred }),
+            nonDeferred = Value.waitAll(nonDeferred),
         )
     }
 

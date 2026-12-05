@@ -3,6 +3,7 @@ package viaduct.engine.runtime.execution
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -14,6 +15,48 @@ class BuildExecutionPlanTest {
     private val schema = EngineSchema("type Query { a: Int, b: Int, c: Int, d: Int }".asSchema)
     private val sourceFields by lazy {
         buildPlan("{ a b c d }", schema).selectionSet.selections.filterIsInstance<Field>().associateBy { it.resultKey }
+    }
+
+    @Test
+    fun `immediate selections can skip planning in the initial group`() {
+        val collected = CollectFields.Result(mapOf("a" to field("a", null)), emptyList())
+
+        assertFalse(collected.requiresExecutionPlan(emptySet()))
+        assertTrue(collected.requiresExecutionPlan(setOf(usage("parent"))))
+    }
+
+    @Test
+    fun `planning scans collected fields once on first use`() {
+        val input = mapOf("a" to field("a", null))
+        var scans = 0
+        val fields = object : Map<String, CollectedField> by input {
+            override val values: Collection<CollectedField>
+                get() {
+                    scans++
+                    return input.values
+                }
+        }
+        val collected = CollectFields.Result(fields, emptyList())
+
+        assertTrue(collected.requiresExecutionPlan(setOf(usage("parent"))))
+        assertEquals(0, scans)
+        assertFalse(collected.requiresExecutionPlan(emptySet()))
+        assertFalse(collected.requiresExecutionPlan(emptySet()))
+        assertEquals(1, scans)
+    }
+
+    @Test
+    fun `inherited defer requires planning even with no new usages`() {
+        val collected = CollectFields.Result(mapOf("a" to field("a", usage("parent"))), emptyList())
+
+        assertTrue(collected.requiresExecutionPlan(emptySet()))
+    }
+
+    @Test
+    fun `new defer usages require planning even when every field is immediate`() {
+        val collected = CollectFields.Result(mapOf("a" to field("a", null)), listOf(usage("empty")))
+
+        assertTrue(collected.requiresExecutionPlan(emptySet()))
     }
 
     @Test

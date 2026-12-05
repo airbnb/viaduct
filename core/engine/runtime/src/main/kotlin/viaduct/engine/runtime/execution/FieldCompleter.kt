@@ -167,10 +167,15 @@ class FieldCompleter(
                         return@thenCompose Value.fromThrowable(exception)
                     }
                     val collectedFields = collected.collectedFieldsMap
-                    val completionParameters = parameters.withNewDeferMap(
-                        GetNewDeferMap(collected.newDeferUsages, parameters.path, parameters.deferMap)
-                    )
-                    val completed = executeExecutionPlan(completionParameters, BuildExecutionPlan(collectedFields, parameters.deferUsageSet))
+                    val completed = if (collected.requiresExecutionPlan(parameters.deferUsageSet)) {
+                        val completionParameters = parameters.withNewDeferMap(
+                            GetNewDeferMap(collected.newDeferUsages, parameters.path, parameters.deferMap)
+                        )
+                        executeExecutionPlan(completionParameters, BuildExecutionPlan(collectedFields, parameters.deferUsageSet))
+                    } else {
+                        // Every field belongs to the current group, so we can reuse the map and avoid plan allocations.
+                        parameters.constants.fieldCompleter.completeCollectedFields(parameters, collectedFields)
+                    }
                     completed.map { result ->
                         ctxCompleteObject.onCompleted(result.data, null)
                         FieldCompletionResult.obj(result.data, parameters, result.work)

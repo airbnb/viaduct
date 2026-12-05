@@ -92,7 +92,13 @@ fun interface CollectFields {
          * Kept even when incremental delivery is disabled, since the subscription restriction still applies.
          */
         val enabledDefer: Directive? = null,
-    )
+    ) {
+        private val hasDeferredFields: Boolean by lazy {
+            collectedFieldsMap.values.any { field -> field.occurrences.any { it.deferUsage != null } }
+        }
+
+        internal fun requiresExecutionPlan(parentDeferUsages: Set<DeferUsage>): Boolean = parentDeferUsages.isNotEmpty() || newDeferUsages.isNotEmpty() || hasDeferredFields
+    }
 
     operator fun invoke(
         schema: EngineSchema,
