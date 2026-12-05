@@ -1720,7 +1720,7 @@ private fun CollectFields.collectSubfieldsForTest(
     fragments: QueryPlan.Fragments,
     incrementalExecutionEnabled: Boolean = true,
 ): CollectFields.Result =
-    CollectSubfields(
+    CollectSubfields.default(this)(
         schema = EngineSchema(schema),
         objectType = objectType,
         fields = fields,
@@ -1728,7 +1728,6 @@ private fun CollectFields.collectSubfieldsForTest(
         fragments = fragments,
         fieldRssOriginFilteringKillSwitchEnabled = false,
         incrementalExecutionEnabled = incrementalExecutionEnabled,
-        collectFields = this,
     )
 
 private val String.asEngineSchema: EngineSchema

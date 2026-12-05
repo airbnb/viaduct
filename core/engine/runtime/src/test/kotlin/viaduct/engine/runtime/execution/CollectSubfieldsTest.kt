@@ -23,6 +23,56 @@ class CollectSubfieldsTest {
     private val emptyVars = CoercedVariables.emptyVariables()
 
     @Test
+    fun `reuses collection for the same inputs and respects changed directive variables`() {
+        val plan = buildPlan(
+            """
+                query Example(${'$'}show: Boolean!) {
+                    obj {
+                        id
+                        name @include(if: ${'$'}show)
+                        ... @defer(if: ${'$'}show, label: "extra") { bio }
+                    }
+                }
+            """.trimIndent(),
+            schema,
+        )
+        val collector = CollectFields.cached()
+        val fields = collectRoot(plan, collector).collectedFieldsMap.getValue("obj").occurrences
+        val collect = CollectSubfields.cached(CollectSubfields.default(collector))
+        val show = CoercedVariables.of(mapOf("show" to true))
+        val hide = CoercedVariables.of(mapOf("show" to false))
+
+        val shown = collect(schema, objectType, fields, show, plan.fragments, false, incrementalExecutionEnabled = true)
+        val hidden = collect(schema, objectType, fields, hide, plan.fragments, false, incrementalExecutionEnabled = true)
+
+        assertSame(shown, collect(schema, objectType, fields, show, plan.fragments, false, incrementalExecutionEnabled = true))
+        assertEquals(listOf("id", "name", "bio"), shown.collectedFieldsMap.keys.toList())
+        assertEquals("extra", shown.newDeferUsages.single().defer.label)
+        assertEquals(listOf("id", "bio"), hidden.collectedFieldsMap.keys.toList())
+        assertTrue(hidden.newDeferUsages.isEmpty())
+        assertNull(hidden.enabledDefer)
+    }
+
+    @Test
+    fun `cached collection keeps inherited defer contexts distinct`() {
+        val plan = buildPlan("{ obj { id ... @defer(label: \"nested\") { bio } } }", schema)
+        val field = plan.selectionSet.selections.single() as Field
+        val a = DeferUsage(mkDefer("A"), null)
+        val b = DeferUsage(mkDefer("B"), null)
+        val fieldsA = listOf(FieldDetails(field, a))
+        val fieldsB = listOf(FieldDetails(field, b))
+        val collect = CollectSubfields.cached()
+
+        val resultA = collect(schema, objectType, fieldsA, emptyVars, plan.fragments, false, incrementalExecutionEnabled = true)
+        val resultB = collect(schema, objectType, fieldsB, emptyVars, plan.fragments, false, incrementalExecutionEnabled = true)
+
+        assertSame(a, resultA.newDeferUsages.single().parent)
+        assertSame(b, resultB.newDeferUsages.single().parent)
+        assertSame(a, resultA.collectedFieldsMap.getValue("id").occurrences.single().deferUsage)
+        assertSame(b, resultB.collectedFieldsMap.getValue("id").occurrences.single().deferUsage)
+    }
+
+    @Test
     fun `subfields preserve each parent context and report only newly encountered defers`() {
         val plan = buildPlan(
             """
@@ -82,9 +132,10 @@ class CollectSubfieldsTest {
         )
         val fields = plan.selectionSet.selections.filterIsInstance<Field>().map { FieldDetails(it, null) }
 
-        for (collector in listOf(CollectFields.default, CollectFields.cached())) {
+        val cached = CollectSubfields.cached(CollectSubfields.default(CollectFields.cached()))
+        for (collect in listOf(CollectSubfields.default, cached)) {
             for (enabled in listOf(false, true)) {
-                val result = collectSubfields(plan, fields, collector, enabled)
+                val result = collect(schema, objectType, fields, emptyVars, plan.fragments, false, incrementalExecutionEnabled = enabled)
 
                 assertEquals(listOf("name", "id"), result.collectedFieldsMap.keys.toList())
                 assertEquals(1, result.collectedFieldsMap.getValue("name").occurrences.size)
@@ -174,15 +225,8 @@ class CollectSubfieldsTest {
         val contexts = mutableListOf<DeferUsage?>()
         val parents = listOf(FieldDetails(field, null), FieldDetails(field, inherited), FieldDetails(field, null))
 
-        val result = CollectSubfields(
-            schema = schema,
-            objectType = schema.schema.getObjectType("Obj"),
-            fields = parents,
-            variables = emptyVars,
-            fragments = plan.fragments,
-            fieldRssOriginFilteringKillSwitchEnabled = false,
-            incrementalExecutionEnabled = true,
-            collectFields = CollectFields { actualSchema, selections, variables, objectType, fragments, killSwitchEnabled, enabled, deferUsage ->
+        val collect = CollectSubfields.default(
+            CollectFields { actualSchema, selections, variables, objectType, fragments, killSwitchEnabled, enabled, deferUsage ->
                 assertSame(schema, actualSchema)
                 assertSame(selectionSet, selections)
                 assertSame(emptyVars, variables)
@@ -193,6 +237,15 @@ class CollectSubfieldsTest {
                 contexts += deferUsage
                 results.getValue(deferUsage)
             },
+        )
+        val result = collect(
+            schema = schema,
+            objectType = schema.schema.getObjectType("Obj"),
+            fields = parents,
+            variables = emptyVars,
+            fragments = plan.fragments,
+            fieldRssOriginFilteringKillSwitchEnabled = false,
+            incrementalExecutionEnabled = true,
         )
 
         assertEquals(listOf(null, inherited, null), contexts)
@@ -357,16 +410,14 @@ class CollectSubfieldsTest {
         plan: QueryPlan,
         fields: List<FieldDetails>,
         collectFields: CollectFields = CollectFields.default,
-        incrementalExecutionEnabled: Boolean = true,
     ): CollectFields.Result =
-        CollectSubfields(
+        CollectSubfields.default(collectFields)(
             schema = schema,
             objectType = objectType,
             fields = fields,
             variables = emptyVars,
             fragments = plan.fragments,
             fieldRssOriginFilteringKillSwitchEnabled = false,
-            incrementalExecutionEnabled = incrementalExecutionEnabled,
-            collectFields = collectFields,
+            incrementalExecutionEnabled = true,
         )
 }

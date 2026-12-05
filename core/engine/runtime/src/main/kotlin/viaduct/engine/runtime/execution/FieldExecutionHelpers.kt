@@ -559,7 +559,12 @@ object FieldExecutionHelpers {
         // The current field owns these selections even when @parent restores an ancestor's origin.
         val parentField = parameters.field
         return if (incrementalExecutionEnabled && parameters.executionOrigin is ExecutionOrigin.ObjectTraversal && parentField != null) {
-            CollectSubfields(
+            val collectSubfields = if (parameters.coercedVariables === parameters.executionContext.coercedVariables) {
+                parameters.constants.cachedCollectSubfields
+            } else {
+                parameters.constants.defaultCollectSubfields
+            }
+            collectSubfields(
                 schema = parameters.engineExecutionContext.activeSchema,
                 objectType = objectType,
                 fields = parentField.occurrences,
@@ -567,7 +572,6 @@ object FieldExecutionHelpers {
                 fragments = parameters.queryPlan.fragments,
                 fieldRssOriginFilteringKillSwitchEnabled = parameters.engineExecutionContext.fieldRssOriginFilteringKillSwitchEnabled,
                 incrementalExecutionEnabled = incrementalExecutionEnabled,
-                collectFields = parameters.constants.collectFields,
             )
         } else {
             parameters.constants.collectFields(

@@ -450,6 +450,48 @@ class ExecutionParametersTest {
     }
 
     @Test
+    fun `repeated RSS child executions bypass the request subfield cache`() {
+        val plan = buildPlan("{ foo(id: \"foo-id\") { id } }", viaductSchema)
+        val root = rootCollectionParameters(plan)
+        val foo = FieldExecutionHelpers.collectFields(queryType, root).collectedFieldsMap.getValue("foo")
+        val fooParameters = root.forField(queryType, foo).forObjectTraversal(
+            foo,
+            ObjectEngineResultImpl.newForType(fooType),
+            root.localContext,
+            emptyMap<String, Any?>(),
+        )
+        val rootSubfields = FieldExecutionHelpers.collectFields(fooType, fooParameters)
+        assertSame(rootSubfields, FieldExecutionHelpers.collectFields(fooType, fooParameters))
+
+        val childField = collectedFooField(
+            mergedField("child", selectionSet("id")),
+            queryPlanSelectionSet(fooType, "id"),
+        )
+        val rssPlan = queryPlanFor(
+            fooType,
+            QueryPlan.SelectionSet(fooType, childField.toQueryPlanFields()),
+            requiredSelectionSetId = createRSS("Foo", "child { id }").id,
+        )
+        repeat(3) {
+            val variables = CoercedVariables.of(mapOf("argument" to "same"))
+            val rss = fooParameters.forChildPlan(rssPlan, variables, ChildQueryPlanTarget.CurrentObjectResult)
+            val child = FieldExecutionHelpers.collectFields(fooType, rss).collectedFieldsMap.getValue("child")
+            val childParameters = rss.forField(fooType, child).forObjectTraversal(
+                child,
+                ObjectEngineResultImpl.newForType(fooType),
+                rss.localContext,
+                emptyMap<String, Any?>(),
+            )
+            val fetched = FieldExecutionHelpers.collectFields(fooType, childParameters)
+            val completed = FieldExecutionHelpers.collectFields(fooType, childParameters.copy())
+
+            assertEquals(setOf("id"), fetched.collectedFieldsMap.keys)
+            assertEquals(fetched.collectedFieldsMap.keys, completed.collectedFieldsMap.keys)
+            assertNotSame(fetched, completed)
+        }
+    }
+
+    @Test
     fun `parent traversal collects RSS selections without inheriting client defers`() {
         val plan = buildPlan(
             "{ ... @defer(label: \"client\") { foo(id: \"foo-id\") { id child { id } } } }",
@@ -1595,6 +1637,7 @@ class ExecutionParametersTest {
         every { executionContext.transform(any()) } answers { executionContext }
         every { executionContext.graphQLContext } returns gqlContext
         every { executionContext.locale } returns Locale.US
+        every { executionContext.coercedVariables } returns emptyVariables
         return executionContext
     }
 

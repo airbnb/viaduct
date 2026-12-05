@@ -3,6 +3,7 @@ package viaduct.engine.runtime.execution
 import graphql.execution.CoercedVariables
 import graphql.language.Directive
 import graphql.schema.GraphQLObjectType
+import java.util.concurrent.ConcurrentHashMap
 import viaduct.engine.api.EngineSchema
 import viaduct.engine.runtime.execution.QueryPlan.Fragments
 
@@ -31,7 +32,7 @@ import viaduct.engine.runtime.execution.QueryPlan.Fragments
  *
  * `id` has no defer context, `name` inherits defer A, and `bio` gets defer B with parent A.
  */
-internal object CollectSubfields {
+internal fun interface CollectSubfields {
     /**
      * Keeps the first enabled defer from any selection contributing to the same response object.
      * A plain occurrence must not hide an enabled defer in another occurrence of that field.
@@ -44,7 +45,26 @@ internal object CollectSubfields {
         fragments: Fragments,
         fieldRssOriginFilteringKillSwitchEnabled: Boolean,
         incrementalExecutionEnabled: Boolean,
-        collectFields: CollectFields,
+    ): CollectFields.Result
+
+    companion object {
+        val default: CollectSubfields = default(CollectFields.default)
+
+        fun default(collectFields: CollectFields): CollectSubfields = DefaultCollectSubfields(collectFields)
+
+        fun cached(underlying: CollectSubfields = default): CollectSubfields = CachedCollectSubfields(underlying)
+    }
+}
+
+private class DefaultCollectSubfields(private val collectFields: CollectFields) : CollectSubfields {
+    override fun invoke(
+        schema: EngineSchema,
+        objectType: GraphQLObjectType,
+        fields: List<FieldDetails>,
+        variables: CoercedVariables,
+        fragments: Fragments,
+        fieldRssOriginFilteringKillSwitchEnabled: Boolean,
+        incrementalExecutionEnabled: Boolean,
     ): CollectFields.Result {
         val collectedFieldsMap = linkedMapOf<String, MutableSet<FieldDetails>>()
         val newDeferUsages = mutableListOf<DeferUsage>()
@@ -81,5 +101,71 @@ internal object CollectSubfields {
             newDeferUsages,
             enabledDefer,
         )
+    }
+}
+
+private class CachedCollectSubfields(private val underlying: CollectSubfields) : CollectSubfields {
+    private val results = ConcurrentHashMap<Key, CollectFields.Result>()
+
+    override fun invoke(
+        schema: EngineSchema,
+        objectType: GraphQLObjectType,
+        fields: List<FieldDetails>,
+        variables: CoercedVariables,
+        fragments: Fragments,
+        fieldRssOriginFilteringKillSwitchEnabled: Boolean,
+        incrementalExecutionEnabled: Boolean,
+    ): CollectFields.Result {
+        val key = Key(
+            schema,
+            objectType,
+            fields,
+            variables,
+            fragments,
+            fieldRssOriginFilteringKillSwitchEnabled,
+            incrementalExecutionEnabled,
+        )
+        return results.computeIfAbsent(key) {
+            underlying(
+                schema,
+                objectType,
+                fields,
+                variables,
+                fragments,
+                fieldRssOriginFilteringKillSwitchEnabled,
+                incrementalExecutionEnabled,
+            )
+        }
+    }
+
+    // Traversal reuses these inputs across list items. Identity avoids hashing field occurrences and variable values.
+    private class Key(
+        val schema: EngineSchema,
+        val objectType: GraphQLObjectType,
+        val fields: List<FieldDetails>,
+        val variables: CoercedVariables,
+        val fragments: Fragments,
+        val fieldRssOriginFilteringKillSwitchEnabled: Boolean,
+        val incrementalExecutionEnabled: Boolean,
+    ) {
+        override fun equals(other: Any?): Boolean =
+            other is Key &&
+                schema === other.schema &&
+                objectType === other.objectType &&
+                fields === other.fields &&
+                variables === other.variables &&
+                fragments === other.fragments &&
+                fieldRssOriginFilteringKillSwitchEnabled == other.fieldRssOriginFilteringKillSwitchEnabled &&
+                incrementalExecutionEnabled == other.incrementalExecutionEnabled
+
+        override fun hashCode(): Int {
+            var hash = System.identityHashCode(schema)
+            hash = 31 * hash + System.identityHashCode(objectType)
+            hash = 31 * hash + System.identityHashCode(fields)
+            hash = 31 * hash + System.identityHashCode(variables)
+            hash = 31 * hash + System.identityHashCode(fragments)
+            hash = 31 * hash + fieldRssOriginFilteringKillSwitchEnabled.hashCode()
+            return 31 * hash + incrementalExecutionEnabled.hashCode()
+        }
     }
 }

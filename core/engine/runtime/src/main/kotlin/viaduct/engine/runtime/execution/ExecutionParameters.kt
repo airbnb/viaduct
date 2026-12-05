@@ -940,6 +940,8 @@ data class ExecutionParameters(
         internal val ensureId: EnsureID = EnsureID(),
     ) {
         internal val collectFields: CollectFields = CollectFields.cached()
+        internal val defaultCollectSubfields = CollectSubfields.default(collectFields)
+        internal val cachedCollectSubfields = CollectSubfields.cached(defaultCollectSubfields)
 
         /**
          * Launches a coroutine on the root execution scope.
