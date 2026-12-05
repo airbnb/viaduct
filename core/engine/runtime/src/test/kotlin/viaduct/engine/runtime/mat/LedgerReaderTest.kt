@@ -408,6 +408,11 @@ class LedgerReaderTest {
             }
     }
 
+    @Test
+    fun `a ledger does not claim coverage unless it overrides covers`() {
+        assertFalse(resolvingLedger { _, _ -> null }.covers(KeyTree.empty))
+    }
+
     private fun EngineSchema.objectType(name: String): GraphQLObjectType = schema.getObjectType(name)!!
 
     private fun resolvingLedger(sourceFor: (MatPath, ObjectEngineResult.Key) -> EngineObjectData?): MockLedger = MockLedger { path, key -> MatLedger.Source.Resolved(sourceFor(path, key)) }
@@ -435,6 +440,6 @@ class LedgerReaderTest {
             return sourceFor(path, key)
         }
 
-        override fun subtreeAt(path: MatPath): KeyTree = error("Unexpected subtree request")
+        override suspend fun subtreeAt(path: MatPath): KeyTree = error("Unexpected subtree request")
     }
 }

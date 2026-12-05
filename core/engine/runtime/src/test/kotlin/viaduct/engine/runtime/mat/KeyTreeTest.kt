@@ -1187,6 +1187,92 @@ class KeyTreeTest {
         }
     }
 
+    @Test
+    fun `tree without empty type branches is returned as is`() {
+        val tree = KeyTree.build(schema) {
+            field("Foo", key("b")) {
+                field("Bar", key("a"))
+            }
+        }
+
+        assertSame(tree, tree.withoutEmptyTypeBranches())
+    }
+
+    @Test
+    fun `pruning the same tree again returns the first result`() {
+        val tree = KeyTree(
+            mapOf(
+                fooType to mapOf(ObjectEngineResult.Key("b") to KeyTree(mapOf(barType to emptyMap()))),
+            )
+        )
+
+        val pruned = tree.withoutEmptyTypeBranches()
+
+        assertSame(pruned, tree.withoutEmptyTypeBranches())
+        assertSame(pruned, pruned.withoutEmptyTypeBranches())
+    }
+
+    @Test
+    fun `unchanged subtrees are shared with the pruned tree`() {
+        val kept = KeyTree.build(schema) {
+            field("Bar", key("a"))
+        }
+        val tree = KeyTree(
+            mapOf(
+                fooType to mapOf(
+                    ObjectEngineResult.Key("b") to kept,
+                    ObjectEngineResult.Key("c") to KeyTree(mapOf(barType to emptyMap())),
+                ),
+            )
+        )
+
+        assertSame(kept, tree.withoutEmptyTypeBranches().subtreeForKey(fooType, ObjectEngineResult.Key("b")))
+    }
+
+    @Nested
+    inner class FilterSharing {
+        private val tree = KeyTree.build(schema) {
+            field("Foo", key("a"))
+            field("Foo", key("b")) {
+                field("Bar", key("a"))
+                field("Bar", key("b"))
+            }
+        }
+
+        @Test
+        fun `filter that keeps every key returns the receiver`() {
+            assertSame(tree, tree.filter { _, _, _ -> KEEP_AND_RECURSE })
+        }
+
+        @Test
+        fun `filter that changes one branch shares the others`() {
+            val filtered = tree.filter { _, key, topLevel -> if (topLevel && key.name == "a") DROP else KEEP_AND_RECURSE }
+
+            assertEquals(
+                KeyTree.build(schema) {
+                    field("Foo", key("b")) {
+                        field("Bar", key("a"))
+                        field("Bar", key("b"))
+                    }
+                },
+                filtered,
+            )
+            assertSame(
+                tree.subtreeForKey(fooType, ObjectEngineResult.Key("b")),
+                filtered.subtreeForKey(fooType, ObjectEngineResult.Key("b")),
+            )
+        }
+
+        @Test
+        fun `keeping a leaf without children returns the receiver`() {
+            val leaves = KeyTree.build(schema) {
+                field("Foo", key("a"))
+            }
+
+            assertSame(leaves, leaves.filter { _, _, _ -> KEEP_WITHOUT_CHILDREN })
+        }
+    }
+
     @Nested
     inner class KeyTreeFilter {
         @Test

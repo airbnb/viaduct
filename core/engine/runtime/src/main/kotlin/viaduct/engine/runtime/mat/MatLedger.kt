@@ -49,5 +49,12 @@ interface MatLedger {
      * @param path is the path from the directly backed object to the object whose selections are
      * being requested.
      */
-    fun subtreeAt(path: MatPath): KeyTree
+    suspend fun subtreeAt(path: MatPath): KeyTree
+
+    /**
+     * Returns true when [requested] is known to be materialized, without waiting.
+     *
+     * False does not mean that [requested] is missing; [ensureCoverage] decides that.
+     */
+    fun covers(requested: KeyTree): Boolean = false
 }

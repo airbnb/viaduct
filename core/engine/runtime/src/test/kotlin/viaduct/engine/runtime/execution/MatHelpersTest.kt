@@ -97,6 +97,40 @@ class MatHelpersTest {
         }
 
         @Test
+        fun `objects in one execution share the tree built for their selections`() {
+            val parameters = mkExecutionParameters(
+                "extend type Query { x:Int }",
+                "Query" to "x",
+                "{ x }",
+            )
+
+            assertSame(parameters.queryPlan.keyTree(parameters), parameters.queryPlan.keyTree(parameters))
+        }
+
+        @Test
+        fun `trees are not shared across variable bindings`() {
+            val parameters = mkExecutionParameters(
+                "extend type Query { x(a:Int):Int }",
+                "Query" to "x",
+                "query(\$a:Int = 1) { x(a:\$a) }",
+            )
+            val rebound = parameters.copy(coercedVariables = CoercedVariables.of(mapOf("a" to 2)))
+
+            assertEquals(
+                KeyTree.build(parameters) {
+                    field("Query", key("x", arguments = mapOf("a" to 2)))
+                },
+                rebound.queryPlan.keyTree(rebound),
+            )
+            assertEquals(
+                KeyTree.build(parameters) {
+                    field("Query", key("x", arguments = mapOf("a" to 1)))
+                },
+                parameters.queryPlan.keyTree(parameters),
+            )
+        }
+
+        @Test
         fun `projects aliases and arguments`() {
             val parameters = mkExecutionParameters(
                 "extend type Query { x(n:Int!):Int }",

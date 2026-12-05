@@ -20,6 +20,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Nested
@@ -596,7 +597,7 @@ class MatLedgerImplTest {
                 lateinit var ledger: MatLedgerImpl
                 ledger = newLedger { tree, _ ->
                     MatResult(tree + surplus, Result.success(source)) {
-                        coverageSeenByLaunchedWork += ledger.subtreeAt(mkMatPath(foo))
+                        coverageSeenByLaunchedWork += runBlocking { ledger.subtreeAt(mkMatPath(foo)) }
                     }
                 }
 
@@ -1065,6 +1066,223 @@ class MatLedgerImplTest {
                 assertEquals("A", ledger.fetchField(mkMatPath(rootType), "a"))
                 assertEquals("B", ledger.fetchField(mkMatPath(rootType), "b"))
             }
+    }
+
+    @Nested
+    inner class ReturnedCoverage {
+        private val requested = KeyTree.build(schema) {
+            field(foo.name, key("a"))
+        }
+        private val unrequested = KeyTree.build(schema) {
+            field(foo.name, key("b"))
+        }
+        private val source = ResolvedEngineObjectData(foo, mapOf("a" to "A", "b" to "B"))
+        private val inspections = AtomicInteger(0)
+        private val result = MatResult(
+            coverage = requested,
+            source = Result.success(source),
+            returnedCoverage = {
+                inspections.incrementAndGet()
+                unrequested
+            },
+        )
+
+        @Test
+        fun `a read within the requested coverage does not inspect the returned data`(): Unit =
+            runBlocking {
+                val ledger = newLedger { _, _ -> error("unused") }
+                ledger.initialize(result)
+
+                ledger.ensureCoverage(requested, testParameters())
+
+                assertTrue(ledger.covers(requested))
+                assertEquals("A", ledger.fetchField(mkMatPath(foo), "a"))
+                assertEquals(0, inspections.get())
+            }
+
+        @Test
+        fun `a read outside the requested coverage is served from the returned data`(): Unit =
+            runBlocking {
+                val ledger = newLedger { _, _ -> error("mat must not run for a field the first result returned") }
+                ledger.initialize(result)
+                assertFalse(ledger.covers(unrequested))
+
+                ledger.ensureCoverage(unrequested, testParameters())
+                ledger.ensureCoverage(unrequested, testParameters())
+
+                assertTrue(ledger.covers(unrequested))
+                assertEquals("B", ledger.fetchField(mkMatPath(foo), "b"))
+                assertEquals(1, inspections.get())
+            }
+
+        @Test
+        fun `an earlier result that returned the key wins over a later result that was asked for it`(): Unit =
+            runBlocking {
+                val cTree = KeyTree.build(schema) { field(foo.name, key("c")) }
+                val cStarted = CompletableDeferred<Unit>()
+                val bStarted = CompletableDeferred<Unit>()
+                val cGate = CompletableDeferred<Unit>()
+                val bGate = CompletableDeferred<Unit>()
+                val ledger = newLedger { tree, _ ->
+                    if (tree == cTree) {
+                        cStarted.complete(Unit)
+                        cGate.await()
+                        MatResult(
+                            cTree,
+                            Result.success(ResolvedEngineObjectData(foo, mapOf("c" to "C", "b" to "B1"))),
+                            returnedCoverage = { unrequested },
+                        )
+                    } else {
+                        bStarted.complete(Unit)
+                        bGate.await()
+                        MatResult(unrequested, Result.success(ResolvedEngineObjectData(foo, mapOf("b" to "B2"))))
+                    }
+                }
+                ledger.initialize(requested, ResolvedEngineObjectData(foo, mapOf("a" to "A")))
+
+                withTimeout(5.seconds) {
+                    val c = async { ledger.ensureCoverage(cTree, testParameters()) }
+                    cStarted.await()
+                    val b = async { ledger.ensureCoverage(unrequested, testParameters()) }
+                    bStarted.await()
+                    cGate.complete(Unit)
+                    c.await()
+                    bGate.complete(Unit)
+                    b.await()
+
+                    // The first result returned b without being asked, and is still uninspected here.
+                    assertEquals("B1", ledger.fetchField(mkMatPath(foo), "b"))
+                }
+            }
+
+        @Test
+        fun `a read that the returned data does not cover is materialized`(): Unit =
+            runBlocking {
+                val missing = KeyTree.build(schema) {
+                    field(foo.name, key("c"))
+                }
+                val materialized = mutableListOf<KeyTree>()
+                val ledger = newLedger { tree, _ ->
+                    materialized += tree
+                    MatResult(tree, Result.success(ResolvedEngineObjectData(foo, mapOf("c" to "C"))))
+                }
+                ledger.initialize(result)
+
+                ledger.ensureCoverage(missing + unrequested, testParameters())
+
+                assertEquals(listOf(missing), materialized)
+                assertEquals("C", ledger.fetchField(mkMatPath(foo), "c"))
+            }
+
+        @Test
+        fun `subtree includes returned coverage`(): Unit =
+            runBlocking {
+                val ledger = newLedger(Mat.Null)
+                ledger.initialize(result)
+
+                assertEquals(requested + unrequested, ledger.subtreeAt(mkMatPath(foo)))
+            }
+
+        @Test
+        fun `a failed inspection adds no coverage and does not fail other reads`(): Unit =
+            runBlocking {
+                val missing = KeyTree.build(schema) { field(foo.name, key("c")) }
+                val walks = AtomicInteger()
+                val materialized = mutableListOf<KeyTree>()
+                val ledger = newLedger { tree, _ ->
+                    materialized += tree
+                    val data = if (tree == missing) mapOf("c" to "C") else mapOf("b" to "B2")
+                    MatResult(tree, Result.success(ResolvedEngineObjectData(foo, data)))
+                }
+                ledger.initialize(
+                    MatResult(
+                        requested,
+                        Result.success(source),
+                        returnedCoverage = {
+                            walks.incrementAndGet()
+                            error("broken data")
+                        },
+                    )
+                )
+
+                ledger.ensureCoverage(missing, testParameters())
+                ledger.ensureCoverage(unrequested, testParameters())
+
+                assertEquals(listOf(missing, unrequested), materialized)
+                assertEquals(1, walks.get())
+                assertEquals("A", ledger.fetchField(mkMatPath(foo), "a"))
+                assertEquals("C", ledger.fetchField(mkMatPath(foo), "c"))
+                assertEquals("B2", ledger.fetchField(mkMatPath(foo), "b"))
+            }
+
+        @Test
+        fun `a canceled inspection is not swallowed`(): Unit =
+            runBlocking {
+                val ledger = newLedger { _, _ -> error("unused") }
+                ledger.initialize(
+                    MatResult(requested, Result.success(source), returnedCoverage = { throw CancellationException("canceled") })
+                )
+
+                assertThrows<CancellationException> {
+                    runBlocking { ledger.ensureCoverage(unrequested, testParameters()) }
+                }
+            }
+
+        @Test
+        fun `a suspended inspection does not block another materialization from publishing`(): Unit =
+            runBlocking {
+                val cTree = KeyTree.build(schema) { field(foo.name, key("c")) }
+                val dTree = KeyTree.build(schema) { field(foo.name, key("d")) }
+                val cStarted = CompletableDeferred<Unit>()
+                val cGate = CompletableDeferred<Unit>()
+                val walkStarted = CompletableDeferred<Unit>()
+                val walkGate = CompletableDeferred<Unit>()
+                val ledger = newLedger { tree, _ ->
+                    when (tree) {
+                        cTree -> {
+                            cStarted.complete(Unit)
+                            cGate.await()
+                            MatResult(cTree, Result.success(ResolvedEngineObjectData(foo, mapOf("c" to "C"))))
+                        }
+                        else -> MatResult(
+                            dTree,
+                            Result.success(ResolvedEngineObjectData(foo, mapOf("d" to "D", "b" to "B"))),
+                            returnedCoverage = {
+                                walkStarted.complete(Unit)
+                                walkGate.await()
+                                unrequested
+                            },
+                        )
+                    }
+                }
+                ledger.initialize(requested, ResolvedEngineObjectData(foo, mapOf("a" to "A")))
+
+                withTimeout(5.seconds) {
+                    val c = async { ledger.ensureCoverage(cTree, testParameters()) }
+                    cStarted.await()
+                    ledger.ensureCoverage(dTree, testParameters())
+                    val inspecting = async { ledger.ensureCoverage(unrequested, testParameters()) }
+                    walkStarted.await()
+
+                    // c's result must be publishable while the walk of d's result is still suspended.
+                    cGate.complete(Unit)
+                    c.await()
+                    assertFalse(inspecting.isCompleted)
+
+                    walkGate.complete(Unit)
+                    inspecting.await()
+                    assertEquals("C", ledger.fetchField(mkMatPath(foo), "c"))
+                    assertEquals("B", ledger.fetchField(mkMatPath(foo), "b"))
+                }
+            }
+
+        @Test
+        fun `initializing twice is rejected`() {
+            val ledger = newLedger(Mat.Null)
+            ledger.initialize(result)
+
+            assertThrows<IllegalStateException> { ledger.initialize(result) }
+        }
     }
 
     @Nested

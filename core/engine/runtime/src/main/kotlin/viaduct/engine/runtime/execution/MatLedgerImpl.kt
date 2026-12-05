@@ -3,6 +3,7 @@
 package viaduct.engine.runtime.execution
 
 import graphql.schema.GraphQLObjectType
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
@@ -56,10 +57,14 @@ internal class MatLedgerImpl(
      *
      * Initialization is optional, may happen at most once, and must precede materialization.
      */
-    suspend fun initialize(result: MatResult) {
-        mutex.withLock {
+    fun initialize(result: MatResult) {
+        // Nothing else can hold the mutex yet, because the ledger is initialized before it is shared.
+        check(mutex.tryLock()) { "Mat ledger for $mat is already in use" }
+        try {
             checkUninitializedUnsafe()
             state = state.record(result)
+        } finally {
+            mutex.unlock()
         }
         result.launchAfterRecord()
     }
@@ -161,6 +166,7 @@ internal class MatLedgerImpl(
         selectionHandle: EngineExecutionContext.ExecutionHandle,
     ) {
         while (true) {
+            if (!covers(requested)) inspectReturnedCoverage()
             val action = mutex.withLock {
                 buildCoverageActionUnsafe(requested)
             }
@@ -172,10 +178,11 @@ internal class MatLedgerImpl(
         }
     }
 
+    override fun covers(requested: KeyTree): Boolean = (requested - state.coverage).isEmpty()
+
     /** Chooses the next coverage action after the caller has locked [mutex]. */
     private fun buildCoverageActionUnsafe(requested: KeyTree): CoverageAction {
         val missing = requested - state.coverage
-
         if (missing.isEmpty()) {
             return CoverageAction.Complete
         }
@@ -191,6 +198,47 @@ internal class MatLedgerImpl(
             state.pendings.firstOrNull { missing - it.requested != missing }
         )
         return CoverageAction.Await(overlapping.completion)
+    }
+
+    /**
+     * Adds the selections that recorded results returned without being asked for. Returns false
+     * when every result was already inspected.
+     *
+     * The walk can suspend on lazily read data, so it runs outside [mutex]; holding the mutex
+     * would block [completeSuccess] from publishing a result the walk may be waiting for. A walk
+     * that fails adds no coverage, so one broken field does not fail reads of other fields.
+     */
+    @Suppress("TooGenericExceptionCaught")
+    private suspend fun inspectReturnedCoverage(): Boolean {
+        if (state.results.none { it.needsInspection }) return false
+        val uninspected = state.results.filter { it.needsInspection }
+        val walked = uninspected.map { recorded ->
+            val returned = try {
+                recorded.result.returnedCoverage?.invoke() ?: KeyTree.empty
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                KeyTree.empty
+            }
+            recorded.result to returned
+        }
+        return mutex.withLock {
+            val current = state
+            var coverage = current.coverage
+            var changed = false
+            val results = current.results.map { recorded ->
+                val returned = walked.firstOrNull { it.first === recorded.result }?.second
+                if (returned == null || !recorded.needsInspection) {
+                    recorded
+                } else {
+                    changed = true
+                    coverage += returned
+                    Recorded(recorded.result, returned)
+                }
+            }
+            if (changed) state = current.copy(results = results, coverage = coverage)
+            changed
+        }
     }
 
     /** Registers one [Pending] after the caller has locked [mutex]. */
@@ -221,14 +269,23 @@ internal class MatLedgerImpl(
         path: MatPath,
         key: ObjectEngineResult.Key,
     ): MatLedger.Source {
-        val snapshot = state
+        var snapshot = state
         val expectedRootType = snapshot.rootType ?: path.rootType
         requireMaterializedType(path.rootType, expectedRootType)
 
+        // The first result in order wins, including one that only returned the key without being
+        // asked. Returned coverage is inspected only when an earlier result might hold the key.
+        val firstAsked = snapshot.results.indexOfFirst { it.result.coverage.subtreeAt(path).containsKey(path.terminalType, key) }
+        val earlier = if (firstAsked < 0) snapshot.results else snapshot.results.subList(0, firstAsked)
+        if (earlier.any { it.needsInspection }) {
+            inspectReturnedCoverage()
+            snapshot = state
+        }
         val matResult = requireMaterializedNotNull(
-            snapshot.results.firstOrNull { result ->
-                result.coverage.subtreeAt(path).containsKey(path.terminalType, key)
-            }
+            snapshot.results.firstOrNull { recorded ->
+                recorded.result.coverage.subtreeAt(path).containsKey(path.terminalType, key) ||
+                    recorded.returned?.subtreeAt(path)?.containsKey(path.terminalType, key) == true
+            }?.result
         ) {
             "no mat result of $mat covers key `$key` at path ${path.segments.map { it.key }}"
         }
@@ -289,17 +346,28 @@ internal class MatLedgerImpl(
      *
      * @param path is the path to the object whose available selections should be returned.
      */
-    override fun subtreeAt(path: MatPath): KeyTree = state.coverage.subtreeAt(path)
+    override suspend fun subtreeAt(path: MatPath): KeyTree {
+        inspectReturnedCoverage()
+        return state.coverage.subtreeAt(path)
+    }
+
+    /** A recorded result, and the selections it returned without being asked once they are known. */
+    private class Recorded(
+        val result: MatResult,
+        val returned: KeyTree? = null,
+    ) {
+        val needsInspection: Boolean get() = returned == null && result.returnedCoverage != null
+    }
 
     private data class State(
-        val results: List<MatResult> = emptyList(),
+        val results: List<Recorded> = emptyList(),
         val coverage: KeyTree = KeyTree.empty,
         val rootType: GraphQLObjectType? = null,
         val pendings: List<Pending> = emptyList(),
     ) {
         fun record(result: MatResult): State =
             copy(
-                results = results + result,
+                results = results + Recorded(result),
                 coverage = coverage + result.coverage,
                 rootType = rootType ?: result.source.getOrNull()?.type,
             )

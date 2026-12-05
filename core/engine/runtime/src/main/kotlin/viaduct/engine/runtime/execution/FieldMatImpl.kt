@@ -75,7 +75,7 @@ internal class FieldMatImpl(
      * built with this result before the object is made available to other work. Later requests
      * use the ledger to resolve fields that are still missing.
      */
-    suspend fun resultFromInitialFetch(source: EngineObjectData): MatResult =
+    fun resultFromInitialFetch(source: EngineObjectData): MatResult =
         result(
             source = source,
             requestedCoverage = initialCoverage,
@@ -103,23 +103,24 @@ internal class FieldMatImpl(
         )
     }
 
-    private suspend fun result(
+    private fun result(
         source: EngineObjectData?,
         requestedCoverage: KeyTree,
         selectionParameters: ExecutionParameters,
         launchAfterRecord: () -> Unit = {},
-    ): MatResult {
-        val returnedCoverage = source.toKeyTree(
-            schema = selectionParameters.engineExecutionContext.activeSchema.schema,
-            selections = requestedCoverage,
-            filter = outputSelectionSetFilter,
-            fieldValueReader = selectionParameters.engineExecutionContext.materializedFieldValueReader,
-            resolutionPolicy = resolutionPolicy,
-        )
-        return MatResult(
-            coverage = requestedCoverage + returnedCoverage,
+    ): MatResult =
+        MatResult(
+            coverage = requestedCoverage,
             source = Result.success(source),
             launchAfterRecord = launchAfterRecord,
+            returnedCoverage = {
+                source.toKeyTree(
+                    schema = selectionParameters.engineExecutionContext.activeSchema.schema,
+                    selections = requestedCoverage,
+                    filter = outputSelectionSetFilter,
+                    fieldValueReader = selectionParameters.engineExecutionContext.materializedFieldValueReader,
+                    resolutionPolicy = resolutionPolicy,
+                )
+            },
         )
-    }
 }

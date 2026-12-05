@@ -950,10 +950,22 @@ class FieldResolver(
             return Value.fromValue(null)
         }
 
+        // Most reads are already covered by the result that created the object, and need no coroutine.
+        val prepared = try {
+            MatParameters.createWithoutSuspending(oer, parameters.queryPlan.keyTree(parameters), parameters)
+        } catch (e: CancellationException) {
+            return Value.fromThrowable(e)
+        } catch (e: Exception) {
+            return Value.fromValue(LedgerReader.failed(e))
+        }
+        if (prepared != null && prepared.ledger.covers(prepared.requestedShape)) {
+            return Value.fromValue(ledgerReader(prepared, parameters))
+        }
+
         val deferred = CompletableDeferred<LedgerReader?>()
         parameters.launchOnRootScope {
             try {
-                val matParameters = MatParameters.create(
+                val matParameters = prepared ?: MatParameters.create(
                     oer,
                     parameters.queryPlan.keyTree(parameters),
                     parameters,
@@ -962,15 +974,7 @@ class FieldResolver(
                     matParameters.requestedShape,
                     matParameters.parameters,
                 )
-                deferred.complete(
-                    LedgerReader(
-                        matParameters.ledger,
-                        matParameters.path,
-                        matParameters.requestedShape,
-                        fieldValueReader = parameters.engineExecutionContext.materializedFieldValueReader,
-                        rootNodeId = matParameters.rootNodeId,
-                    )
-                )
+                deferred.complete(ledgerReader(matParameters, parameters))
             } catch (e: CancellationException) {
                 deferred.completeExceptionally(e)
                 throw e
@@ -981,8 +985,20 @@ class FieldResolver(
         return Value.fromDeferred(deferred)
     }
 
+    private fun ledgerReader(
+        matParameters: MatParameters,
+        parameters: ExecutionParameters,
+    ): LedgerReader =
+        LedgerReader(
+            matParameters.ledger,
+            matParameters.path,
+            matParameters.requestedShape,
+            fieldValueReader = parameters.engineExecutionContext.materializedFieldValueReader,
+            rootNodeId = matParameters.rootNodeId,
+        )
+
     /** create a [MatSource] for a field Mat */
-    private suspend fun mkFieldMatLedgerSource(
+    private fun mkFieldMatLedgerSource(
         parameters: ExecutionParameters,
         effectiveData: EngineObjectData,
         resolutionPolicy: ResolutionPolicy,
@@ -1083,31 +1099,23 @@ class FieldResolver(
         resolutionPolicy: ResolutionPolicy,
         memberIndices: List<Int>,
         suppliedFields: ((GraphQLObjectType, String) -> Boolean)?,
-    ): Value<ObjectEngineResultImpl> {
-        val deferred = CompletableDeferred<ObjectEngineResultImpl>()
-        parameters.launchOnRootScope {
-            try {
-                deferred.complete(
-                    ObjectEngineResultImpl.newForType(
-                        fieldType,
-                        mkFieldMatLedgerSource(
-                            parameters,
-                            effectiveData,
-                            resolutionPolicy = resolutionPolicy,
-                            memberIndices = memberIndices,
-                            suppliedFields = suppliedFields,
-                        ),
-                    )
+    ): Value<ObjectEngineResultImpl> =
+        try {
+            Value.fromValue(
+                ObjectEngineResultImpl.newForType(
+                    fieldType,
+                    mkFieldMatLedgerSource(
+                        parameters,
+                        effectiveData,
+                        resolutionPolicy = resolutionPolicy,
+                        memberIndices = memberIndices,
+                        suppliedFields = suppliedFields,
+                    ),
                 )
-            } catch (e: CancellationException) {
-                deferred.completeExceptionally(e)
-                throw e
-            } catch (e: Exception) {
-                deferred.completeExceptionally(e)
-            }
+            )
+        } catch (e: Exception) {
+            Value.fromThrowable(e)
         }
-        return Value.fromDeferred(deferred)
-    }
 
     /**
      * Creates an ObjectEngineResultImpl backed by a selective node resolver. The first requested

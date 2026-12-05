@@ -27,46 +27,77 @@ internal data class MatParameters(
     val rootNodeId: String?,
 ) {
     companion object {
-        fun create(
+        suspend fun create(
             objectResult: ObjectEngineResultImpl,
             terminalShape: KeyTree,
             terminalParameters: ExecutionParameters,
         ): MatParameters {
-            tailrec fun route(
-                current: ObjectEngineResultImpl,
-                reversedSegments: MutableList<Segment>,
-            ): MatParameters =
+            val (source, path) = route(objectResult)
+            val covered = if (objectResult.isParentManaged) source.ledger.subtreeAt(path) else null
+            return create(source, path, covered, terminalShape, terminalParameters)
+        }
+
+        /**
+         * Does the work of [create] without suspending. Returns null for parent-managed objects,
+         * whose read shape depends on what the ledger has already materialized.
+         */
+        fun createWithoutSuspending(
+            objectResult: ObjectEngineResultImpl,
+            terminalShape: KeyTree,
+            terminalParameters: ExecutionParameters,
+        ): MatParameters? {
+            val (source, path) = route(objectResult)
+            if (objectResult.isParentManaged) return null
+            return create(source, path, null, terminalShape, terminalParameters)
+        }
+
+        private val ObjectEngineResultImpl.isParentManaged: Boolean
+            get() = checkNotNull(matSource).fieldResolutionPolicy == ResolutionPolicy.PARENT_MANAGED
+
+        /** Finds the ledger that backs [objectResult], and the path to it from that ledger's root. */
+        private fun route(objectResult: ObjectEngineResultImpl): Pair<MatSource.Ledger, MatPath> {
+            val reversedSegments = mutableListOf<Segment>()
+            var current = objectResult
+            while (true) {
                 when (val source = current.matSource) {
-                    is MatSource.Ledger -> {
-                        val path = MatPath(current.type, reversedSegments.asReversed().toList())
-                        val readShape =
-                            if (checkNotNull(objectResult.matSource).fieldResolutionPolicy == ResolutionPolicy.PARENT_MANAGED) {
-                                terminalShape.filter(
-                                    FieldOutputSelectionSetFilter(HasResolver.Never) and
-                                        ParentManagedReadTraversalFilter(source.ledger.subtreeAt(path)),
-                                )
-                            } else {
-                                terminalShape.filter { type, key, topLevel ->
-                                    source.matFilter(type, key, topLevel && path.segments.isEmpty())
-                                }
-                            }
-                        createFromLedger(
-                            ledger = source.ledger,
-                            path = path,
-                            terminalShape = readShape.withoutEmptyTypeBranches(),
-                            terminalParameters = terminalParameters,
-                            rootNodeId = source.rootNodeId,
-                        )
-                    }
+                    is MatSource.Ledger ->
+                        return source to MatPath(current.type, reversedSegments.asReversed().toList())
                     is MatSource.Embedded -> {
                         reversedSegments += source.segment
-                        route(source.parent, reversedSegments)
+                        current = source.parent
                     }
                     null ->
                         error("MatParameters requires a ledger-backed OER, found no backing at ${current.type.name}")
                 }
+            }
+        }
 
-            return route(objectResult, mutableListOf())
+        /** @param parentManagedCoverage what the ledger covers at [path], for parent-managed objects only. */
+        private fun create(
+            source: MatSource.Ledger,
+            path: MatPath,
+            parentManagedCoverage: KeyTree?,
+            terminalShape: KeyTree,
+            terminalParameters: ExecutionParameters,
+        ): MatParameters {
+            val readShape =
+                if (parentManagedCoverage != null) {
+                    terminalShape.filter(
+                        FieldOutputSelectionSetFilter(HasResolver.Never) and
+                            ParentManagedReadTraversalFilter(parentManagedCoverage),
+                    )
+                } else {
+                    terminalShape.filter { type, key, topLevel ->
+                        source.matFilter(type, key, topLevel && path.segments.isEmpty())
+                    }
+                }
+            return createFromLedger(
+                ledger = source.ledger,
+                path = path,
+                terminalShape = readShape.withoutEmptyTypeBranches(),
+                terminalParameters = terminalParameters,
+                rootNodeId = source.rootNodeId,
+            )
         }
 
         private fun createFromLedger(

@@ -23,6 +23,10 @@ class KeyTree(
     @Volatile
     private var cachedHashCode: Int? = null
 
+    // Trees are shared between objects that read the same selections, so each remembers its pruned form.
+    @Volatile
+    private var prunedForm: KeyTree? = null
+
     /** Returns true when this tree has no concrete type branches. */
     fun isEmpty(): Boolean = byType.isEmpty()
 
@@ -202,35 +206,65 @@ class KeyTree(
         // A filter may treat the root differently, so only nested results are safe to reuse.
         if (!topLevel) memo[this]?.let { return it }
         if (isEmpty()) return this
-        val result = mutableMapOf<GraphQLObjectType, Map<ObjectEngineResult.Key, KeyTree>>()
+        // Copy only changed branches so that a filter that keeps everything allocates nothing.
+        var result: MutableMap<GraphQLObjectType, Map<ObjectEngineResult.Key, KeyTree>>? = null
         for ((type, fields) in byType) {
-            val kept = mutableMapOf<ObjectEngineResult.Key, KeyTree>()
+            var kept: MutableMap<ObjectEngineResult.Key, KeyTree>? = null
             for ((key, sub) in fields) {
                 when (filter(type, key, topLevel)) {
-                    DROP -> continue
-                    KEEP_WITHOUT_CHILDREN -> kept[key] = empty
-                    KEEP_AND_RECURSE -> kept[key] = sub.filterInternal(filter, false, memo)
+                    DROP -> {
+                        if (kept == null) kept = LinkedHashMap(fields)
+                        kept.remove(key)
+                    }
+                    KEEP_WITHOUT_CHILDREN ->
+                        if (!sub.isEmpty()) {
+                            if (kept == null) kept = LinkedHashMap(fields)
+                            kept[key] = empty
+                        }
+                    KEEP_AND_RECURSE -> {
+                        val filtered = sub.filterInternal(filter, false, memo)
+                        if (filtered !== sub) {
+                            if (kept == null) kept = LinkedHashMap(fields)
+                            kept[key] = filtered
+                        }
+                    }
                 }
             }
-            result[type] = kept
+            if (kept != null) {
+                if (result == null) result = LinkedHashMap(byType)
+                result[type] = kept
+            }
         }
-        return KeyTree(result).also { if (!topLevel) memo[this] = it }
+        return (result?.let(::KeyTree) ?: this).also { if (!topLevel) memo[this] = it }
     }
 
     /** Recursively removes concrete type branches that contain no fields. */
-    internal fun withoutEmptyTypeBranches(): KeyTree = withoutEmptyTypeBranches(IdentityHashMap())
-
-    private fun withoutEmptyTypeBranches(memo: IdentityHashMap<KeyTree, KeyTree>): KeyTree {
-        memo[this]?.let { return it }
-        if (isEmpty()) return this
-        val result = mutableMapOf<GraphQLObjectType, Map<ObjectEngineResult.Key, KeyTree>>()
+    internal fun withoutEmptyTypeBranches(): KeyTree {
+        prunedForm?.let { return it }
+        var result: MutableMap<GraphQLObjectType, Map<ObjectEngineResult.Key, KeyTree>>? = null
         for ((type, fields) in byType) {
-            if (fields.isEmpty()) continue
-            result[type] = fields.mapValues { (_, children) ->
-                children.withoutEmptyTypeBranches(memo)
+            if (fields.isEmpty()) {
+                if (result == null) result = LinkedHashMap(byType)
+                result.remove(type)
+                continue
+            }
+            var pruned: MutableMap<ObjectEngineResult.Key, KeyTree>? = null
+            for ((key, children) in fields) {
+                val prunedChildren = children.withoutEmptyTypeBranches()
+                if (prunedChildren !== children) {
+                    if (pruned == null) pruned = LinkedHashMap(fields)
+                    pruned[key] = prunedChildren
+                }
+            }
+            if (pruned != null) {
+                if (result == null) result = LinkedHashMap(byType)
+                result[type] = pruned
             }
         }
-        return KeyTree(result).also { memo[this] = it }
+        val pruned = result?.let(::KeyTree) ?: this
+        pruned.prunedForm = pruned
+        prunedForm = pruned
+        return pruned
     }
 
     override fun equals(other: Any?): Boolean {

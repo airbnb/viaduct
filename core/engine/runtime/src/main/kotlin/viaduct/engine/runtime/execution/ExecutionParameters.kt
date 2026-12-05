@@ -943,6 +943,8 @@ data class ExecutionParameters(
         internal val defaultCollectSubfields = CollectSubfields.default(collectFields)
         internal val cachedCollectSubfields = CollectSubfields.cached(defaultCollectSubfields)
 
+        internal val keyTreeBuilders: KeyTreeBuilders = KeyTreeBuilders()
+
         /**
          * Launches a coroutine on the root execution scope.
          * This ensures all async operations are properly scoped to the execution lifetime.

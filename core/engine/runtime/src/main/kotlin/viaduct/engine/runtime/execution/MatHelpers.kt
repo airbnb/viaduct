@@ -9,11 +9,13 @@ import graphql.schema.GraphQLFieldDefinition
 import graphql.schema.GraphQLObjectType
 import graphql.schema.GraphQLSchema
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import viaduct.engine.api.EngineObjectData
 import viaduct.engine.api.EngineSchema
 import viaduct.engine.api.ResolutionPolicy
 import viaduct.engine.runtime.EngineExecutionContextExtensions.dispatcherRegistry
 import viaduct.engine.runtime.EngineExecutionContextExtensions.fieldRssOriginFilteringKillSwitchEnabled
+import viaduct.engine.runtime.EngineExecutionContextExtensions.incrementalExecutionEnabled
 import viaduct.engine.runtime.EngineExecutionContextExtensions.isFieldMatEligible
 import viaduct.engine.runtime.EngineExecutionContextExtensions.matResolutionEnabled
 import viaduct.engine.runtime.HasResolver
@@ -30,7 +32,6 @@ import viaduct.engine.runtime.result.ObjectEngineResult
 import viaduct.engine.runtime.suppliesField
 import viaduct.errors.TenantException
 import viaduct.utils.memoize.IdentityPair
-import viaduct.utils.memoize.memoize
 
 /**
  * Converts the current executable selection set to its exact field keys.
@@ -115,13 +116,16 @@ internal fun QueryPlan.keyTree(
     parameters: ExecutionParameters,
     selectionSet: QueryPlan.SelectionSet,
     projectionType: GraphQLObjectType? = null,
-): KeyTree =
-    keyTree(
-        schema = parameters.engineExecutionContext.activeSchema,
-        context = QueryPlanFilterCtx(parameters),
-        selectionSet = selectionSet,
-        projectionType = projectionType,
-    )
+): KeyTree {
+    val schema = parameters.engineExecutionContext.activeSchema
+    // Derived plans, such as materialization plans, are used once and would only fill the cache.
+    val builder = if (this === parameters.queryPlan) {
+        parameters.constants.keyTreeBuilders.builderFor(this, schema, parameters)
+    } else {
+        KeyTreeBuilder(this, schema, QueryPlanFilterCtx(parameters))
+    }
+    return builder.build(selectionSet, projectionType)
+}
 
 /** Converts executable selections to a [KeyTree] */
 internal fun QueryPlan.keyTree(
@@ -131,16 +135,74 @@ internal fun QueryPlan.keyTree(
     projectionType: GraphQLObjectType? = null,
 ): KeyTree = KeyTreeBuilder(this, schema, context).build(selectionSet, projectionType)
 
-/** Builds one [KeyTree] DAG, sharing subtrees within a fixed query plan and execution context. */
-private class KeyTreeBuilder(
+/**
+ * Shares [KeyTreeBuilder]s within one execution, so that objects reading the same selections,
+ * such as the elements of a list, reuse one [KeyTree] instead of each rebuilding it.
+ */
+internal class KeyTreeBuilders {
+    private val builders = ConcurrentHashMap<Key, KeyTreeBuilder>()
+
+    fun builderFor(
+        plan: QueryPlan,
+        schema: EngineSchema,
+        parameters: ExecutionParameters,
+    ): KeyTreeBuilder {
+        val context = parameters.engineExecutionContext
+        val key = Key(
+            plan,
+            parameters.coercedVariables,
+            schema,
+            context.fieldRssOriginFilteringKillSwitchEnabled,
+            context.incrementalExecutionEnabled,
+        )
+        builders[key]?.let { return it }
+        val builder = KeyTreeBuilder(plan, schema, QueryPlanFilterCtx(parameters))
+        // Child plans can bind new variables for every object, which would add an entry per object.
+        if (builders.size >= MAX_BUILDERS) return builder
+        return builders.putIfAbsent(key, builder) ?: builder
+    }
+
+    private class Key(
+        val plan: QueryPlan,
+        val variables: CoercedVariables,
+        val schema: EngineSchema,
+        val fieldRssOriginFilteringKillSwitchEnabled: Boolean,
+        val incrementalExecutionEnabled: Boolean,
+    ) {
+        override fun equals(other: Any?): Boolean =
+            other is Key && plan === other.plan && variables === other.variables && schema === other.schema &&
+                fieldRssOriginFilteringKillSwitchEnabled == other.fieldRssOriginFilteringKillSwitchEnabled &&
+                incrementalExecutionEnabled == other.incrementalExecutionEnabled
+
+        override fun hashCode(): Int = 31 * System.identityHashCode(plan) + System.identityHashCode(variables)
+    }
+
+    private companion object {
+        const val MAX_BUILDERS = 256
+    }
+}
+
+/** Builds [KeyTree] DAGs, sharing subtrees within a fixed query plan and execution context. */
+internal class KeyTreeBuilder(
     private val plan: QueryPlan,
     private val schema: EngineSchema,
     private val context: QueryPlanFilterCtx,
 ) {
-    private val mergedSelections = mutableMapOf<SelectionIdentities, QueryPlan.SelectionSet>()
+    private val mergedSelections = ConcurrentHashMap<SelectionIdentities, QueryPlan.SelectionSet>()
 
     // The same selections can have different coverage when projected onto different concrete types.
-    val build = ::buildUncached.memoize(HashMap(16), ::IdentityPair)
+    private val built = ConcurrentHashMap<IdentityPair<QueryPlan.SelectionSet, GraphQLObjectType?>, KeyTree>()
+
+    // Building recurses into this method, which ConcurrentHashMap.computeIfAbsent does not allow.
+    fun build(
+        selectionSet: QueryPlan.SelectionSet,
+        projectionType: GraphQLObjectType?,
+    ): KeyTree {
+        val key = IdentityPair(selectionSet, projectionType)
+        built[key]?.let { return it }
+        val tree = buildUncached(selectionSet, projectionType)
+        return built.putIfAbsent(key, tree) ?: tree
+    }
 
     private fun buildUncached(
         selectionSet: QueryPlan.SelectionSet,

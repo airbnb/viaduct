@@ -5,10 +5,13 @@ package viaduct.engine.runtime.execution
 import graphql.execution.CoercedVariables
 import graphql.language.AstPrinter
 import io.kotest.matchers.collections.shouldBeEmpty
+import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
+import viaduct.engine.api.ResolutionPolicy
 import viaduct.engine.api.ResolvedEngineObjectData
 import viaduct.engine.api.spi.MaterializedFieldValueReader
 import viaduct.engine.runtime.MatSource
@@ -68,6 +71,47 @@ class MatParametersTest {
     }
 
     @Test
+    fun `parameters for a standard object are created without suspending`(): Unit =
+        runTest {
+            val parameters = mkExecutionParameters(
+                "extend type Query { x:Int }",
+                "Query" to "x",
+                "{ x }",
+            )
+            val queryType = parameters.engineExecutionContext.activeSchema.schema.queryType
+            val shape = KeyTree.build(parameters) {
+                field("Query", key("x"))
+            }
+            val objectResult = ObjectEngineResultImpl.newForType(
+                queryType,
+                MatSource.Ledger(MatLedgerImpl(Mat.Null, MaterializedFieldValueReader.Default)),
+            )
+
+            val result = MatParameters.createWithoutSuspending(objectResult, shape, parameters)
+
+            assertEquals(MatParameters.create(objectResult, shape, parameters), result)
+        }
+
+    @Test
+    fun `parameters for a parent-managed object need the ledger's coverage`() {
+        val parameters = mkExecutionParameters(
+            "extend type Query { x:Int }",
+            "Query" to "x",
+            "{ x }",
+        )
+        val queryType = parameters.engineExecutionContext.activeSchema.schema.queryType
+        val objectResult = ObjectEngineResultImpl.newForType(
+            queryType,
+            MatSource.Ledger(
+                MatLedgerImpl(Mat.Null, MaterializedFieldValueReader.Default),
+                fieldResolutionPolicy = ResolutionPolicy.PARENT_MANAGED,
+            ),
+        )
+
+        assertNull(MatParameters.createWithoutSuspending(objectResult, KeyTree.empty, parameters))
+    }
+
+    @Test
     fun `ledger source preserves parameters`() {
         val parameters = mkExecutionParameters(
             "extend type Query { x:Int }",
@@ -120,7 +164,7 @@ class MatParametersTest {
         val queryType = parameters.engineExecutionContext.activeSchema.schema.queryType
 
         val thrown = assertThrows<IllegalStateException> {
-            MatParameters.create(
+            MatParameters.createWithoutSuspending(
                 objectResult = ObjectEngineResultImpl.newForType(queryType),
                 terminalShape = KeyTree.empty,
                 terminalParameters = parameters,
@@ -326,17 +370,19 @@ class MatParametersTest {
         rootNodeId: String? = null,
     ): MatParameters {
         val queryType = parameters.engineExecutionContext.activeSchema.schema.queryType
-        return MatParameters.create(
-            objectResult = ObjectEngineResultImpl.newForType(
-                queryType,
-                MatSource.Ledger(
-                    ledger = ledger,
-                    matFilter = matFilter,
-                    rootNodeId = rootNodeId,
+        return checkNotNull(
+            MatParameters.createWithoutSuspending(
+                objectResult = ObjectEngineResultImpl.newForType(
+                    queryType,
+                    MatSource.Ledger(
+                        ledger = ledger,
+                        matFilter = matFilter,
+                        rootNodeId = rootNodeId,
+                    ),
                 ),
-            ),
-            terminalShape = terminalShape,
-            terminalParameters = parameters,
+                terminalShape = terminalShape,
+                terminalParameters = parameters,
+            )
         )
     }
 
@@ -359,10 +405,12 @@ class MatParametersTest {
             )
         }
 
-        return MatParameters.create(
-            objectResult = objectResult,
-            terminalShape = terminalShape,
-            terminalParameters = parameters,
+        return checkNotNull(
+            MatParameters.createWithoutSuspending(
+                objectResult = objectResult,
+                terminalShape = terminalShape,
+                terminalParameters = parameters,
+            )
         )
     }
 }
