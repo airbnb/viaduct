@@ -8,6 +8,7 @@ import viaduct.apiannotations.StableApi
  *
  * [Standard] represents a complete result delivered in one payload. Incremental results use an
  * [Initial] payload followed by [Update] payloads containing additional data and completion information.
+ * Viaduct sorts each list of errors by response path and then by message.
  */
 @StableApi
 sealed interface ExecutionResult {
@@ -69,8 +70,7 @@ sealed interface ExecutionResult {
         /**
          * Errors from parsing, validation, or execution, including errors accompanying partial data.
          *
-         * Results returned by [Viaduct.execute] and [Viaduct.executeAsync] sort these errors by response
-         * path and then by message. An empty list indicates that no GraphQL errors were reported.
+         * An empty list indicates that no GraphQL errors were reported.
          */
         val errors: List<GraphQLError>
 

@@ -5,7 +5,6 @@ package viaduct.service.runtime
 import com.google.inject.Guice
 import com.google.inject.Injector
 import com.google.inject.ProvisionException
-import graphql.ExecutionResult as GJExecutionResult
 import graphql.ExecutionResultImpl as GJExecutionResultImpl
 import graphql.GraphQL
 import graphql.GraphQLError as GJGraphQLError
@@ -538,7 +537,8 @@ class StandardViaduct
                 executionInput.toEngineExecutionInput(),
                 incrementalExecution = false,
             )
-            return sortExecutionResult(executionResult).toStandardExecutionResult()
+            val resultWithData = if (executionResult.isDataPresent) executionResult else executionResult.transform { it.data(null) }
+            return resultWithData.withSortedErrors().toStandardExecutionResult()
         }
 
         /**
@@ -615,26 +615,6 @@ class StandardViaduct
          */
         override fun getAppliedScopes(schemaId: SchemaId): Set<String> {
             return getSchema(schemaId).scopes()
-        }
-
-        /**
-         * Creates ExecutionResult from Execution Result and sorts the errors based on a path
-         *
-         * @param executionResult the ExecutionResult
-         *
-         * @return the ExecutionResult with the data off the executionResult
-         *
-         * Internal for Testing
-         */
-        internal fun sortExecutionResult(executionResult: GJExecutionResult): GJExecutionResult {
-            val sortedErrors: List<GJGraphQLError> =
-                executionResult.errors.sortedWith(
-                    compareBy({ it.path?.joinToString(separator = ".") ?: "" }, { it.message })
-                )
-
-            return executionResult.transform {
-                it.data(executionResult.getData<Any?>()).errors(sortedErrors)
-            }
         }
 
         /**

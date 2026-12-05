@@ -34,6 +34,7 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.single
 import kotlinx.coroutines.flow.toList
@@ -328,24 +329,86 @@ class StandardViaductTest {
         return data["contextPackage"].toString()
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = ["execute", "executeAsync", "reactiveExecute"])
+    fun `complete results sort errors by path then message`(entryPoint: String): Unit =
+        runBlocking {
+            val errors = listOf(
+                GraphQLError.newError().message("b").path(listOf("a")).build(),
+                GraphQLError.newError().message("a").path(listOf("a")).build(),
+                GraphQLError.newError().message("z").build(),
+            )
+            val extensions = mapOf<Any, Any>("trace" to "id")
+            val engine = mockk<Engine>()
+            coEvery { engine.execute(any(), incrementalExecution = any()) } returns
+                ExecutionResult.newExecutionResult().errors(errors).extensions(extensions).build()
+            val registry = mockk<EngineRegistry>()
+            every { registry.getEngine(SchemaId.Base, EngineKind.CURRENT) } returns engine
+            val viaduct = StandardViaduct(registry, standardViaductFactory = mockk(), flagManager = FlagManager.Disabled)
+            val input = ExecutionInput.create("{ test }", requestContext = Any())
+
+            val result = when (entryPoint) {
+                "execute" -> viaduct.execute(input)
+                "executeAsync" -> viaduct.executeAsync(input).await()
+                "reactiveExecute" -> assertInstanceOf(ServiceExecutionResult.Standard::class.java, viaduct.reactiveExecute(input).single())
+                else -> error("Unknown entry point: $entryPoint")
+            }
+
+            val sorted = errors.asReversed()
+            assertEquals(sorted.map { it.message }, result.errors.map { it.message })
+            assertEquals(sorted.map { it.toSpecification() }, result.toSpecification()["errors"])
+            assertEquals(entryPoint != "reactiveExecute", result.isDataPresent)
+            assertEquals(result.isDataPresent, result.toSpecification().containsKey("data"))
+            assertNull(result.getData())
+            assertEquals(extensions, result.toSpecification()["extensions"])
+        }
+
     @Test
-    fun `sortExecutionResult sorts errors and includes null data for request errors`() {
-        createStandardViaduct()
-        val errors = listOf(
-            GraphQLError.newError().message("z").path(listOf("z")).build(),
-            GraphQLError.newError().message("b").path(listOf("a")).build(),
-            GraphQLError.newError().message("a").path(listOf("a")).build(),
-        )
-        val result = graphql.ExecutionResult.newExecutionResult().errors(errors).extensions(mapOf("trace" to "id")).build()
+    fun `reactiveExecute sorts errors in the initial result and each update entry`(): Unit =
+        runBlocking {
+            fun errorsUnder(path: String): List<GraphQLError> = listOf("z", "a").map { GraphQLError.newError().message("failed").path(listOf(path, it)).build() }
 
-        val sorted = subject.sortExecutionResult(result)
+            val initialErrors = errorsUnder("early")
+            val deferredErrors = errorsUnder("later")
+            val completionErrors = errorsUnder("failed")
+            val deferredData = mapOf("z" to null, "a" to null)
+            val laterPath = ResultPath.rootPath().segment("later")
+            val engine = mockk<Engine>()
+            coEvery { engine.execute(any(), incrementalExecution = true) } returns IncrementalExecutionResultImpl(
+                initialResult = ExecutionResult.newExecutionResult().data(mapOf("early" to deferredData)).errors(initialErrors).build(),
+                pending = listOf(PendingEntry("1", laterPath, null), PendingEntry("0", ResultPath.rootPath().segment("failed"), null)),
+                hasNext = true,
+                updates = flowOf(
+                    UpdateExecutionResultImpl(
+                        hasNext = false,
+                        incremental = listOf(IncrementalEntry.Object("1", deferredData, deferredErrors, null)),
+                        completed = listOf(CompletedEntry("1", emptyList()), CompletedEntry("0", completionErrors)),
+                        pending = emptyList(),
+                    ),
+                ),
+            )
+            val registry = mockk<EngineRegistry>()
+            every { registry.getEngine(SchemaId.Base, EngineKind.CURRENT) } returns engine
+            val viaduct = StandardViaduct(registry, standardViaductFactory = mockk(), flagManager = FlagManager.Disabled)
 
-        assertEquals(listOf(errors[2], errors[1], errors[0]), sorted.errors)
-        assertTrue(sorted.isDataPresent)
-        assertTrue(sorted.toSpecification().containsKey("data"))
-        assertNull(sorted.toSpecification()["data"])
-        assertEquals(result.extensions, sorted.extensions)
-    }
+            val payloads = viaduct.reactiveExecute(ExecutionInput.create("{ early ... @defer { later failed } }", requestContext = Any())).toList()
+
+            assertEquals(2, payloads.size)
+            val initial = assertInstanceOf(ServiceExecutionResult.Initial::class.java, payloads.first())
+            val update = assertInstanceOf(ServiceExecutionResult.Update::class.java, payloads.last())
+            assertEquals(initialErrors.asReversed().map { it.path }, initial.errors.map { it.path })
+            assertEquals(deferredErrors.asReversed().map { it.path }, update.incremental.single().errors.map { it.path })
+            assertEquals(completionErrors.asReversed().map { it.path }, update.completed.last().errors.map { it.path })
+            assertEquals(initialErrors.asReversed().map { it.toSpecification() }, initial.toSpecification()["errors"])
+            assertEquals(
+                mapOf(
+                    "hasNext" to false,
+                    "incremental" to listOf(mapOf("id" to "1", "data" to deferredData, "errors" to deferredErrors.asReversed().map { it.toSpecification() })),
+                    "completed" to listOf(mapOf("id" to "1"), mapOf("id" to "0", "errors" to completionErrors.asReversed().map { it.toSpecification() })),
+                ),
+                update.toSpecification(),
+            )
+        }
 
     @ParameterizedTest
     @CsvSource("false, false", "false, true", "true, false", "true, true")

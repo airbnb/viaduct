@@ -10,6 +10,7 @@ import viaduct.engine.api.IncrementalEntry as EngineIncrementalEntry
 import viaduct.engine.api.IncrementalExecutionResult
 import viaduct.engine.api.IncrementalExecutionResult.Update
 import viaduct.engine.api.PendingEntry as EnginePendingEntry
+import viaduct.engine.runtime.execution.UpdateExecutionResultImpl
 import viaduct.graphql.SourceLocation
 import viaduct.service.api.CompletedEntry
 import viaduct.service.api.ExecutionResult
@@ -100,9 +101,9 @@ internal fun IncrementalExecutionResult.toExecutionResult(): ExecutionResult.Ini
 internal fun GJExecutionResult.toExecutionResults(): Flow<ExecutionResult> =
     flow {
         try {
-            emit(toExecutionResult())
+            emit(withSortedErrors().toExecutionResult())
             if (this@toExecutionResults is IncrementalExecutionResult) {
-                updates.collect { emit(it.toExecutionResult()) }
+                updates.collect { emit(it.withSortedErrors().toExecutionResult()) }
             }
         } finally {
             if (this@toExecutionResults is IncrementalExecutionResult) cancel()
@@ -123,6 +124,32 @@ internal fun GJExecutionResult.toExecutionResult(): ExecutionResult =
         is IncrementalExecutionResult -> toExecutionResult()
         else -> toStandardExecutionResult()
     }
+
+internal fun GJExecutionResult.withSortedErrors(): GJExecutionResult {
+    val originalErrors = errors
+    val sortedErrors = originalErrors.sortedForResponse()
+    return if (sortedErrors === originalErrors) this else transform { it.errors(sortedErrors) }
+}
+
+private fun Update.withSortedErrors(): Update {
+    if (incremental.all { it.errors.size < 2 } && completed.all { it.errors.size < 2 }) return this
+
+    return UpdateExecutionResultImpl(
+        hasNext = hasNext,
+        incremental = incremental.map { entry ->
+            when (entry) {
+                is EngineIncrementalEntry.Object ->
+                    EngineIncrementalEntry.Object(entry.id, entry.data, entry.errors.sortedForResponse(), entry.subPath)
+            }
+        },
+        completed = completed.map { entry -> EngineCompletedEntry(entry.id, entry.errors.sortedForResponse()) },
+        pending = pending,
+    )
+}
+
+private val errorOrder = compareBy<GJGraphQLError>({ it.path?.joinToString(separator = ".") ?: "" }, { it.message })
+
+private fun List<GJGraphQLError>.sortedForResponse(): List<GJGraphQLError> = if (size < 2) this else sortedWith(errorOrder)
 
 private fun List<GJGraphQLError>.toViaductErrors(): List<GraphQLError> =
     map { error ->
