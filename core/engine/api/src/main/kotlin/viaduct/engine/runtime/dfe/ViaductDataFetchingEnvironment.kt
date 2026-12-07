@@ -1,5 +1,7 @@
 package viaduct.engine.runtime.dfe
 
+import graphql.language.FragmentDefinition
+import graphql.language.Selection
 import graphql.schema.DataFetchingEnvironment
 import viaduct.engine.api.EngineExecutionContext
 
@@ -27,7 +29,19 @@ interface ViaductDataFetchingEnvironment : DataFetchingEnvironment {
      * - etc.
      */
     val engineExecutionContext: EngineExecutionContext
+
+    /** The selections for this field and the metadata needed to interpret them. */
+    val fieldSelection: FieldSelection
+        get() = engineExecutionContext.fieldScope.let { scope ->
+            FieldSelection(mergedField.fields, scope.fragments, scope.variables)
+        }
 }
+
+data class FieldSelection(
+    val selections: List<Selection<*>>,
+    val fragments: Map<String, FragmentDefinition>,
+    val variables: Map<String, Any?>,
+)
 
 /**
  * Safely casts a DataFetchingEnvironment to ViaductDataFetchingEnvironment.

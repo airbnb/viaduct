@@ -179,6 +179,10 @@ class Engine2(
         val fieldLoaders = ConcurrentHashMap<FieldResolverExecutor, FieldDataLoader>()
         return object : DispatcherExecutionContext by request, Engine2ExecutionContext {
             override val graphQLExecutionContext = invocation
+            override val fieldScope = object : EngineExecutionContext.FieldExecutionScope by request.fieldScope {
+                override val fragments = invocation.fragmentsByName
+                override val variables = invocation.coercedVariables.toMap()
+            }
 
             override fun fieldDataLoader(resolver: FieldResolverExecutor): FieldDataLoader =
                 if (batchingEnabled && resolver.isBatching) {

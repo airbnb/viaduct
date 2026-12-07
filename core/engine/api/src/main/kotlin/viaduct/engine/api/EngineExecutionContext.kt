@@ -64,9 +64,7 @@ interface EngineExecutionContext {
     /**
      * Field-level execution scope that changes as we traverse the execution tree.
      *
-     * This contains execution state that is context-sensitive based on execution depth:
-     * - During root operation execution: client query's fragments and variables
-     * - During child plan execution (RSS): child plan's fragments and variables
+     * See [FieldExecutionScope] for fragment and variable scoping.
      *
      * Access fragments/variables via:
      * - `fieldScope.fragments` instead of deprecated direct access
@@ -83,13 +81,9 @@ interface EngineExecutionContext {
      *
      * ## Context Sensitivity
      *
-     * The properties in this scope vary based on where we are in the execution tree:
-     * - **During root operation execution**: Contains the client query's fragments and variables
-     * - **During child plan execution** (e.g., resolver RSS): Contains the
-     *   child plan's fragments and variables
-     *
-     * This ensures that code always has the correct fragments and variables for its execution
-     * context, whether resolving the root query or executing a child plan.
+     * Engine1 exposes the root or child plan's fragments and variables. Engine2 exposes the
+     * enclosing GraphQL invocation's fragments and variables, including during required
+     * selections and nested selection execution within that invocation.
      *
      * ## Lifecycle
      *
@@ -100,20 +94,12 @@ interface EngineExecutionContext {
      */
     interface FieldExecutionScope {
         /**
-         * Fragments available in the current execution context.
-         *
-         * These are context-sensitive:
-         * - Root execution: The client query's fragment definitions
-         * - Child plan execution: The child plan's fragment definitions
+         * Fragment definitions for this scope, as described in [FieldExecutionScope].
          */
         val fragments: Map<String, FragmentDefinition>
 
         /**
-         * Variables available in the current execution context.
-         *
-         * These are context-sensitive:
-         * - Root execution: The client query's variables (coerced)
-         * - Child plan execution: The resolved child plan variables
+         * Coerced variables for this scope, as described in [FieldExecutionScope].
          */
         val variables: Map<String, Any?>
 
