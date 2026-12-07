@@ -1,6 +1,5 @@
 package viaduct.engine.runtime2.resolution
 
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import viaduct.engine.api.CheckerResult
@@ -53,11 +52,7 @@ internal class SymbolicTypeCheckerPublicationOccurrence private constructor(
     }
 
     override fun dispatch(requestScope: CoroutineScope) {
-        requestScope.launch {
-            task.run(this)
-        }.invokeOnCompletion { cause ->
-            if (cause is CancellationException) TypeCheckerTask.cancel(this@SymbolicTypeCheckerPublicationOccurrence, cause)
-        }
+        requestScope.launch { task.run(this) }
     }
 }
 
@@ -96,16 +91,6 @@ internal class TypeCheckerTask(
             )
             return listOf(SymbolicTypeCheckerPublicationOccurrence.create(orchestrationTask.operation, oer.occurrence, checker, orchestrationTask.queryOER, orchestrationTask))
         }
-
-        fun cancel(
-            publication: SymbolicTypeCheckerPublicationOccurrence,
-            cause: CancellationException
-        ) {
-            publication.oerOccurrence.target.typeCheckerResult.cancel(cause)
-            publication.checkerOccurrence.variableDefinitions.forEach { definition ->
-                publication.operation.variableBindings.cancelBinding(requireNotNull(definition.variable.instanceId), cause)
-            }
-        }
     }
 
     suspend fun run(scope: CoroutineScope) {
@@ -136,7 +121,7 @@ internal class TypeCheckerTask(
         if (providerDefinitions.isNotEmpty()) {
             val variables =
                 withVariablesProviderResolutionContext(this) {
-                    occurrence.checker.provideVariables()
+                    operation.dispatcher.runTenantCode { occurrence.checker.provideVariables() }
                 }
             providerDefinitions.forEach { definition ->
                 check(
@@ -183,7 +168,7 @@ internal class TypeCheckerTask(
             ),
             inputs,
         )
-        return occurrence.checker(inputs, this)
+        return operation.dispatcher.runTenantCode { occurrence.checker(inputs, this) }
     }
 
     private fun completePendingBindings(binding: VariableBinding) {

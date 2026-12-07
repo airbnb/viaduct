@@ -7,7 +7,6 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import viaduct.engine.runtime2.model.Arguments
@@ -51,32 +50,8 @@ class VariableBindingsStateTest {
         assertFailsWith<IllegalStateException> { state.declareBinding(variable) }
         assertTrue(state.completeBinding(variable, 1))
         assertFalse(state.completeBinding(variable, 2))
-        assertFalse(state.cancelBinding(variable, CancellationException("late")))
         assertEquals(VariableBinding.of(1), state.getBinding(variable))
     }
-
-    @Test
-    fun `declared bindings cancel exactly once`(): Unit =
-        runBlocking {
-            val state = VariableBindingsState()
-            val variable = variableAt(emptyList())
-            val cancellation = CancellationException("binding producer cancelled")
-
-            state.declareBinding(variable)
-            assertTrue(state.cancelBinding(variable, cancellation))
-
-            assertTrue(state.isBound(variable))
-            assertEquals(
-                cancellation.message,
-                assertFailsWith<CancellationException> { state.getBinding(variable) }.message,
-            )
-            assertEquals(
-                cancellation.message,
-                assertFailsWith<CancellationException> { state.fetchBinding(variable) }.message,
-            )
-            assertFalse(state.cancelBinding(variable, cancellation))
-            assertFalse(state.completeBinding(variable, 1))
-        }
 
     @Test
     fun `bindings can be installed immediately exactly once`(): Unit =

@@ -11,7 +11,6 @@ import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.runBlocking
@@ -259,18 +258,14 @@ class OrchestrationTaskTest : ResolutionDispatcherResource {
             )
             assertNull(task.creator)
             val publications = FieldResolverTask.prepareAll(task)
-            try {
-                assertEquals(2, publications.size)
-                assertEquals(setOf(root, task.queryOER.occurrence.target), publications.map { it.oerOccurrence.target }.toSet())
-                assertFalse(coroutineContext[Job]!!.children.any(), "Preparation dispatched coroutine work")
-                publications.forEach { publication ->
-                    assertSame(task, publication.task.creator)
-                    assertSame(publication, publication.task.publication)
-                    assertFalse(publication.publicationCell.value.isCompleted)
-                    assertFailsWith<IllegalStateException> { publication.publicationCell.checkActivated() }
-                }
-            } finally {
-                publications.forEach { FieldResolverTask.cancel(it, CancellationException("Preparation-only test")) }
+            assertEquals(2, publications.size)
+            assertEquals(setOf(root, task.queryOER.occurrence.target), publications.map { it.oerOccurrence.target }.toSet())
+            assertFalse(coroutineContext[Job]!!.children.any(), "Preparation dispatched coroutine work")
+            publications.forEach { publication ->
+                assertSame(task, publication.task.creator)
+                assertSame(publication, publication.task.publication)
+                assertFalse(publication.publicationCell.value.isCompleted)
+                assertFailsWith<IllegalStateException> { publication.publicationCell.checkActivated() }
             }
         }
 

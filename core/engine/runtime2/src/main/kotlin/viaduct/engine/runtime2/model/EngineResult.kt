@@ -1,6 +1,5 @@
 package viaduct.engine.runtime2.model
 
-import kotlinx.coroutines.CancellationException
 import viaduct.engine.api.CheckerResult
 import viaduct.graphql.schema.ViaductSchema
 
@@ -699,14 +698,6 @@ private class CellImpl(
         }
     }
 
-    fun activateForCancellation(): Boolean {
-        checkMutable()
-        return synchronized(activationLock) {
-            activation.complete(true)
-            activation.get()
-        }
-    }
-
     fun freezeValue(cause: () -> Exception) {
         if (mutable) {
             value.freeze(cause)
@@ -1058,11 +1049,6 @@ private class ActivationAwarePromise<T>(
         return delegate.complete(value)
     }
 
-    override fun cancel(cause: CancellationException): Boolean {
-        if (!cell.implementation.activateForCancellation()) return false
-        return delegate.cancel(cause)
-    }
-
     override fun fail(cause: Exception): Boolean {
         cell.checkActivated()
         return delegate.fail(cause)
@@ -1116,11 +1102,6 @@ private class ActivationAwareReservablePromise<T>(
     override fun fail(cause: Exception): Boolean {
         cell.checkActivated()
         return delegate.fail(cause)
-    }
-
-    override fun cancel(cause: CancellationException): Boolean {
-        if (!cell.activateForCancellation()) return false
-        return delegate.cancel(cause)
     }
 
     override fun freeze(cause: () -> Exception): Exception? = delegate.freeze(cause)?.also(cell::failActivation)

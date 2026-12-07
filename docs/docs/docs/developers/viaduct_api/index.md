@@ -165,6 +165,40 @@ A scoped schema is a structural way to **hide types/fields** from a client by re
 
 To implement or audit access-control, you can ask `Viaduct` what scopes were applied for a schema.
 
+### `getAppliedScopes(schemaId)`
+
+This is primarily for **authorization / access-control** and auditing:
+
+===! "Kotlin"
+
+    ```kotlin
+    val scopes: Set<String>? = viaduct.getAppliedScopes(schemaId)
+
+    if (scopes == null) {
+      // base schema (no scopes)
+    } else if ("internal" !in scopes) {
+      // reject or downgrade capabilities
+    }
+    ```
+
+=== "Java"
+
+    ```java
+    Set<String> scopes = viaduct.getAppliedScopes(schemaId);
+    if (scopes == null) {
+        handleUnscopedRequest();
+    } else if (!scopes.contains("internal")) {
+        rejectInternalAccess();
+    }
+    ```
+
+The Java example uses application-owned handlers, `handleUnscopedRequest()` and `rejectInternalAccess()`.
+
+#### Semantics
+
+- Returns `null` when no scopes are configured for the schema.
+- Returns the set of scope IDs applied to the schema when it is scoped.
+
 ## Building An `ExecutionInput`
 
 `ExecutionInput` is a container for:
@@ -253,7 +287,9 @@ For simple cases:
         schemaId: SchemaId = SchemaId.Base,
         executor: Executor = ForkJoinPool.commonPool(),
       ): CompletableFuture<ExecutionResult>
-      fun getAppliedScopes(schemaId: SchemaId): Set<String>?
+
+      // Incremental entry point: returns a cold Flow that can deliver the result in parts.
+      fun reactiveExecute(input: ExecutionInput, schemaId: SchemaId = SchemaId.Base): Flow<ExecutionResult>
     }
     ```
 
@@ -264,14 +300,13 @@ For simple cases:
     CompletableFuture<ExecutionResult> executeAsync(ExecutionInput input, SchemaId schemaId);
     CompletableFuture<ExecutionResult> executeAsync(
         ExecutionInput input, SchemaId schemaId, Executor executor);
-    Set<String> getAppliedScopes(SchemaId schemaId);
     ```
 
-The Java signatures above are a summary of the callable API. Imports come from `viaduct.service.api`, `java.util.Set`, and `java.util.concurrent`. In Kotlin, `execute()` uses coroutines; Java callers compose `executeAsync()` with `thenApply()` or `thenCompose()` rather than blocking the HTTP handler with `join()`.
+The Java signatures above are a summary of the callable API. Imports come from `viaduct.service.api` and `java.util.concurrent`. In Kotlin, `execute()` uses coroutines; Java callers compose `executeAsync()` with `thenApply()` or `thenCompose()` rather than blocking the HTTP handler with `join()`.
 
-In both cases the returned `ExecutionResult.errors` are **sorted** by GraphQL path and then message.
+All three methods return each `errors` list **sorted** by response path and then by message. In an `ExecutionResult.Update` from `reactiveExecute`, the errors of each `incremental` or `completed` entry are sorted independently.
 
-Both methods default to `SchemaId.Base`. If explicit schema configuration omitted Base, callers must pass a registered `SchemaId.Scoped`; using the default returns the existing schema-not-found execution result.
+All three methods default to `SchemaId.Base`. If explicit schema configuration omitted Base, callers must pass a registered `SchemaId.Scoped`; using the default returns the existing schema-not-found execution result.
 
 ### `execute(...)`
 
@@ -325,16 +360,39 @@ Both methods default to `SchemaId.Base`. If explicit schema configuration omitte
 - You are in a non-coroutine context (a Java caller, a servlet thread, a CLI `main`).
 - You want to control the `Executor` that runs the operation.
 
-#### Interpreting `ExecutionResult`
+### `reactiveExecute(...)`
 
-`ExecutionResult` is Viaduct’s wrapper (it does not expose GraphQL Java types directly):
+`reactiveExecute` returns a cold `Flow<ExecutionResult>` that can deliver one operation's result in parts. Each collection starts a new execution. It is a Kotlin API and is marked `@ExperimentalApi`.
+
+```kotlin
+viaduct.reactiveExecute(input, SchemaId.Base).collect { result ->
+  send(result.toSpecification()) // one payload per emitted result
+}
+```
+
+The flow emits one of two shapes, and a consumer must handle both:
+
+- One `ExecutionResult.Standard`: the complete result, as from `execute`.
+- One `ExecutionResult.Initial`, then one or more `ExecutionResult.Update`s, when the operation uses `@defer` and the engine delivers incrementally. The initial result holds everything that is not deferred. Updates hold the deferred parts as they complete. On normal completion the final update has `hasNext == false`. If collection is cancelled, the last result the collector received may still have `hasNext == true`.
+
+Resolvers for deferred parts start along with the rest of the operation, and results are buffered if the collector is slow.
+
+**When to use**
+
+- Your transport can send several payloads for one operation and clients use `@defer`.
+
+### Interpreting `ExecutionResult`
+
+`ExecutionResult` is Viaduct’s wrapper (it does not expose GraphQL Java types directly). `execute` and `executeAsync` return an `ExecutionResult.Standard`:
 
 - `getData(): Map<String, Any?>?`
 - `errors: List<GraphQLError>` (Java: `getErrors()`, sorted by path then message)
 - `extensions: Map<Any, Any?>?` (Java: `getExtensions()`)
 - `toSpecification(): Map<String, Any?>` (ready to JSON-serialize for HTTP)
 
-#### Data vs Errors
+The `Initial` and `Update` results that `reactiveExecute` can emit also have `toSpecification()`.
+
+### Data vs Errors
 
 GraphQL supports **partial results**:
 
@@ -346,37 +404,54 @@ You should:
 - Always serialize both `"data"` (possibly `null`) and `"errors"` when errors exist.
 - Treat `errors.isNotEmpty()` in Kotlin, or `!result.getErrors().isEmpty()` in Java, as “something went wrong” even if data exists.
 
-The access-control example below uses application-owned handlers, `handleUnscopedRequest()` and `rejectInternalAccess()`.
+## Cancelling An Operation
 
+Viaduct cancels work one whole operation at a time. The code that started an operation, and only that code, cancels it.
 
-### `getAppliedScopes(schemaId)`
+### How to cancel
 
-This is primarily for **authorization / access-control** and auditing:
+An operation is cancelled in exactly one of these ways, depending on how it was started:
+
+- `execute(...)`: cancel the coroutine that called it.
+- `executeAsync(...)`: call `cancel` on the `CompletableFuture` that `executeAsync` returned. Cancelling a future derived from it, such as the result of `thenApply`, does not cancel the operation.
+- `reactiveExecute(...)`: cancel the coroutine that collects the returned `Flow`. This works before the first result and between later ones. Results already emitted stay delivered, and no further results arrive. Ending collection early, for example with `first()`, also cancels the rest of the operation.
+
+A typical use is a request deadline or a client disconnect:
 
 ===! "Kotlin"
 
     ```kotlin
-    val scopes: Set<String>? = viaduct.getAppliedScopes(schemaId)
-
-    if (scopes == null) {
-      // base schema (no scopes)
-    } else if ("internal" !in scopes) {
-      // reject or downgrade capabilities
-    }
+    // Cancels the operation if it has not completed within the deadline.
+    val result = withTimeoutOrNull(2.seconds) { viaduct.execute(input) }
     ```
 
 === "Java"
 
     ```java
-    Set<String> scopes = viaduct.getAppliedScopes(schemaId);
-    if (scopes == null) {
-        handleUnscopedRequest();
-    } else if (!scopes.contains("internal")) {
-        rejectInternalAccess();
-    }
+    CompletableFuture<ExecutionResult.Standard> result = viaduct.executeAsync(input);
+    // On client disconnect or deadline:
+    result.cancel(false);
     ```
 
-#### Semantics
+Viaduct has no built-in operation deadline. An operation that is never cancelled runs until it completes.
 
-- Returns `null` when no scopes are configured for the schema.
-- Returns the set of scope IDs applied to the schema when it is scoped.
+### What is cancelled
+
+Cancellation stops all work that Viaduct schedules on behalf of the operation: resolvers, access checkers, variables providers, batch resolution, subqueries and submutations started from a resolver, and incremental (`@defer`) delivery. Other operations running on the same `Viaduct` instance are not affected.
+
+Work that tenant code starts outside of Viaduct, such as a coroutine launched into an application-owned scope or a task submitted to an application-owned executor, is not part of the operation and is not cancelled. If that work should stop too, the application must stop it.
+
+### What cancellation guarantees
+
+- **It is cooperative.** Work that has not started does not start, and suspended Kotlin code is resumed with a `CancellationException`. Code that is running without suspending, such as a blocking call or a long computation, is not interrupted and runs to its next suspension point.
+- **It does not wait for cleanup.** The caller is released promptly. Cleanup in tenant code, such as `finally` blocks, runs as cancellation reaches it and can finish after the caller has moved on.
+- **It is not a GraphQL error.** A cancelled operation produces no `ExecutionResult`: `execute` throws `CancellationException`, the `executeAsync` future completes as cancelled, and the `reactiveExecute` flow stops emitting. Do not expect an `errors` entry describing the cancellation.
+- **It does not roll anything back.** Effects of mutation fields that completed before cancellation remain. A mutation that was in progress can have taken effect partially, exactly as it could if its resolver failed midway.
+
+When an operation completes normally, Viaduct also cancels any of that operation's work that is still running, for example work whose result the response turned out not to need.
+
+### Cancellation requested by tenant code
+
+Tenant code, meaning resolvers, checkers, and other code that Viaduct calls while executing an operation, cannot cancel an operation and must not try. A `CancellationException` thrown by tenant code is reported as an ordinary error on the field that code was running for; the rest of the operation continues. The same is true if tenant code cancels the coroutine Viaduct called it on.
+
+If your application needs tenant code to be able to stop an operation, give it a way to ask the code that started the operation. For example, put an object in `ExecutionInput.requestContext` that tenant code can signal, and have the request handler respond to the signal by cancelling through one of the three ways above.

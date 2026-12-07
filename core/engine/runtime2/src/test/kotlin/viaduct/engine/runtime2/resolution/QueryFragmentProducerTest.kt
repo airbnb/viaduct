@@ -118,7 +118,7 @@ class QueryFragmentProducerTest : ResolutionDispatcherResource {
         }
 
     @Test
-    fun `cancellation before or during field entry cancels provider bindings`(): Unit =
+    fun `cancellation before or during field entry leaves provider bindings pending`(): Unit =
         runBlocking {
             for (cancelBeforeFieldEntry in listOf(true, false)) {
                 val dispatcher = QueuedDispatcher()
@@ -135,9 +135,7 @@ class QueryFragmentProducerTest : ResolutionDispatcherResource {
                     dispatcher.runUntilIdle()
                     requestJob.join()
 
-                    kotlin.test.assertFailsWith<CancellationException> {
-                        resolution.operation.variableBindings.getBinding(resolution.variableId())
-                    }
+                    assertFalse(resolution.operation.variableBindings.isBound(resolution.variableId()))
                 } finally {
                     requestJob.cancel()
                     dispatcher.runUntilIdle()
@@ -147,7 +145,7 @@ class QueryFragmentProducerTest : ResolutionDispatcherResource {
         }
 
     @Test
-    fun `field task cancellation terminates bindings created by a reference hop`(): Unit =
+    fun `request cancellation during a reference hop never invokes the target`(): Unit =
         runBlocking {
             val dispatcher = QueuedDispatcher()
             val requestJob = Job()
@@ -177,9 +175,7 @@ class QueryFragmentProducerTest : ResolutionDispatcherResource {
 
                 for (name in listOf("provided", "local")) {
                     val variableId = resolution.variableId(queryOccurrences.single(), name)
-                    kotlin.test.assertFailsWith<CancellationException> {
-                        resolution.operation.variableBindings.getBinding(variableId)
-                    }
+                    assertFalse(resolution.operation.variableBindings.isBound(variableId))
                 }
             } finally {
                 requestJob.cancel()

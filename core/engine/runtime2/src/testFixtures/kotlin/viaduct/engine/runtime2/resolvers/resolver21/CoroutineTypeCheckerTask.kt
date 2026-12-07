@@ -1,6 +1,5 @@
 package viaduct.engine.runtime2.resolvers.resolver21
 
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -34,11 +33,7 @@ internal class GroundedTypeCheckerPublicationOccurrence(
     override val task = CoroutineTypeCheckerTask(this)
 
     override fun dispatch(requestScope: CoroutineScope) {
-        requestScope.launch {
-            task.run()
-        }.invokeOnCompletion { cause ->
-            if (cause is CancellationException) CoroutineTypeCheckerTask.cancel(this@GroundedTypeCheckerPublicationOccurrence, cause)
-        }
+        requestScope.launch { task.run() }
     }
 }
 
@@ -84,13 +79,6 @@ internal class CoroutineTypeCheckerTask(
                 writer = publication.oerOccurrence.typeCheckerCycleTask(),
             )
             return listOf(publication)
-        }
-
-        internal fun cancel(
-            publication: GroundedTypeCheckerPublicationOccurrence,
-            cause: CancellationException,
-        ) {
-            publication.publicationResult.typeCheckerResult.cancel(cause)
         }
     }
 
@@ -148,7 +136,7 @@ internal class CoroutineTypeCheckerTask(
             ),
             inputs,
         )
-        val result = publication.checker(inputs, ResolutionExecutionContext.Unsupported)
+        val result = publication.operation.dispatcher.runTenantCode { publication.checker(inputs, ResolutionExecutionContext.Unsupported) }
         check(publication.publicationResult.typeCheckerResult.complete(result)) {
             "Type-checker result was completed twice"
         }

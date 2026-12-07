@@ -27,6 +27,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
@@ -35,11 +36,13 @@ import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import viaduct.engine.api.EngineObjectData
+import viaduct.engine.runtime2.contract.assertPreserved
 import viaduct.engine.runtime2.contract.get
 import viaduct.engine.runtime2.model.ErrorEngineResult
 import viaduct.engine.runtime2.model.ObjectEngineResult
@@ -170,8 +173,8 @@ class ResolverStartTest : ResolutionDispatcherResource {
                     CoroutineScope(resolverDispatcher + requestJob + CoroutineExceptionHandler { _, cause -> reported.complete(cause) }),
                 )
                 val observed = assertFailsWith<AssertionError> { withTimeout(5_000) { resolution.await() } }
-                assertSame(failure, observed.cause ?: observed)
-                assertSame(failure, withTimeout(5_000) { reported.await() })
+                assertPreserved(failure, observed)
+                assertPreserved(failure, withTimeout(5_000) { reported.await() })
             } finally {
                 requestJob.cancelAndJoin()
             }
@@ -451,13 +454,11 @@ class ResolverStartTest : ResolutionDispatcherResource {
                 val root =
                     SharedOperationContext.create(world.assumptions).startResolve(selections, requestScope)
                 withTimeout(5_000) { nestedStarted.await() }
-                withTimeout(5_000) {
-                    outerJob.await().cancelAndJoin()
-                }
+                assertTrue(withTimeout(5_000) { outerJob.await() }.isActive)
+                withTimeout(5_000) { requestJob.cancelAndJoin() }
 
-                withTimeout(5_000) { nestedStopped.await() }
-                assertIs<CancellationException>(root.cell("outer").value.awaitFailure())
-                assertTrue(requestJob.isActive)
+                assertTrue(nestedStopped.isCompleted, "Cancelling the request must stop nested selection work")
+                assertFalse(root.cell("outer").value.isCompleted)
                 assertFalse(gate.isCompleted)
             } finally {
                 requestJob.cancelAndJoin()
@@ -534,6 +535,73 @@ class ResolverStartTest : ResolutionDispatcherResource {
 
                 assertTrue(firstStopped.isCompleted)
                 assertEquals(2, followingMutation.await().get("second"))
+            } finally {
+                finishCleanup.complete(Unit)
+                requestJob.cancelAndJoin()
+            }
+        }
+
+    @Test
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun `a resolver whose nested mutation times out cannot start another until the first finishes cleanup`() =
+        runTest {
+            val cleanupStarted = CompletableDeferred<Unit>()
+            val finishCleanup = CompletableDeferred<Unit>()
+            val secondStarted = CompletableDeferred<Unit>()
+            val outerValue = CompletableDeferred<Any?>()
+            lateinit var world: TestWorld
+
+            suspend fun FieldResolverTask.mutate(field: String): EngineObjectData.Sync {
+                val selections = world.schemas.fragmentFrom("fragment Nested on Mutation { $field }").materializeSelections
+                return resolveMutationSelectionSet(
+                    selections,
+                    selections.mutationSelections(world.schemas.loweredSchema, requireNotNull(world.schemas.loweredSchema.mutationTypeDef)),
+                )
+            }
+            world = TestWorld.fromSDL(
+                "type Query { idle: Int } type Mutation { outer: Int first: Int second: Int }",
+                fieldResolvers = { schemas ->
+                    val schema = schemas.loweredSchema
+                    mapOf(
+                        schema.requireObjectField("Mutation", "outer") to fieldResolverOf(schema.emptyFragmentOf("Mutation")) { _, _, context ->
+                            val task = assertIs<FieldResolverTask>(context)
+                            assertFailsWith<TimeoutCancellationException> { withTimeout(10) { task.mutate("first") } }
+                            task.mutate("second").get("second").also(outerValue::complete)
+                        },
+                        schema.requireObjectField("Mutation", "first") to fieldResolverOf(schema.emptyFragmentOf("Mutation")) { _, _ ->
+                            try {
+                                awaitCancellation()
+                            } finally {
+                                withContext(NonCancellable) {
+                                    cleanupStarted.complete(Unit)
+                                    finishCleanup.await()
+                                }
+                            }
+                        },
+                        schema.requireObjectField("Mutation", "second") to fieldResolverOf(schema.emptyFragmentOf("Mutation")) { _, _ ->
+                            secondStarted.complete(Unit)
+                            2
+                        },
+                    )
+                },
+            )
+            val requestJob = Job()
+            try {
+                SharedOperationContext.create(world.assumptions).startResolve(
+                    world.schemas.operationSelectionsFrom("mutation { outer }"),
+                    CoroutineScope(StandardTestDispatcher(testScheduler) + requestJob),
+                )
+                advanceTimeBy(10)
+                runCurrent()
+
+                assertTrue(cleanupStarted.isCompleted)
+                assertFalse(secondStarted.isCompleted, "The next mutation must wait while the first is still cleaning up")
+
+                finishCleanup.complete(Unit)
+                runCurrent()
+
+                assertEquals(2, outerValue.await())
+                assertTrue(requestJob.isActive)
             } finally {
                 finishCleanup.complete(Unit)
                 requestJob.cancelAndJoin()
@@ -659,16 +727,15 @@ class ResolverStartTest : ResolutionDispatcherResource {
                     task.resolveMutationSelectionSet(selections, mutations)
                 }
                 withTimeout(5_000) { nestedStarted.await() }
+                assertEquals(7, withTimeout(5_000) { root.cell("sibling").value.await() })
 
-                withTimeout(5_000) { task.fieldTaskScope.coroutineContext.job.cancelAndJoin() }
+                withTimeout(5_000) { requestJob.cancelAndJoin() }
 
-                assertTrue(nestedStopped.isCompleted, "Cancelling the field task must stop its nested mutation")
-                assertIs<CancellationException>(root.cell("outer").value.awaitFailure())
-                assertEquals(7, root.cell("sibling").value.await())
-                assertTrue(requestJob.isActive)
-                assertTrue(unrelated.isActive)
+                assertTrue(nestedStopped.isCompleted, "Cancelling the request must stop a nested mutation started from shared work")
+                assertTrue(sharedCall.isCancelled)
+                assertTrue(unrelated.isCancelled)
+                assertFalse(root.cell("outer").value.isCompleted)
                 assertFalse(mutationGate.isCompleted)
-                withTimeout(5_000) { sharedCall.join() }
             } finally {
                 requestJob.cancelAndJoin()
             }
@@ -721,7 +788,7 @@ class ResolverStartTest : ResolutionDispatcherResource {
             requestJob.cancelAndJoin()
 
             withTimeout(5_000) { providerStopped.await() }
-            assertIs<CancellationException>(root.cell("slow").value.awaitFailure())
+            assertFalse(root.cell("slow").value.isCompleted)
             assertFalse(gate.isCompleted)
         }
 
@@ -821,6 +888,38 @@ class ResolverStartTest : ResolutionDispatcherResource {
                 assertIs<ErrorEngineResult>(
                     withTimeout(5_000) { root.cell("dependent").value.await() },
                 )
+                assertTrue(requestJob.isActive)
+            } finally {
+                requestJob.cancelAndJoin()
+            }
+        }
+
+    @Test
+    fun `a resolver that cancels its own job publishes a field error and leaves its sibling alone`(): Unit =
+        runBlocking {
+            val world = TestWorld.fromSDL(
+                "type Query { selfCancelling: Int sibling: Int }",
+                fieldResolvers = { schemas ->
+                    val schema = schemas.loweredSchema
+                    mapOf(
+                        schema.requireObjectField("Query", "selfCancelling") to fieldResolverOf(schema.emptyFragmentOf("Query")) { _, _ ->
+                            currentCoroutineContext().job.cancel()
+                            awaitCancellation()
+                        },
+                        schema.requireObjectField("Query", "sibling") to fieldResolverOf(schema.emptyFragmentOf("Query")) { _, _ -> 7 },
+                    )
+                },
+            )
+            val requestJob = Job()
+            try {
+                val root = SharedOperationContext.create(world.assumptions).startResolve(
+                    world.schemas.operationSelectionsFrom("{ selfCancelling sibling }"),
+                    CoroutineScope(resolverDispatcher + requestJob),
+                )
+
+                val error = assertIs<ErrorEngineResult>(withTimeout(5_000) { root.cell("selfCancelling").value.await() })
+                assertIs<CancellationException>(error.errorData.cause)
+                assertEquals(7, withTimeout(5_000) { root.cell("sibling").value.await() })
                 assertTrue(requestJob.isActive)
             } finally {
                 requestJob.cancelAndJoin()
@@ -999,7 +1098,7 @@ class ResolverStartTest : ResolutionDispatcherResource {
         }
 
     @Test
-    fun `request cancellation terminates field promises before coroutine entry`(): Unit =
+    fun `request cancellation before coroutine entry never starts the resolver`(): Unit =
         runBlocking {
             ResolutionDispatcherFactory.create(1).use { dispatcher ->
                 val blockerStarted = CountDownLatch(1)
@@ -1037,10 +1136,8 @@ class ResolverStartTest : ResolutionDispatcherResource {
                     requestJob.cancel(CancellationException("cancelled before dispatch"))
                     releaseBlocker.countDown()
 
-                    val cancellation =
-                        withTimeout(5_000) { root.cell("fast").value.awaitFailure() }
-                    assertTrue(cancellation.message.orEmpty().contains("cancelled before dispatch"))
-                    assertIs<CancellationException>(cancellation)
+                    withTimeout(5_000) { requestJob.join() }
+                    assertFalse(root.cell("fast").value.isCompleted)
                     assertFalse(resolverStarted.get())
                 } finally {
                     releaseBlocker.countDown()
@@ -1087,47 +1184,6 @@ class ResolverStartTest : ResolutionDispatcherResource {
             runCurrent()
             assertEquals(listOf("source", "result"), resolverCalls)
             assertEquals(7, result.cell("result").value.get())
-        }
-
-    @Test
-    @OptIn(ExperimentalCoroutinesApi::class)
-    fun `cancelling a resolver after publication preserves its value or error`(): Unit =
-        runTest {
-            for (failure in listOf(null, IllegalStateException("resolver failed"))) {
-                val resolverTaskJob = CompletableDeferred<Job>()
-                val cleanupFailures = mutableListOf<Throwable>()
-                val world = queryWithOwnedValueResolver { fieldScope ->
-                    resolverTaskJob.complete(currentCoroutineContext().job)
-                    // The child keeps the resolver job alive after its value or error is published.
-                    fieldScope.launch { awaitCancellation() }
-                    if (failure != null) throw failure
-                    7
-                }
-                val requestJob = Job(backgroundScope.coroutineContext.job)
-                val requestScope = CoroutineScope(
-                    backgroundScope.coroutineContext + requestJob +
-                        CoroutineExceptionHandler { _, cause -> cleanupFailures += cause },
-                )
-                val result = SharedOperationContext.create(world.assumptions).startResolve(
-                    world.schemas.operationSelectionsFrom("{ value }"),
-                    requestScope,
-                )
-                runCurrent()
-                val published = result.cell("value").value.get()
-                if (failure == null) {
-                    assertEquals(7, published)
-                } else {
-                    assertSame(failure, assertIs<ErrorEngineResult>(published).errorData.cause)
-                }
-                val resolverJob = resolverTaskJob.await()
-                assertTrue(resolverJob.isActive)
-
-                resolverJob.cancelAndJoin()
-
-                assertSame(published, result.cell("value").value.get())
-                assertTrue(requestJob.isActive)
-                assertEquals(emptyList<Throwable>(), cleanupFailures)
-            }
         }
 
     private fun resolveFastAndSlow(world: TestWorld) = SharedOperationContext.create(world.assumptions).resolveWithTestDispatcher(world.schemas.operationSelectionsFrom("query { fast slow }"))

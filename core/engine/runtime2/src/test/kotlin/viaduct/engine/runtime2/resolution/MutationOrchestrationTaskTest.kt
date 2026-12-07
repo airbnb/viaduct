@@ -6,7 +6,6 @@ import java.util.concurrent.ConcurrentHashMap
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertSame
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -23,6 +22,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
+import viaduct.engine.runtime2.contract.assertPreserved
 import viaduct.engine.runtime2.model.EngineResultCell
 import viaduct.engine.runtime2.model.ErrorEngineResult
 import viaduct.engine.runtime2.model.MutationObjectEngineResult
@@ -112,7 +112,7 @@ class MutationOrchestrationTaskTest : ResolutionDispatcherResource {
 
         assertEquals(2, calls)
         assertTrue(result.isCompleted)
-        assertSame(cause, assertIs<ErrorEngineResult>(cells.getValue("first").value.get()).errorData.cause)
+        assertPreserved(cause, assertIs<ErrorEngineResult>(cells.getValue("first").value.get()).errorData.cause)
         assertEquals(2, cells.getValue("last").value.get())
         cells.values.forEach { cell ->
             cell.checkActivated()
@@ -236,7 +236,7 @@ class MutationOrchestrationTaskTest : ResolutionDispatcherResource {
         }
 
     @Test
-    fun `nested orchestration cancels each level while preserving completed mutations`(): Unit =
+    fun `cancellation stops nested orchestration while preserving completed mutations`(): Unit =
         runTest {
             val fixture = TestWorld.fromDSL(
                 """
@@ -291,15 +291,13 @@ class MutationOrchestrationTaskTest : ResolutionDispatcherResource {
             occurrences.forEach { occurrence ->
                 occurrence.target.keys.forEach { key ->
                     val cell = occurrence.target.getCell(key)
-                    assertTrue(cell.value.isCompleted)
-                    assertTrue(cell.fieldCheckerResult.isCompleted)
                     if (assertIs<ObjectEngineResult.MutationKey>(key).responseKey == "before") {
                         assertEquals(if (occurrence.target.type.name == "Mutation") 1 else 2, cell.value.get())
                     } else {
-                        assertThrows<CancellationException> { cell.value.get() }
+                        assertFalse(cell.value.isCompleted)
                     }
                     if (key.responseKey == "after") {
-                        assertThrows<CancellationException> { cell.fieldCheckerResult.get() }
+                        assertFalse(cell.fieldCheckerResult.isCompleted)
                     } else {
                         assertNull(cell.fieldCheckerResult.get())
                     }
@@ -309,7 +307,7 @@ class MutationOrchestrationTaskTest : ResolutionDispatcherResource {
 
     @ParameterizedTest
     @ValueSource(booleans = [false, true])
-    fun `nested production cancellation terminates namespaces during resolver and payload waits`(payload: Boolean): Unit =
+    fun `request cancellation stops nested namespaces during resolver and payload waits`(payload: Boolean): Unit =
         runTest {
             val entered = CompletableDeferred<Unit>()
             val effects = mutableListOf<String>()
@@ -388,7 +386,6 @@ class MutationOrchestrationTaskTest : ResolutionDispatcherResource {
 
                 assertEquals(expectedEffects, effects)
                 occurrences.forEach { occurrence ->
-                    assertTrue(occurrence.target.isCompleted)
                     occurrence.target.keys.forEach { key ->
                         val cell = occurrence.target.getCell(key)
                         val responseKey = assertIs<ObjectEngineResult.MutationKey>(key).responseKey
@@ -396,13 +393,12 @@ class MutationOrchestrationTaskTest : ResolutionDispatcherResource {
                             responseKey == "before" -> assertEquals(7, cell.value.get())
                             payload && key.field.name == "blocked" -> {
                                 val result = assertIs<ObjectEngineResult>(cell.value.get())
-                                assertTrue(result.isCompleted)
-                                assertThrows<CancellationException> { result.getCell(result.keys.single()).value.get() }
+                                assertFalse(result.getCell(result.keys.single()).value.isCompleted)
                             }
-                            else -> assertThrows<CancellationException> { cell.value.get() }
+                            else -> assertFalse(cell.value.isCompleted)
                         }
                         if (responseKey == "after") {
-                            assertThrows<CancellationException> { cell.fieldCheckerResult.get() }
+                            assertFalse(cell.fieldCheckerResult.isCompleted)
                         } else {
                             assertNull(cell.fieldCheckerResult.get())
                         }
@@ -416,7 +412,7 @@ class MutationOrchestrationTaskTest : ResolutionDispatcherResource {
 
     @ParameterizedTest
     @ValueSource(booleans = [false, true])
-    fun `cancellation before orchestration entry terminates every prepared cell`(precomputed: Boolean): Unit =
+    fun `cancellation before orchestration entry runs no mutation`(precomputed: Boolean): Unit =
         runTest {
             var calls = 0
             val fixture = fixture { ++calls }
@@ -430,18 +426,14 @@ class MutationOrchestrationTaskTest : ResolutionDispatcherResource {
             assertTrue(result.keys.all { !result.getCell(it).value.isCompleted })
             job.cancel()
             runCurrent()
+            assertTrue(job.isCompleted)
             assertEquals(0, calls)
-            result.keys.forEach { key ->
-                val cell = result.getCell(key)
-                assertTrue(cell.value.isCompleted)
-                assertTrue(cell.fieldCheckerResult.isCompleted)
-                assertThrows<CancellationException> { cell.value.get() }
-            }
+            assertTrue(result.keys.none { result.getCell(it).value.isCompleted })
         }
 
     @ParameterizedTest
     @ValueSource(booleans = [false, true])
-    fun `suspended mutation prevents its successor from starting and cancels locally`(precomputed: Boolean): Unit =
+    fun `cancelling a suspended mutation never starts its successor`(precomputed: Boolean): Unit =
         runTest {
             var calls = 0
             val fixture = fixture {
@@ -458,8 +450,9 @@ class MutationOrchestrationTaskTest : ResolutionDispatcherResource {
             assertEquals(1, calls)
             job.cancel()
             runCurrent()
+            assertTrue(job.isCompleted)
             assertEquals(1, calls)
-            assertTrue(result.keys.all { result.getCell(it).value.isCompleted && result.getCell(it).fieldCheckerResult.isCompleted })
+            assertTrue(result.keys.none { result.getCell(it).value.isCompleted })
         }
 
     @Test

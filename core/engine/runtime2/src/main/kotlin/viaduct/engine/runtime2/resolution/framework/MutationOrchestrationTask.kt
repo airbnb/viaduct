@@ -1,7 +1,6 @@
 package viaduct.engine.runtime2.resolution.framework
 
 import java.util.concurrent.atomic.AtomicBoolean
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import viaduct.engine.api.CheckerResult
@@ -126,9 +125,6 @@ internal class MutationOrchestrationTask<P> private constructor(
                     }
                 }
             }
-        } catch (e: CancellationException) {
-            cancel(e)
-            throw e
         } catch (e: Exception) {
             operation.resolutionObserver.onTaskExecution?.invoke(this, ResolutionTaskState.FINISHED, e)
             throw e
@@ -152,7 +148,8 @@ internal class MutationOrchestrationTask<P> private constructor(
                     CheckerInvocationObservation(CheckerKind.TYPE, occurrence.root, occurrence.path, null, checker.target),
                     inputs,
                 )
-                checker(inputs, checkerExecutionContext.invoke(this, occurrence, null))
+                val context = checkerExecutionContext.invoke(this, occurrence, null)
+                operation.dispatcher.runTenantCode { checker(inputs, context) }
             }
         }
     }
@@ -169,7 +166,8 @@ internal class MutationOrchestrationTask<P> private constructor(
                     CheckerInvocationObservation(CheckerKind.FIELD, occurrence.root, occurrence.coordinate(key), arguments, checker.target),
                     inputs,
                 )
-                checker(arguments, inputs, requireNotNull(checkerExecutionContext).invoke(this, occurrence, key))
+                val context = requireNotNull(checkerExecutionContext).invoke(this, occurrence, key)
+                operation.dispatcher.runTenantCode { checker(arguments, inputs, context) }
             }
         }
 
@@ -187,15 +185,5 @@ internal class MutationOrchestrationTask<P> private constructor(
             check(cell.fieldCheckerResult.complete(null))
             check(cell.value.complete(null))
         }
-    }
-
-    fun cancel(cause: CancellationException) {
-        target.typeCheckerResult.cancel(cause)
-        target.keys.forEach { key ->
-            val cell = target.getCell(key)
-            cell.value.cancel(cause)
-            cell.fieldCheckerResult.cancel(cause)
-        }
-        operation.resolutionObserver.onTaskExecution?.invoke(this, ResolutionTaskState.FINISHED, cause)
     }
 }

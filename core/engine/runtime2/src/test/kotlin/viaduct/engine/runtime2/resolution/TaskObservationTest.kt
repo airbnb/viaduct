@@ -6,6 +6,7 @@ import java.util.concurrent.ConcurrentLinkedQueue
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertSame
@@ -32,7 +33,6 @@ import viaduct.engine.runtime2.model.requireObjectField
 import viaduct.engine.runtime2.model.requireQueryTypeDef
 import viaduct.engine.runtime2.model.testing.TestWorld
 import viaduct.engine.runtime2.model.testing.emptyFragmentOf
-import viaduct.engine.runtime2.resolution.framework.Demand
 import viaduct.engine.runtime2.resolution.framework.MutationOrchestrationTask
 import viaduct.engine.runtime2.resolution.framework.OEROccurrence
 import viaduct.engine.runtime2.resolution.framework.ResolutionObserver
@@ -240,7 +240,7 @@ class TaskObservationTest : ResolutionDispatcherResource {
 
     @Test
     @OptIn(ExperimentalCoroutinesApi::class)
-    fun `cancellation records termination both before entry and while suspended`(): Unit =
+    fun `request cancellation records termination only for tasks that entered`(): Unit =
         runTest {
             for (type in listOf("Query", "Mutation")) {
                 for (enter in listOf(false, true)) {
@@ -262,68 +262,13 @@ class TaskObservationTest : ResolutionDispatcherResource {
                     request.join()
                     val field = log.prepared.filterIsInstance<FieldResolverTask>().single()
                     val events = log.execution.filter { it.task === field }
-                    assertEquals(if (enter) 1 else 0, events.count { it.state == ResolutionTaskState.STARTED })
-                    assertTrue(events.any { it.state == ResolutionTaskState.FINISHED })
-                    assertEquals(if (enter) ResolutionTaskState.STARTED else ResolutionTaskState.FINISHED, events.first().state)
-                    assertIs<CancellationException>(events.last().cause)
-                    assertTrue(root.getCell(root.keys.single()).value.isCompleted)
-                    log.prepared.forEach { task ->
-                        assertTrue(log.execution.any { it.task === task && it.state == ResolutionTaskState.FINISHED })
-                    }
-                }
-            }
-        }
-
-    @Test
-    @OptIn(ExperimentalCoroutinesApi::class)
-    fun `field termination is observed before cancellation cleanup even if the observer throws`(): Unit =
-        runTest {
-            val world = TestWorld.fromDSL("extend type Query { value: Int @resolver(script: \"7\") }")
-            for (throwFromObserver in listOf(false, true)) {
-                val root = ObjectEngineResult.of(world.schema.requireQueryTypeDef(), mutable = true)
-                val completedAtFinish = mutableListOf<Boolean>()
-                val failures = mutableListOf<Throwable>()
-                val observerFailure = IllegalStateException("observer failure")
-                val observer = object : ResolutionObserver {
-                    override val onTaskExecution: (ResolutionTask, ResolutionTaskState, Throwable?) -> Unit = { task, state, _ ->
-                        if (task is FieldResolverTask && state == ResolutionTaskState.FINISHED) {
-                            val completed = root.getCell(root.keys.single()).value.isCompleted
-                            completedAtFinish += completed
-                            if (throwFromObserver && !completed) throw observerFailure
-                        }
-                    }
-                }
-                val dispatcher = StandardTestDispatcher(testScheduler)
-                val request = Job()
-                val fieldScope = Job()
-                try {
-                    val operation = OperationContext.create(
-                        SharedOperationContext.create(world.assumptions, resolutionObserver = observer),
-                        CoroutineScope(dispatcher + request),
-                    )
-                    val orchestration = operation.passiveValues.closeAndPrepareOrchestration(
-                        OEROccurrence(root, emptyList(), root),
-                        world.assumptions.resolverRegistry.createRootQueryInput(),
-                        Demand.checked(world.schemas.operationSelectionsFrom("{ value }")),
-                    )
-                    val publication = FieldResolverTask.prepareAll(orchestration).single()
-                    publication.dispatch(CoroutineScope(dispatcher + fieldScope + CoroutineExceptionHandler { _, cause -> failures.add(cause) }))
-                    fieldScope.cancel()
-                    runCurrent()
-
-                    assertEquals(listOf(false), completedAtFinish)
-                    assertFailsWith<CancellationException> { publication.publicationCell.value.get() }
-                    assertFailsWith<CancellationException> { publication.publicationCell.fieldCheckerResult.get() }
-                    if (throwFromObserver) {
-                        val reported = failures.single()
-                        assertSame(observerFailure, reported.cause)
+                    if (enter) {
+                        assertEquals(listOf(ResolutionTaskState.STARTED, ResolutionTaskState.FINISHED), events.map { it.state })
+                        assertIs<CancellationException>(events.last().cause)
                     } else {
-                        assertTrue(failures.isEmpty())
+                        assertTrue(events.isEmpty())
                     }
-                } finally {
-                    fieldScope.cancel()
-                    request.cancel()
-                    runCurrent()
+                    assertFalse(root.getCell(root.keys.single()).value.isCompleted)
                 }
             }
         }
@@ -381,7 +326,8 @@ class TaskObservationTest : ResolutionDispatcherResource {
                 val field = log.prepared.filterIsInstance<FieldResolverTask>().single()
                 val events = log.execution.filter { it.task === field }
                 assertEquals(ResolutionTaskState.STARTED, events.first().state)
-                assertTrue(events.any { it.state == ResolutionTaskState.FINISHED && it.cause === failure })
+                // Coroutine stack-trace recovery may report a copy whose cause is the original failure.
+                assertTrue(events.any { it.state == ResolutionTaskState.FINISHED && (it.cause === failure || it.cause?.cause === failure) })
                 val orchestration = log.prepared.single { it !== field }
                 val orchestrationStates = log.execution.filter { it.task === orchestration }.map { it.state }
                 assertEquals(

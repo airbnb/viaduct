@@ -1,7 +1,6 @@
 package viaduct.engine.runtime2.model
 
 import java.util.concurrent.atomic.AtomicReference
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 
 class UncompletedPromiseException : IllegalStateException("Promise has not been completed")
@@ -25,9 +24,6 @@ sealed interface Promise<T> {
     /** Atomically fails this promise, returning whether this call performed the transition. */
     fun fail(cause: Exception): Boolean
 
-    /** Atomically cancels this promise, returning whether this call performed the transition. */
-    fun cancel(cause: CancellationException): Boolean
-
     companion object {
         fun <T> of(value: T): Promise<T> = CompletedPromiseImpl(value)
 
@@ -46,8 +42,6 @@ private class CompletedPromiseImpl<T>(private val value: T) : Promise<T> {
     override fun complete(value: T): Boolean = false
 
     override fun fail(cause: Exception): Boolean = false
-
-    override fun cancel(cause: CancellationException): Boolean = false
 }
 
 private class DeferredPromiseImpl<T> : Promise<T> {
@@ -90,8 +84,6 @@ private class DeferredPromiseImpl<T> : Promise<T> {
         finish(FailedPromiseState(cause)) { waiting ->
             waiting.deferred.completeExceptionally(cause)
         }
-
-    override fun cancel(cause: CancellationException): Boolean = fail(cause)
 
     private inline fun finish(
         final: FinalPromiseState<T>,
@@ -218,11 +210,6 @@ private class ReservablePromiseImpl<T>(
     override fun fail(cause: Exception): Boolean {
         checkClaimed()
         return delegate.fail(cause)
-    }
-
-    override fun cancel(cause: CancellationException): Boolean {
-        checkClaimed()
-        return delegate.cancel(cause)
     }
 
     override fun freeze(cause: () -> Exception): Exception? {

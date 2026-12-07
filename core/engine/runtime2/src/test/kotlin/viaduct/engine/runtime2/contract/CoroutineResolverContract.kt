@@ -21,6 +21,7 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import viaduct.engine.api.EngineObjectData
@@ -315,8 +316,35 @@ interface CoroutineResolverContract {
         val result = resolve(SharedOperationContext.create(world), selections)
         for (fieldName in listOf("failed", "waiting")) {
             val error = assertIs<ErrorEngineResult>(result.getCell(world.schema.groundKey("Query", fieldName)).get())
-            assertSame(failure, error.errorData.cause)
+            assertPreserved(failure, error.errorData.cause)
         }
+        assertCompletedAndWriteOnce(result)
+    }
+
+    @Test
+    fun `a resolver that cancels its own job publishes a field error and leaves its sibling alone`() {
+        val testWorld =
+            TestWorld.fromSDL(
+                schemaSDL = "type Query { selfCancelling: Int, sibling: Int }",
+                fieldResolvers = { schema ->
+                    mapOf(
+                        schema.loweredSchema.requireField("Query", "selfCancelling") to
+                            fieldResolverOf(schema.loweredSchema.emptyFragmentOf("Query")) { _, _ ->
+                                currentCoroutineContext().job.cancel()
+                                awaitCancellation()
+                            },
+                        schema.loweredSchema.requireField("Query", "sibling") to
+                            fieldResolverOf(schema.loweredSchema.emptyFragmentOf("Query")) { _, _ -> 7 },
+                    )
+                },
+            )
+        val world = testWorld.assumptions
+
+        val result = resolve(SharedOperationContext.create(world), testWorld.schemas.operationSelectionsFrom("{ selfCancelling sibling }"))
+
+        val error = assertIs<ErrorEngineResult>(result.getCell(world.schema.groundKey("Query", "selfCancelling")).get())
+        assertIs<CancellationException>(error.errorData.cause)
+        assertEquals(7, result.getCell(world.schema.groundKey("Query", "sibling")).get())
         assertCompletedAndWriteOnce(result)
     }
 
@@ -327,10 +355,10 @@ interface CoroutineResolverContract {
             val world = worldFixture.assumptions
             val result = resolve(SharedOperationContext.create(world), worldFixture.schemas.operationSelectionsFrom("{ failed reference items healthy }"))
             for (name in listOf("failed", "reference")) {
-                assertSame(failure, assertIs<ErrorEngineResult>(result.getCell(world.schema.groundKey("Query", name)).get()).errorData.cause)
+                assertPreserved(failure, assertIs<ErrorEngineResult>(result.getCell(world.schema.groundKey("Query", name)).get()).errorData.cause)
             }
             val items = assertIs<ListEngineResult>(result.getCell(world.schema.groundKey("Query", "items")).get())
-            assertSame(failure, assertIs<ErrorEngineResult>(items[0].get()).errorData.cause)
+            assertPreserved(failure, assertIs<ErrorEngineResult>(items[0].get()).errorData.cause)
             assertEquals(7, items[1].get())
             assertEquals(42, result.getCell(world.schema.groundKey("Query", "healthy")).get())
             assertCompletedAndWriteOnce(result)
@@ -389,7 +417,7 @@ interface CoroutineResolverContract {
             )
             try {
                 startResolution(SharedOperationContext.create(world), requestScope, worldFixture.schemas.operationSelectionsFrom("{ failed }"), CycleCheckState.create())
-                assertSame(failure, withTimeout(5_000) { observed.await() })
+                assertPreserved(failure, withTimeout(5_000) { observed.await() })
                 assertFalse(requestJob.isActive)
             } finally {
                 requestJob.cancelAndJoin()
@@ -411,7 +439,7 @@ interface CoroutineResolverContract {
                     worldFixture.schemas.operationSelectionsFrom("{ consumer reference healthy }"),
                 )
                 for (name in listOf("consumer", "reference")) {
-                    assertSame(
+                    assertPreserved(
                         failure,
                         assertIs<ErrorEngineResult>(
                             result.getCell(world.schema.groundKey("Query", name)).get(),
@@ -435,7 +463,7 @@ interface CoroutineResolverContract {
                 worldFixture.schemas.operationSelectionsFrom("{ consumer reference healthy }"),
             )
             for (name in listOf("consumer", "reference")) {
-                assertSame(failure, assertIs<ErrorEngineResult>(result.getCell(world.schema.groundKey("Query", name)).get()).errorData.cause)
+                assertPreserved(failure, assertIs<ErrorEngineResult>(result.getCell(world.schema.groundKey("Query", name)).get()).errorData.cause)
             }
             assertFalse(consumerInvoked)
             assertEquals(42, result.getCell(world.schema.groundKey("Query", "healthy")).get())
@@ -525,7 +553,6 @@ interface CoroutineResolverContract {
             for (fieldName in listOf("consumer", "reference")) {
                 val entered = CompletableDeferred<Unit>()
                 val exited = CompletableDeferred<Unit>()
-                val cancellation = CancellationException("request cancelled during provider")
                 val requestJob = Job()
                 val requestScope = CoroutineScope(coroutineContext + requestJob + Dispatchers.Default)
                 val fixture = providerCancellationWorld(provider = {
@@ -536,10 +563,11 @@ interface CoroutineResolverContract {
                         exited.complete(Unit)
                     }
                 })
-                val resolution = async(Dispatchers.Default) {
+                // Reference families run providers synchronously while resolution starts, so startup itself is request work here.
+                val reader = requestScope.async {
                     val result = startResolution(
                         SharedOperationContext.create(fixture.assumptions),
-                        requestScope,
+                        this,
                         fixture.schemas.operationSelectionsFrom("{ $fieldName }"),
                         CycleCheckState.create(),
                     )
@@ -547,68 +575,20 @@ interface CoroutineResolverContract {
                 }
                 try {
                     withTimeout(5_000) { entered.await() }
-                    requestJob.cancel(cancellation)
+                    requestJob.cancel(CancellationException("request cancelled during provider"))
                     withTimeout(5_000) {
                         exited.await()
                         requestJob.join()
                     }
-                    val failure = assertFailsWith<CancellationException> { withTimeout(5_000) { resolution.await() } }
-                    assertEquals(cancellation.message, failure.message)
+                    assertTrue(reader.isCancelled)
                 } finally {
                     requestJob.cancelAndJoin()
-                    resolution.cancelAndJoin()
                 }
             }
         }
 
     @Test
-    fun `reference provider belongs to the invoking field task`(): Unit =
-        runBlocking {
-            val entered = CompletableDeferred<Unit>()
-            val exited = CompletableDeferred<Unit>()
-            val fieldJob = CompletableDeferred<Job>()
-            val cancellation = CancellationException("reference task cancelled")
-            val requestJob = Job()
-            val requestScope = CoroutineScope(coroutineContext + requestJob + Dispatchers.Default)
-            val fixture = providerCancellationWorld(
-                provider = {
-                    entered.complete(Unit)
-                    try {
-                        awaitCancellation()
-                    } finally {
-                        exited.complete(Unit)
-                    }
-                },
-                onReference = { fieldJob.complete(requireNotNull(currentCoroutineContext()[Job])) },
-            )
-            try {
-                val result = startResolution(
-                    SharedOperationContext.create(fixture.assumptions),
-                    requestScope,
-                    fixture.schemas.operationSelectionsFrom("{ reference healthy }"),
-                    CycleCheckState.create(),
-                )
-                withTimeout(5_000) { entered.await() }
-                val owner = withTimeout(5_000) { fieldJob.await() }
-                assertTrue(requestJob.isActive)
-                owner.cancel(cancellation)
-                withTimeout(5_000) {
-                    exited.await()
-                    owner.join()
-                }
-                assertTrue(requestJob.isActive)
-                val failure = assertFailsWith<CancellationException> {
-                    withTimeout(5_000) { result.getCell(fixture.schema.groundKey("Query", "reference")).value.await() }
-                }
-                assertEquals(cancellation.message, failure.message)
-                assertEquals(42, withTimeout(5_000) { result.getCell(fixture.schema.groundKey("Query", "healthy")).value.await() })
-            } finally {
-                requestJob.cancelAndJoin()
-            }
-        }
-
-    @Test
-    fun `request cancellation cancels promises before field entry and during Query production`(): Unit =
+    fun `request cancellation stops work before field entry and during Query production`(): Unit =
         runBlocking {
             if (usesSingularQueryOER) {
                 assertSharedQueryCancellation()
@@ -642,12 +622,7 @@ interface CoroutineResolverContract {
                     )
                     if (cancelBeforeEntry) requestJob.cancel(cancellation)
                     withTimeout(5_000) { requestJob.join() }
-                    val failure = assertFailsWith<CancellationException> {
-                        withTimeout(5_000) {
-                            result.getCell(world.schema.groundKey("Query", "consumer")).value.await()
-                        }
-                    }
-                    assertEquals(cancellation.message, failure.message)
+                    assertFalse(result.getCell(world.schema.groundKey("Query", "consumer")).value.isCompleted)
                     assertEquals(!cancelBeforeEntry, producerEntered)
                     assertFalse(consumerInvoked)
                 } finally {
@@ -716,15 +691,7 @@ interface CoroutineResolverContract {
                 }
                 withTimeout(5_000) { requestJob.join() }
                 for (name in listOf("first", "second")) {
-                    val failure = assertFailsWith<CancellationException> {
-                        withTimeout(5_000) {
-                            result
-                                .getCell(world.schema.groundKey("Query", name))
-                                .value
-                                .await()
-                        }
-                    }
-                    assertEquals(cancellation.message, failure.message)
+                    assertFalse(result.getCell(world.schema.groundKey("Query", name)).value.isCompleted)
                 }
                 assertEquals(if (cancelBeforeEntry) 0 else 1, producerInvocations)
                 assertEquals(0, ownerInvocations)
@@ -868,10 +835,7 @@ private fun queryFailureWorld(
         },
     )
 
-private fun providerCancellationWorld(
-    provider: VariablesProviderFunction,
-    onReference: suspend () -> Unit = {},
-): TestWorld =
+private fun providerCancellationWorld(provider: VariablesProviderFunction): TestWorld =
     TestWorld.fromSDL(
         schemaSDL = "type Query { consumer: Int, reference: Int, echo(value: Int): Int, healthy: Int }",
         fieldResolvers = { schemas ->
@@ -884,7 +848,6 @@ private fun providerCancellationWorld(
                     schemas.fragmentFrom("fragment ProviderInput on Query { echo(value: ${'$'}value) }"),
                 ) { _, query, _ -> query.outputValue("echo") }.withVariablesProvider(setOf("value"), provider),
                 schema.requireObjectField("Query", "reference") to fieldResolverOf(empty) { _, _ ->
-                    onReference()
                     RootFieldReferenceData.of(listOf(consumer), emptyMap())
                 },
                 schema.requireObjectField("Query", "echo") to fieldResolverOf(empty) { _, arguments -> arguments.fieldValues.getValue("value") },

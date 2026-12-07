@@ -1,6 +1,5 @@
 package viaduct.engine.runtime2.resolvers.resolver21
 
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -41,11 +40,7 @@ internal class GroundedFieldCheckerPublicationOccurrence(
     override val task = CoroutineFieldCheckerTask(this)
 
     override fun dispatch(requestScope: CoroutineScope) {
-        requestScope.launch {
-            task.run()
-        }.invokeOnCompletion { cause ->
-            if (cause is CancellationException) CoroutineFieldCheckerTask.cancel(this@GroundedFieldCheckerPublicationOccurrence, cause)
-        }
+        requestScope.launch { task.run() }
     }
 }
 
@@ -110,13 +105,6 @@ internal class CoroutineFieldCheckerTask(
                 )
             }
             return publication
-        }
-
-        internal fun cancel(
-            publication: GroundedFieldCheckerPublicationOccurrence,
-            cause: CancellationException,
-        ) {
-            publication.publicationCell.fieldCheckerResult.cancel(cause)
         }
     }
 
@@ -193,11 +181,13 @@ internal class CoroutineFieldCheckerTask(
             inputs,
         )
         val result =
-            checker(
-                arguments,
-                inputs,
-                ResolutionExecutionContext.Unsupported,
-            )
+            publication.operation.dispatcher.runTenantCode {
+                checker(
+                    arguments,
+                    inputs,
+                    ResolutionExecutionContext.Unsupported,
+                )
+            }
         check(publication.publicationCell.fieldCheckerResult.complete(result)) {
             "Field-checker result was completed twice"
         }

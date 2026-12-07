@@ -1,6 +1,5 @@
 package viaduct.engine.runtime2.resolution
 
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import viaduct.engine.api.CheckerResult
@@ -62,11 +61,7 @@ internal class SymbolicFieldCheckerPublicationOccurrence private constructor(
     }
 
     override fun dispatch(requestScope: CoroutineScope) {
-        requestScope.launch {
-            task.run(this)
-        }.invokeOnCompletion { cause ->
-            if (cause is CancellationException) FieldCheckerTask.cancel(this@SymbolicFieldCheckerPublicationOccurrence, cause)
-        }
+        requestScope.launch { task.run(this) }
     }
 }
 
@@ -78,7 +73,7 @@ internal class PreparedFieldCheckerSlot(
 
 /**
  * Records every claim, including absent checkers. Passive values permit immediate absence after
- * descent; pending values leave absence to their field-resolver task's activation/cancellation.
+ * descent; pending values leave absence to their field-resolver task's activation.
  */
 internal class FieldCheckerPreparation(val claimedSlots: List<PreparedFieldCheckerSlot>) {
     val executablePublications = claimedSlots.mapNotNull { it.executablePublication }
@@ -150,16 +145,6 @@ internal class FieldCheckerTask(
             )
             return PreparedFieldCheckerSlot(cell, publication)
         }
-
-        fun cancel(
-            publication: SymbolicFieldCheckerPublicationOccurrence,
-            cause: CancellationException
-        ) {
-            publication.publicationCell.fieldCheckerResult.cancel(cause)
-            publication.checkerOccurrence.variableDefinitions.forEach { definition ->
-                publication.operation.variableBindings.cancelBinding(requireNotNull(definition.variable.instanceId), cause)
-            }
-        }
     }
 
     suspend fun run(scope: CoroutineScope) {
@@ -205,7 +190,7 @@ internal class FieldCheckerTask(
         if (providerDefinitions.isNotEmpty()) {
             val variables =
                 withVariablesProviderResolutionContext(this) {
-                    occurrence.checker.provideVariables(arguments)
+                    operation.dispatcher.runTenantCode { occurrence.checker.provideVariables(arguments) }
                 }
             providerDefinitions.forEach { definition ->
                 check(
@@ -252,7 +237,7 @@ internal class FieldCheckerTask(
             ),
             inputs,
         )
-        return occurrence.checker(arguments, inputs, this)
+        return operation.dispatcher.runTenantCode { occurrence.checker(arguments, inputs, this) }
     }
 
     private fun completePendingBindings(binding: VariableBinding) {

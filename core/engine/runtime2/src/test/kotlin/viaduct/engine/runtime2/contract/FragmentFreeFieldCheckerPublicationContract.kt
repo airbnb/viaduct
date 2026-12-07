@@ -7,6 +7,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertSame
@@ -235,7 +236,7 @@ interface FragmentFreeFieldCheckerPublicationContract {
         assertEquals(3, result.cell(world, "Query", "failed").value.get())
         assertSame(denial, result.cell(world, "Query", "denied").fieldCheckerResult.get())
         assertNull(result.cell(world, "Query", "absent").fieldCheckerResult.get())
-        assertSame(
+        assertPreserved(
             failure,
             assertFailsWith<IllegalStateException> {
                 result.cell(world, "Query", "failed").fieldCheckerResult.get()
@@ -244,7 +245,7 @@ interface FragmentFreeFieldCheckerPublicationContract {
     }
 
     @Test
-    fun `request cancellation terminates checker promises before entry and during execution`(): Unit =
+    fun `request cancellation stops checker work before entry and during execution`(): Unit =
         runBlocking {
             for (cancelBeforeEntry in listOf(true, false)) {
                 val checkerEntered = CompletableDeferred<Unit>()
@@ -268,11 +269,7 @@ interface FragmentFreeFieldCheckerPublicationContract {
                         requestJob.cancel(cancellation)
                     }
                     withTimeout(5_000) { requestJob.join() }
-                    val checkerFailure =
-                        assertFailsWith<CancellationException> {
-                            result.cell(world, "Query", "checked").fieldCheckerResult.await()
-                        }
-                    assertEquals(cancellation.message, checkerFailure.message)
+                    assertFalse(result.cell(world, "Query", "checked").fieldCheckerResult.isCompleted)
                     assertEquals(!cancelBeforeEntry, checkerEntered.isCompleted)
                 } finally {
                     requestJob.cancelAndJoin()

@@ -99,7 +99,7 @@ The resolver DSL is preferred for compact counterexamples whose behavior can be 
 
 Tenant resolvers, checkers, and variables providers may suspend or run slowly. An operation may continue waiting for tenant work after another error makes that work unnecessary. A bounded test around intentionally nonterminating tenant code is a fixture cleanup mechanism, not an engine completion guarantee.
 
-Runtime2 must isolate ordinary tenant failures, publish terminal outcomes for required promises whose producers have exited or been bypassed, enforce access decisions, and honor explicit cancellation. It need not minimize failure latency, maximize partial data after multiple failures, or cancel every producer whose result has become unnecessary. Never repair a local tenant failure by aborting the entire request.
+Runtime2 must isolate ordinary tenant failures, publish terminal outcomes for required promises whose producers have exited or been bypassed, enforce access decisions, and stop all request work when the request is cancelled. It need not minimize failure latency, maximize partial data after multiple failures, or cancel every producer whose result has become unnecessary. Never repair a local tenant failure by aborting the entire request.
 
 An unfinished demanded cell may mean tenant work is still running, a dependency cycle is being resolved, or a producer has not yet published. That is distinct from a stranded cell after its owning producer and cleanup boundary have finished; the latter is an engine defect. An unresolved demanded cell is never successful completion.
 

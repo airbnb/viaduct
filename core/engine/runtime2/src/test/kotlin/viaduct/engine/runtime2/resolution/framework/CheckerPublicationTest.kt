@@ -52,7 +52,7 @@ class CheckerPublicationTest {
         }
 
     @Test
-    fun `job cancellation leaves checker and binding cancellation to their owner`(): Unit =
+    fun `job cancellation leaves the checker result and bindings pending`(): Unit =
         runTest {
             withTimeout(2_000) {
                 val destination = Promise.ofDeferred<CheckerResult?>()

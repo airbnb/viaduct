@@ -7,10 +7,10 @@ import kotlin.coroutines.CoroutineContext
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -22,6 +22,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import viaduct.engine.api.CheckerResult
 import viaduct.engine.runtime2.contract.CheckerApplicationRecorder
+import viaduct.engine.runtime2.contract.assertPreserved
 import viaduct.engine.runtime2.model.Arguments
 import viaduct.engine.runtime2.model.ErrorEngineResult
 import viaduct.engine.runtime2.model.ObjectEngineResult
@@ -53,7 +54,7 @@ open class FieldCheckerLifecycleTest : ResolutionDispatcherResource {
         val result = operation.resolveWithTestDispatcher(world.schemas.operationSelectionsFrom("{ checked }"))
         val key = ObjectEngineResult.GroundKey.of(world.schema.requireObjectField("Query", "checked"), emptyMap())
         assertEquals(1, result.getCell(key).value.get())
-        assertSame(failure, assertFailsWith<IllegalStateException> { result.getCell(key).fieldCheckerResult.get() })
+        assertPreserved(failure, assertFailsWith<IllegalStateException> { result.getCell(key).fieldCheckerResult.get() })
         val fragments = checkNotNull(world.assumptions.resolverRegistry.fieldChecker(key.field))
             .instantiateFragmentsAt(result, listOf(key))
         fragments.objectFragment.variableDefinitions.forEach { definition ->
@@ -65,7 +66,7 @@ open class FieldCheckerLifecycleTest : ResolutionDispatcherResource {
     }
 
     @Test
-    fun `cancel before checker task entry terminates checker and variable promises`(): Unit =
+    fun `cancel before checker task entry never runs the checker provider`(): Unit =
         runBlocking {
             val world = providerWorld { error("Canceled provider must not run") }
             val queued = QueuedDispatcher()
@@ -75,11 +76,11 @@ open class FieldCheckerLifecycleTest : ResolutionDispatcherResource {
             job.cancel()
             queued.drain()
             withTimeout(2_000) { job.join() }
-            assertCanceled(world, operation, result)
+            assertLeftPending(world, operation, result)
         }
 
     @Test
-    fun `nonterminating checker provider is bounded and cancellation closes every binding`(): Unit =
+    fun `request cancellation stops a nonterminating checker provider`(): Unit =
         runBlocking {
             val entered = CompletableDeferred<Unit>()
             val world = providerWorld {
@@ -92,7 +93,7 @@ open class FieldCheckerLifecycleTest : ResolutionDispatcherResource {
             withTimeout(2_000) { entered.await() }
             assertFailsWith<TimeoutCancellationException> { withTimeout(50) { job.join() } }
             withTimeout(2_000) { job.cancelAndJoin() }
-            assertCanceled(world, operation, result)
+            assertLeftPending(world, operation, result)
         }
 
     @Test
@@ -163,18 +164,17 @@ open class FieldCheckerLifecycleTest : ResolutionDispatcherResource {
             },
         )
 
-    private fun assertCanceled(
+    private fun assertLeftPending(
         world: TestWorld,
         operation: SharedOperationContext<*>,
         result: ObjectEngineResult
     ) {
         val key = ObjectEngineResult.GroundKey.of(world.schema.requireObjectField("Query", "checked"), emptyMap())
-        assertFailsWith<CancellationException> { result.getCell(key).fieldCheckerResult.get() }
+        assertFalse(result.getCell(key).fieldCheckerResult.isCompleted)
         val fragments = checkNotNull(world.assumptions.resolverRegistry.fieldChecker(key.field)).instantiateFragmentsAt(result, listOf(key))
         fragments.objectFragment.variableDefinitions.forEach { definition ->
             val id = requireNotNull(definition.variable.instanceId)
-            assertTrue(operation.variableBindings.isBound(id))
-            assertFailsWith<CancellationException> { operation.variableBindings.getBinding(id) }
+            assertFalse(operation.variableBindings.isBound(id))
         }
     }
 

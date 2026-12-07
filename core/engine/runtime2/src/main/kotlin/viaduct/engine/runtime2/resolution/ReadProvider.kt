@@ -25,7 +25,7 @@ import viaduct.engine.runtime2.resolution.framework.fetchGroundedArguments
 import viaduct.engine.runtime2.resolution.framework.fetchIncluded
 import viaduct.graphql.schema.ViaductSchema
 
-// Reads and completes provider bindings; the owning field-task root handles cancellation cleanup.
+// Reads and completes provider bindings as a child of the owning field-task root.
 internal suspend fun completeProviderBindings(
     operation: OperationContext,
     providerReads: List<VariableProviderReadOccurrence>,

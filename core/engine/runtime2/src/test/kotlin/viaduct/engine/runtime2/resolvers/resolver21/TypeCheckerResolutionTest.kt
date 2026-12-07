@@ -21,6 +21,7 @@ import kotlinx.coroutines.runBlocking
 import viaduct.engine.api.CheckerResult
 import viaduct.engine.api.CheckerResultContext
 import viaduct.engine.api.EngineObjectData
+import viaduct.engine.runtime2.contract.assertPreserved
 import viaduct.engine.runtime2.model.EngineErrorData
 import viaduct.engine.runtime2.model.ObjectEngineResult
 import viaduct.engine.runtime2.model.materializeSelectionForestOf
@@ -128,7 +129,7 @@ class TypeCheckerResolutionTest {
             val failed = result.objectValue("failed")
 
             assertSame(denial, denied.typeCheckerResult.get())
-            assertSame(failure, assertFailsWith<IllegalStateException> { failed.typeCheckerResult.get() })
+            assertPreserved(failure, assertFailsWith<IllegalStateException> { failed.typeCheckerResult.get() })
 
             val materialized =
                 result.materializeResolverInput(
@@ -218,7 +219,7 @@ class TypeCheckerResolutionTest {
     }
 
     @Test
-    fun `cancellation before type-checker entry cancels the OER promise`(): Unit =
+    fun `cancellation before type-checker entry never invokes the checker`(): Unit =
         runBlocking {
             val invoked = AtomicBoolean()
             val worldFixture =
@@ -255,7 +256,7 @@ class TypeCheckerResolutionTest {
             job.join()
 
             assertFalse(invoked.get())
-            assertFailsWith<CancellationException> { result.typeCheckerResult.get() }
+            assertFalse(result.typeCheckerResult.isCompleted)
         }
 }
 

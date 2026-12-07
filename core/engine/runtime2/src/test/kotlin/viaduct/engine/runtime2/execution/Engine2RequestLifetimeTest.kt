@@ -14,7 +14,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.future.await
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import viaduct.engine.airbnb.EngineGraphQLJavaCompat
@@ -25,6 +27,7 @@ import viaduct.engine.api.mocks.MockExecutorCodeInjector
 import viaduct.engine.runtime.context.CompositeLocalContext
 import viaduct.engine.runtime.execution.DefaultCoroutineInterop
 import viaduct.service.api.ExecutionInput
+import viaduct.service.api.ExecutionResult
 import viaduct.service.api.SchemaId
 import viaduct.service.api.Viaduct
 import viaduct.service.api.spi.FlagManager
@@ -233,6 +236,40 @@ class Engine2RequestLifetimeTest {
 
             assertTrue(execution.isCancelled)
             assertFalse(cancelled.allowNestedResult.isCompleted)
+        }
+
+    @Test
+    fun `reactiveExecute collector cancellation before the initial result reaches nested resolution`() =
+        runBlocking {
+            val viaduct = requestLifetimeViaduct()
+            val cancelled = RequestControl("cancelled")
+            val survivor = RequestControl("survivor")
+            val collection = launch { viaduct.reactiveExecute(input(cancelled), SchemaId.Base).collect {} }
+            val survivingExecution = async { viaduct.reactiveExecute(input(survivor), SchemaId.Base).toList() }
+            try {
+                withTimeout(TIMEOUT_MILLIS) {
+                    cancelled.nestedStarted.await()
+                    survivor.nestedStarted.await()
+                }
+
+                collection.cancel(CancellationException("collector cancelled"))
+                withTimeout(TIMEOUT_MILLIS) {
+                    cancelled.nestedCancelled.await()
+                    cancelled.outerCancelled.await()
+                    collection.join()
+                }
+
+                assertTrue(collection.isCancelled)
+                assertFalse(cancelled.allowNestedResult.isCompleted)
+                assertFalse(survivor.nestedCancelled.isCompleted)
+                survivor.allowNestedResult.complete(Unit)
+                val result = withTimeout(TIMEOUT_MILLIS) { survivingExecution.await() }.single() as ExecutionResult.Standard
+                assertEquals(emptyList(), result.errors)
+                assertEquals(mapOf("outer" to "survivor"), result.getData())
+            } finally {
+                collection.cancel()
+                survivingExecution.cancel()
+            }
         }
 
     private fun requestLifetimeViaduct(): Viaduct {

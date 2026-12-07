@@ -16,7 +16,6 @@ import kotlin.test.assertNotSame
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import viaduct.engine.api.CheckerResult
@@ -102,7 +101,7 @@ class EngineResultTest {
     }
 
     @Test
-    fun `object type checker promise supports deferred completion failure and cancellation`() {
+    fun `object type checker promise supports deferred completion and failure`() {
         val successPromise = Promise.ofDeferred<CheckerResult?>()
         val successful =
             ObjectEngineResult.of(
@@ -130,21 +129,6 @@ class EngineResultTest {
             assertFailsWith<IllegalStateException> { failed.typeCheckerResult.get() },
         )
         assertFalse(failed.typeCheckerResult.fail(IllegalStateException("late")))
-
-        val cancelledPromise = Promise.ofDeferred<CheckerResult?>()
-        val cancelled =
-            ObjectEngineResult.of(
-                type = schema.requireQueryTypeDef(),
-                typeCheckerResult = cancelledPromise,
-                mutable = true,
-            )
-        val cancellation = CancellationException("checker cancelled")
-        assertTrue(cancelled.typeCheckerResult.cancel(cancellation))
-        assertSame(
-            cancellation,
-            assertFailsWith<CancellationException> { cancelled.typeCheckerResult.get() },
-        )
-        assertFalse(cancelled.typeCheckerResult.cancel(cancellation))
     }
 
     @Test
@@ -315,46 +299,12 @@ class EngineResultTest {
 
         assertTrue(result.isCellSet(key))
         assertSame(firstValue, result.getCell(key).value.get())
-        assertFalse(cell.value.cancel(CancellationException("late")))
         assertEquals(setOf(key), result.keys)
 
         assertFailsWith<IllegalStateException> {
             cell.value.set("second")
         }
         assertSame(firstValue, result.getCell(key).value.get())
-    }
-
-    @Test
-    fun `cancelling a claimed cell value activates and terminates its promise`() {
-        val key = schema.key("Query", "first")
-        val result = ObjectEngineResult.of(schema.requireQueryTypeDef(), mutable = true)
-        val cell = result.reserveCell(key)
-        val promise = cell.value.claim()
-        val cancellation = CancellationException("writer cancelled")
-
-        assertTrue(cell.value.cancel(cancellation))
-
-        cell.checkActivated()
-        assertTrue(promise.isCompleted)
-        assertSame(cancellation, assertFailsWith<CancellationException> { promise.get() })
-        assertFalse(cell.value.cancel(cancellation))
-        assertFalse(promise.complete("late"))
-    }
-
-    @Test
-    fun `cancelling a claimed field checker result activates and terminates its promise`() {
-        val cell =
-            ObjectEngineResult
-                .of(schema.requireQueryTypeDef(), mutable = true)
-                .reserveCell(schema.key("Query", "first"))
-        val fieldPromise = cell.fieldCheckerResult
-        val cancellation = CancellationException("checker writer cancelled")
-
-        assertTrue(cell.fieldCheckerResult.cancel(cancellation))
-
-        cell.checkActivated()
-        assertSame(cancellation, assertFailsWith<CancellationException> { fieldPromise.get() })
-        assertFalse(cell.fieldCheckerResult.cancel(cancellation))
     }
 
     @Test

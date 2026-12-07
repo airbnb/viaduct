@@ -158,13 +158,15 @@ internal class FieldResolutionLogic(
                 resolverOccurrenceId = fragments.objectFragment.resolverOccurrenceId,
             )
         )
-        return resolver(
-            input = input,
-            queryValue = queryValue,
-            arguments = arguments,
-            selections = invocationDemand,
-            executionContext = ResolutionExecutionContext.Unsupported,
-        )
+        return publication.operation.dispatcher.runTenantCode {
+            resolver(
+                input = input,
+                queryValue = queryValue,
+                arguments = arguments,
+                selections = invocationDemand,
+                executionContext = ResolutionExecutionContext.Unsupported,
+            )
+        }
     }
 
     private suspend fun materializeQueryFragment(
@@ -226,13 +228,15 @@ internal class FieldResolutionLogic(
             )
         )
         val output =
-            invocation.resolver(
-                input = input,
-                queryValue = queryValue,
-                arguments = reference.arguments,
-                selections = invocationDemand,
-                executionContext = ResolutionExecutionContext.Unsupported,
-            )
+            publication.operation.dispatcher.runTenantCode {
+                invocation.resolver(
+                    input = input,
+                    queryValue = queryValue,
+                    arguments = reference.arguments,
+                    selections = invocationDemand,
+                    executionContext = ResolutionExecutionContext.Unsupported,
+                )
+            }
         return output
     }
 }

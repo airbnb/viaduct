@@ -23,9 +23,9 @@ interface ResolutionObserver {
         get() = null
 
     /**
-     * Records task entry and termination. Cancellation may repeat FINISHED or finish a task before
-     * entry. A null cause does not imply successful field output. Fatal orchestration errors
-     * propagate without a required FINISHED.
+     * Records task entry and termination. A task reports FINISHED only after it has entered; a
+     * task cancelled before entry reports nothing. A null cause does not imply successful field
+     * output. Fatal orchestration errors propagate without a required FINISHED.
      */
     val onTaskExecution: ((task: ResolutionTask, state: ResolutionTaskState, cause: Throwable?) -> Unit)?
         get() = null

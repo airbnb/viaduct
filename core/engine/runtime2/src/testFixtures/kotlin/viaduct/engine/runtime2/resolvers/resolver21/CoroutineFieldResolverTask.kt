@@ -1,6 +1,5 @@
 package viaduct.engine.runtime2.resolvers.resolver21
 
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
@@ -66,11 +65,7 @@ class CoroutineFieldPublicationOccurrence(
     override val task = CoroutineFieldResolverTask(this)
 
     override fun dispatch(requestScope: CoroutineScope) {
-        requestScope.launch {
-            task.run(this)
-        }.invokeOnCompletion { cause ->
-            if (cause is CancellationException) CoroutineFieldResolverTask.cancel(this@CoroutineFieldPublicationOccurrence, cause)
-        }
+        requestScope.launch { task.run(this) }
     }
 }
 
@@ -139,13 +134,6 @@ class CoroutineFieldResolverTask internal constructor(
                     writer = oerOccurrence.root.fieldResolverCycleTask(publicationPath),
                 )
             }
-
-        internal fun cancel(
-            publication: CoroutineFieldPublicationOccurrence,
-            cause: CancellationException,
-        ) {
-            publication.publicationCell.value.cancel(cause)
-        }
     }
 
     override suspend fun executeAndPublish() {

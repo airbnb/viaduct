@@ -1,6 +1,5 @@
 package viaduct.engine.runtime2.resolution
 
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.coroutineScope
@@ -37,9 +36,7 @@ internal class CoroutineTaskDispatcher(
 
     fun dispatchMutationOrchestration(task: MutationOrchestrationTask<*>) {
         task.checkDispatch()
-        requestScope.launch { task.run() }.invokeOnCompletion { cause ->
-            if (cause is CancellationException) task.cancel(cause)
-        }
+        requestScope.launch { task.run() }
     }
 
     fun dispatchFieldChecker(publication: CoroutinePublicationOccurrence) = publication.dispatch(requestScope)

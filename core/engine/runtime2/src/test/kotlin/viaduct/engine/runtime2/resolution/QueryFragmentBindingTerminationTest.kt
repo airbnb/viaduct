@@ -5,23 +5,20 @@ package viaduct.engine.runtime2.resolution
 import java.util.ArrayDeque
 import kotlin.coroutines.CoroutineContext
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.jupiter.api.DynamicTest
 import org.junit.jupiter.api.TestFactory
 import viaduct.engine.runtime2.bootstrap.fromQueryField
+import viaduct.engine.runtime2.contract.assertPreserved
 import viaduct.engine.runtime2.model.Arguments
 import viaduct.engine.runtime2.model.ErrorEngineResult
 import viaduct.engine.runtime2.model.ObjectEngineResult
@@ -80,21 +77,15 @@ class QueryFragmentBindingTerminationTest {
                 assertTrue(fixture.independentStarted)
             }
 
-            if (exit == Exit.CANCEL) {
-                requireNotNull(fixture.consumerJob).cancel(fixture.cancellation)
-            } else {
-                fixture.consumerGate.complete(Unit)
-            }
+            fixture.consumerGate.complete(Unit)
             dispatcher.runUntilIdle()
 
-            if (exit == Exit.CANCEL) {
-                assertSame(fixture.cancellation, assertFailsWith<CancellationException> { consumer.value.get() })
-            } else if (exit == Exit.EXCLUDED) {
+            if (exit == Exit.EXCLUDED) {
                 assertFalse(consumer.fetchActivated())
             } else {
                 val error = assertIs<ErrorEngineResult>(consumer.value.get())
                 if (exit == Exit.UNEXPECTED || exit == Exit.VARIABLES_PROVIDER_THROWS) {
-                    assertSame(fixture.failure, error.errorData.cause)
+                    assertPreserved(fixture.failure, error.errorData.cause)
                 }
             }
             assertFalse(fixture.consumerInvoked)
@@ -122,12 +113,7 @@ class QueryFragmentBindingTerminationTest {
                 assertIs<ErrorEngineResult>(query.cell("source").value.get())
                 assertIs<ErrorEngineResult>(query.cell("dependency").value.get())
                 for (name in listOf("provided", "queryValue")) {
-                    val variableId = fixture.variableId(name)
-                    if (exit == Exit.CANCEL) {
-                        assertFailsWith<CancellationException> { fixture.operation.variableBindings.getBinding(variableId) }
-                    } else {
-                        assertSame(VariableBinding.Error, fixture.operation.variableBindings.getBinding(variableId))
-                    }
+                    assertSame(VariableBinding.Error, fixture.operation.variableBindings.getBinding(fixture.variableId(name)))
                 }
                 if (exit == Exit.ARGUMENT_ERROR) assertFalse(fixture.consumerProviderInvoked)
             }
@@ -140,7 +126,6 @@ class QueryFragmentBindingTerminationTest {
     }
 
     private enum class Exit(val description: String) {
-        CANCEL("consumer cancelled"),
         UNEXPECTED("unexpected exception reaches run"),
         VARIABLES_PROVIDER_THROWS("variables provider throws"),
         MISSING_VARIABLE("variable missing from variables provider map"),
@@ -152,8 +137,6 @@ class QueryFragmentBindingTerminationTest {
         val consumerGate = CompletableDeferred<Unit>()
         val independentGate = CompletableDeferred<Unit>()
         val failure = IllegalStateException("Unexpected consumer failure")
-        val cancellation = CancellationException("Consumer cancelled")
-        var consumerJob: Job? = null
         var consumerProviderInvoked = false
         var consumerInvoked = false
         var independentStarted = false
@@ -205,7 +188,6 @@ class QueryFragmentBindingTerminationTest {
                         error("Consumer resolver must not run")
                     }.withVariablesProvider(setOf("provided")) {
                         consumerProviderInvoked = true
-                        consumerJob = currentCoroutineContext().job
                         consumerGate.await()
                         when (exit) {
                             Exit.VARIABLES_PROVIDER_THROWS -> throw failure

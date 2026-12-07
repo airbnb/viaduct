@@ -443,7 +443,7 @@ interface GroundedFieldCheckerQueryFragmentContract {
     }
 
     @Test
-    fun `request cancellation terminates shared Query work and the checker slot`(): Unit =
+    fun `request cancellation stops shared Query work and its waiting checker`(): Unit =
         runBlocking {
             val producerEntered = CompletableDeferred<Unit>()
             val producerCancelled = CompletableDeferred<Unit>()
@@ -466,11 +466,7 @@ interface GroundedFieldCheckerQueryFragmentContract {
                 withTimeout(5_000) { requestJob.join() }
                 withTimeout(5_000) { producerCancelled.await() }
 
-                val checkerFailure =
-                    assertFailsWith<CancellationException> {
-                        result.cell(world, "Query", "checked").fieldCheckerResult.await()
-                    }
-                assertEquals(cancellation.message, checkerFailure.message)
+                assertFalse(result.cell(world, "Query", "checked").fieldCheckerResult.isCompleted)
                 assertFalse(checkerInvoked.get())
             } finally {
                 requestJob.cancelAndJoin()

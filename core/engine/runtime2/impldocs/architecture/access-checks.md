@@ -151,7 +151,7 @@ Resolver21–23 and production Resolution execute mutation namespace checks in t
 
 Mutation field checkers and namespace type checkers require empty object and Query RSSes. Named input pairs still receive correctly typed empty object and Query values. Type applicability is evaluated at the exact rooted namespace path; an inapplicable type checker publishes null and does not gate descendants. Field observations retain grounded arguments and response-key-qualified paths, so aliases are separate applications. Root Query, Mutation, and Subscription type checkers are rejected at registry construction. Resolver06–08 retain their checker-free registry boundary.
 
-Mutation checkers run inline in their owning mutation-orchestration task. Production forwards the Engine API request context and supports independently rooted raw `ctx.query()` execution as structured child work of that task. Request cancellation terminates prepared field and type promises at each active namespace as the shared coroutine unwinds. Callback-local cancellation while the request remains active is a local checker failure and does not cancel sibling mutations.
+Mutation checkers run inline in their owning mutation-orchestration task. Production forwards the Engine API request context and supports independently rooted raw `ctx.query()` execution as structured child work of that task. Request cancellation stops the shared coroutine and leaves unfinished field and type promises pending. Callback-local cancellation while the request remains active is a local checker failure and does not cancel sibling mutations.
 
 ### Checkers Read Raw Values
 

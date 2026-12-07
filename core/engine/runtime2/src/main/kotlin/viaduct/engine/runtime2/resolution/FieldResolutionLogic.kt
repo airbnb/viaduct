@@ -302,14 +302,16 @@ internal class FieldResolutionLogic(
             )
         )
 
-        return fieldResolverOccurrence.resolver.invoke(
-            input = input,
-            queryValue = queryValue,
-            arguments = resolverArguments,
-            selections = invocationDemand,
-            executionContext = fieldResolverTask,
-            additionalContextForResolver = publication.oerOccurrence.additionalContextForResolver,
-        )
+        return publication.operation.dispatcher.runTenantCode {
+            fieldResolverOccurrence.resolver.invoke(
+                input = input,
+                queryValue = queryValue,
+                arguments = resolverArguments,
+                selections = invocationDemand,
+                executionContext = fieldResolverTask,
+                additionalContextForResolver = publication.oerOccurrence.additionalContextForResolver,
+            )
+        }
     }
 
     private suspend fun materializeQueryFragment(
@@ -442,13 +444,15 @@ internal class FieldResolutionLogic(
                 resolverOccurrenceId = fieldResolverOccurrence.resolverOccurrenceId,
             )
         )
-        return fieldResolverOccurrence.resolver(
-            input = input,
-            queryValue = queryValue,
-            arguments = arguments,
-            selections = invocationDemand,
-            executionContext = fieldResolverTask,
-        )
+        return publication.operation.dispatcher.runTenantCode {
+            fieldResolverOccurrence.resolver(
+                input = input,
+                queryValue = queryValue,
+                arguments = arguments,
+                selections = invocationDemand,
+                executionContext = fieldResolverTask,
+            )
+        }
     }
 
     // Calls the tenant provider once for this occurrence and publishes its complete binding set.
@@ -470,7 +474,7 @@ internal class FieldResolutionLogic(
         val values =
             try {
                 withVariablesProviderResolutionContext(fieldResolverTask) {
-                    provider(arguments)
+                    publication.operation.dispatcher.runTenantCode { provider(arguments) }
                 }
             } catch (exception: Exception) {
                 if (exception.isJvmSignal()) throw exception

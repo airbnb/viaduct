@@ -1,6 +1,5 @@
 package viaduct.engine.runtime2.resolution
 
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.NonCancellable
@@ -9,7 +8,6 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import viaduct.engine.api.EngineObjectData
@@ -32,7 +30,6 @@ import viaduct.engine.runtime2.model.registry.FieldResolverDependencies
 import viaduct.engine.runtime2.model.registry.InteropAncestor
 import viaduct.engine.runtime2.model.registry.ResolutionExecutionContext
 import viaduct.engine.runtime2.model.registry.ResolverFragment
-import viaduct.engine.runtime2.model.registry.VariableDefinition
 import viaduct.engine.runtime2.model.requireQueryTypeDef
 import viaduct.engine.runtime2.model.rootFieldReferenceDataOrNull
 import viaduct.engine.runtime2.model.schemaType
@@ -95,25 +92,29 @@ internal class SymbolicFieldPublicationOccurrence private constructor(
             ).apply {
                 task = FieldResolverTask(this)
                 operation.resolutionObserver.onTaskPrepared?.invoke(task)
-                if (operation.resolutionObserver.onTaskExecution != null) {
-                    operation.requestScope.coroutineContext.job.invokeOnCompletion { cause ->
-                        if (cause != null) operation.resolutionObserver.onTaskExecution?.invoke(task, ResolutionTaskState.FINISHED, cause)
-                    }
-                }
             }
     }
 
     override fun dispatch(requestScope: CoroutineScope) {
-        requestScope.launch {
-            operation.resolutionObserver.onTaskExecution?.invoke(task, ResolutionTaskState.STARTED, null)
-            task.run(this)
-        }.invokeOnCompletion { cause ->
-            try {
-                operation.resolutionObserver.onTaskExecution?.invoke(task, ResolutionTaskState.FINISHED, cause)
-            } finally {
-                if (cause is CancellationException) FieldResolverTask.cancel(this@SymbolicFieldPublicationOccurrence, cause)
-            }
+        requestScope.launch { runObserved(this) }
+    }
+
+    @Suppress("TooGenericExceptionCaught")
+    private suspend fun runObserved(scope: CoroutineScope) {
+        val observe = operation.resolutionObserver.onTaskExecution
+        if (observe == null) {
+            task.run(scope)
+            return
         }
+        observe(task, ResolutionTaskState.STARTED, null)
+        try {
+            task.run(scope)
+        } catch (cause: Throwable) {
+            // Caught only to report the termination cause; always rethrown.
+            observe(task, ResolutionTaskState.FINISHED, cause)
+            throw cause
+        }
+        observe(task, ResolutionTaskState.FINISHED, null)
     }
 }
 
@@ -270,52 +271,6 @@ internal class FieldResolverTask(
                 creator,
             )
         }
-
-        /** Terminates owned promises even when cancellation prevents the task body from entering. */
-        internal fun cancel(
-            publication: SymbolicFieldPublicationOccurrence,
-            cause: CancellationException
-        ) {
-            with(publication) {
-                publicationCell.value.cancel(cause)
-                if (!checkerScheduled) publicationCell.fieldCheckerResult.cancel(cause)
-                val fieldResolverOccurrence =
-                    sourceOccurrence as? FieldResolverOccurrence
-                        ?: return
-                variableProviderReads.forEach { providerRead ->
-                    operation.variableBindings.cancelBinding(
-                        requireNotNull(providerRead.definition.variable.instanceId),
-                        cause,
-                    )
-                }
-                cancelInvocationBindings(operation, fieldResolverOccurrence, cause)
-            }
-        }
-
-        private fun cancelInvocationBindings(
-            operation: OperationContext,
-            fieldResolverOccurrence: FieldResolverOccurrence,
-            cause: CancellationException,
-        ) {
-            fieldResolverOccurrence.variableDefinitions.forEach { definition ->
-                if (
-                    definition.definition == VariableDefinition.FromProvider ||
-                    definition.definition is VariableDefinition.FromArgument
-                ) {
-                    operation.variableBindings.cancelBinding(
-                        requireNotNull(definition.variable.instanceId),
-                        cause,
-                    )
-                }
-            }
-            fieldResolverOccurrence.fragments.queryFragment.pathVariableDefinitions.forEach {
-                    definition ->
-                operation.variableBindings.cancelBinding(
-                    requireNotNull(definition.variable.instanceId),
-                    cause,
-                )
-            }
-        }
     }
 
     override suspend fun executeAndPublish() {
@@ -406,13 +361,6 @@ internal class FieldResolverTask(
 
     /** Produces the independent Query input for one root-field-reference invocation. */
     fun launchIndependentQueryFragmentProducer(fieldResolverOccurrence: FieldResolverOccurrence): Deferred<EngineObjectOrErrorData> {
-        // Register each invocation with the field-task root, including later reference hops.
-        // cancel(publication, cause) also covers the original bindings before field-task entry.
-        fieldTaskScope.coroutineContext.job.invokeOnCompletion { cause ->
-            if (cause is CancellationException) {
-                cancelInvocationBindings(publication.operation, fieldResolverOccurrence, cause)
-            }
-        }
         val selectionKey = fieldResolverOccurrence.selection.key
         return fieldTaskScope
             .async {

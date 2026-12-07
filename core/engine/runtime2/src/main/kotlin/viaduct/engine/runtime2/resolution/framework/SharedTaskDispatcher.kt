@@ -1,5 +1,7 @@
 package viaduct.engine.runtime2.resolution.framework
 
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.ensureActive
 import viaduct.engine.runtime2.model.EngineResultCell
 
 /** A resolution task retains the task that created it; execution roots have no creator. */
@@ -57,4 +59,14 @@ interface SharedTaskDispatcher<in O : SharedOrchestrationTask<*>, in F, in M> {
         publication: M,
         cell: EngineResultCell,
     )
+
+    /**
+     * The only entry into tenant code. The block runs in a child scope of the calling engine task, so tenant code
+     * that cancels its own job fails as an ordinary exception in a task that is still active to publish it.
+     */
+    suspend fun <T> runTenantCode(block: suspend () -> T): T =
+        coroutineScope {
+            ensureActive()
+            block()
+        }
 }

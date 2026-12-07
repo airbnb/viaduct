@@ -1,7 +1,6 @@
 package viaduct.engine.runtime2.resolution.framework
 
 import java.util.concurrent.ConcurrentHashMap
-import kotlinx.coroutines.CancellationException
 import viaduct.engine.runtime2.model.EngineInputData
 import viaduct.engine.runtime2.model.Promise
 import viaduct.engine.runtime2.model.VariableBinding
@@ -43,12 +42,6 @@ class VariableBindingsState {
         variableId: VariableInstanceId,
         value: EngineInputData?,
     ) = completeBinding(variableId, VariableBinding.of(value))
-
-    /** Atomically cancels one declared binding and reports whether this call won. */
-    fun cancelBinding(
-        variableId: VariableInstanceId,
-        cause: CancellationException,
-    ): Boolean = bindingPromise(variableId).cancel(cause)
 
     /** Reads one completed binding without suspending. */
     fun getBinding(variableId: VariableInstanceId): VariableBinding = bindingPromise(variableId).get()

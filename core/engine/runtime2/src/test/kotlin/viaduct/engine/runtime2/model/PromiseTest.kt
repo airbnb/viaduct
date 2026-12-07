@@ -7,11 +7,12 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.runBlocking
 import viaduct.engine.runtime2.model.testing.TestWorld
 
@@ -25,7 +26,6 @@ class PromiseTest {
             assertEquals("ready", promise.get())
             assertEquals("ready", promise.await())
             assertFalse(promise.complete("again"))
-            assertFalse(promise.cancel(CancellationException("late")))
         }
 
     @Test
@@ -49,17 +49,17 @@ class PromiseTest {
         }
 
     @Test
-    fun `cancelled promise throws its cause from get and await`(): Unit =
+    fun `a cancelled reader stops waiting and leaves the promise pending`(): Unit =
         runBlocking {
             val promise = Promise.ofDeferred<String>()
-            val cancellation = CancellationException("cancelled")
+            val reader = async(start = CoroutineStart.UNDISPATCHED) { promise.await() }
 
-            assertTrue(promise.cancel(cancellation))
+            reader.cancelAndJoin()
 
-            assertFailsWith<CancellationException> { promise.get() }
-            assertFailsWith<CancellationException> { promise.await() }
-            assertFalse(promise.complete("late"))
-            assertFalse(promise.cancel(cancellation))
+            assertTrue(reader.isCancelled)
+            assertFalse(promise.isCompleted)
+            assertTrue(promise.complete("late"))
+            assertEquals("late", promise.await())
         }
 
     @Test
@@ -74,28 +74,6 @@ class PromiseTest {
             assertEquals(failure, assertFailsWith<IllegalStateException> { promise.await() })
             assertFalse(promise.complete("late"))
             assertFalse(promise.fail(IllegalStateException("later")))
-        }
-
-    @Test
-    fun `cancel atomically admits one concurrent caller`(): Unit =
-        runBlocking {
-            val promise = Promise.ofDeferred<String>()
-            val start = CompletableDeferred<Unit>()
-            val attempts =
-                List(64) { index ->
-                    async(Dispatchers.Default) {
-                        start.await()
-                        promise.cancel(CancellationException("cancellation-$index"))
-                    }
-                }
-
-            start.complete(Unit)
-            val results = attempts.awaitAll()
-
-            assertEquals(1, results.count { it })
-            assertTrue(promise.isCompleted)
-            assertFailsWith<CancellationException> { promise.get() }
-            assertFalse(promise.cancel(CancellationException("late")))
         }
 
     @Test

@@ -9,10 +9,13 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.yield
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertInstanceOf
 import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -23,6 +26,7 @@ import org.junit.jupiter.api.assertThrows
 import viaduct.engine.api.CheckerResult
 import viaduct.engine.api.CheckerResultContext
 import viaduct.engine.runtime2.contract.CheckerApplicationRecorder
+import viaduct.engine.runtime2.contract.assertPreserved
 import viaduct.engine.runtime2.model.Arguments
 import viaduct.engine.runtime2.model.EngineErrorData
 import viaduct.engine.runtime2.model.MutationObjectEngineResult
@@ -369,7 +373,7 @@ class MutationResolutionTest : ResolutionDispatcherResource {
                 assertEquals(mapOf("a" to 1, "denied" to null, "failed" to null, "b" to 2), result.completedData())
                 val cells = result.keys.associate { (it as ObjectEngineResult.MutationKey).responseKey to result.getCell(it) }
                 assertSame(MutationDenial, cells.getValue("denied").fieldCheckerResult.get())
-                assertSame(failure, assertThrows<IllegalStateException> { cells.getValue("failed").fieldCheckerResult.get() })
+                assertPreserved(failure, assertThrows<IllegalStateException> { cells.getValue("failed").fieldCheckerResult.get() })
             }
         }
 
@@ -569,14 +573,92 @@ class MutationResolutionTest : ResolutionDispatcherResource {
                     (key as ObjectEngineResult.MutationKey).responseKey to assertInstanceOf(ObjectEngineResult::class.java, result.getCell(key).value.get())
                 }
                 assertEquals(null, namespaces.getValue("skipped").typeCheckerResult.get())
-                assertSame(failure, assertThrows<CancellationException> { namespaces.getValue("failed").typeCheckerResult.get() })
+                assertPreserved(failure, assertThrows<CancellationException> { namespaces.getValue("failed").typeCheckerResult.get() })
                 assertTrue(namespaces.getValue("failed").isCompleted)
                 assertTrue(result.isCompleted)
             }
         }
 
+    @TestFactory
+    fun `a mutation field checker that cancels its own job fails its field and later mutations still run`(): List<DynamicTest> =
+        families.filter { it.name.substringBefore(" ") in setOf("21", "22", "23", "Resolution") }.map { family ->
+            DynamicTest.dynamicTest(family.name) {
+                val effects = mutableListOf<Int>()
+                val fixture = TestWorld.fromDSL(
+                    """
+                    extend type Query { idle: Int }
+                    type Mutation {
+                      update(value: Int): Int @resolver(script: "effects.add(value); value")
+                    }
+                    """.trimIndent(),
+                    scriptBindings = mapOf("effects" to effects),
+                    fieldCheckers = { schemas ->
+                        val schema = schemas.loweredSchema
+                        val field = schema.requireObjectField("Mutation", "update")
+                        mapOf(
+                            field to FieldCheckerResolver.of(field, schema.requireQueryTypeDef(), emptyMap()) { args, _, _ ->
+                                if (args.fieldValues.getValue("value") == 0) {
+                                    currentCoroutineContext().job.cancel()
+                                    awaitCancellation()
+                                }
+                                CheckerResult.Success
+                            }
+                        )
+                    },
+                )
+                val result = family.resolve(
+                    SharedOperationContext.create(fixture.newAssumptions(usePrecomputedConstructionDemand = family.precomputed)),
+                    fixture.schemas.operationSelectionsFrom("mutation { a: update(value: 1) rogue: update(value: 0) b: update(value: 2) }"),
+                )
+                assertEquals(listOf(1, 2), effects)
+                assertEquals(mapOf("a" to 1, "rogue" to null, "b" to 2), result.completedData())
+                val rogue = result.keys.single { (it as ObjectEngineResult.MutationKey).responseKey == "rogue" }
+                assertThrows<CancellationException> { result.getCell(rogue).fieldCheckerResult.get() }
+            }
+        }
+
+    @TestFactory
+    fun `a namespace type checker that cancels its own job fails its namespace and later mutations still run`(): List<DynamicTest> =
+        families.filter { it.name.substringBefore(" ") in setOf("21", "22", "23", "Resolution") }.map { family ->
+            DynamicTest.dynamicTest(family.name) {
+                val effects = mutableListOf<String>()
+                val fixture = TestWorld.fromDSL(
+                    """
+                    directive @namespaceType on OBJECT
+                    extend type Query { idle: Int }
+                    type Mutation {
+                      group: Group
+                      later: Int @resolver(script: "effects.add('later'); 7")
+                    }
+                    type Group @namespaceType {
+                      update: Int @resolver(script: "effects.add('update'); 7")
+                    }
+                    """.trimIndent(),
+                    scriptBindings = mapOf("effects" to effects),
+                    typeCheckers = { schemas ->
+                        val schema = schemas.loweredSchema
+                        val type = schema.requireType("Group") as ViaductSchema.Object
+                        mapOf(
+                            type to TypeCheckerResolver.of(type, schema.requireQueryTypeDef()) { _, _ ->
+                                currentCoroutineContext().job.cancel()
+                                awaitCancellation()
+                            }
+                        )
+                    },
+                )
+                val result = family.resolve(
+                    SharedOperationContext.create(fixture.newAssumptions(usePrecomputedConstructionDemand = family.precomputed)),
+                    fixture.schemas.operationSelectionsFrom("mutation { group { update } later }"),
+                )
+                assertEquals(listOf("later"), effects)
+                val namespace = assertInstanceOf(ObjectEngineResult::class.java, result.getCell(result.keys.single { it.field.name == "group" }).value.get())
+                assertThrows<CancellationException> { namespace.typeCheckerResult.get() }
+                assertTrue(result.isCompleted)
+            }
+        }
+
     @Test
-    fun `cancelling mutation checks terminates prepared namespace promises`() =
+    fun `cancelling during a mutation check stops the remaining namespace work`() =
         runBlocking {
             for (checkedType in listOf("Mutation", "Group", "Nested")) {
                 val typeCheck = checkedType != "Mutation"
@@ -649,16 +731,13 @@ class MutationResolutionTest : ResolutionDispatcherResource {
                 }
                 assertEquals(expectedNamespaces, prepared.map { it.type.name })
                 prepared.forEach { namespace ->
-                    assertTrue(namespace.typeCheckerResult.isCompleted)
                     if (typeCheck && namespace.type.name == checkedType) {
-                        assertThrows<CancellationException> { namespace.typeCheckerResult.get() }
+                        assertFalse(namespace.typeCheckerResult.isCompleted)
                     } else {
                         assertEquals(null, namespace.typeCheckerResult.get())
                     }
                     namespace.keys.forEach { key ->
-                        val cell = namespace.getCell(key)
-                        assertTrue(cell.isCompleted)
-                        assertThrows<CancellationException> { cell.value.get() }
+                        assertFalse(namespace.getCell(key).value.isCompleted)
                     }
                 }
             }
@@ -707,8 +786,7 @@ class MutationResolutionTest : ResolutionDispatcherResource {
             withTimeout(2_000) { job.join() }
             val namespace = withTimeout(2_000) { prepared.await() }
             assertEquals(0, calls.get())
-            assertThrows<CancellationException> { namespace.typeCheckerResult.get() }
-            assertTrue(namespace.isCompleted)
+            assertFalse(namespace.typeCheckerResult.isCompleted)
         }
 
     private object MutationDenial : CheckerResult.Error {

@@ -6,7 +6,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
@@ -14,6 +14,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -621,9 +622,10 @@ interface FragmentFreeTypeCheckerEnforcementContract {
     }
 
     @Test
-    fun `request cancellation during type-checker execution terminates the OER-owned result`(): Unit =
+    fun `request cancellation stops a suspended type checker`(): Unit =
         runBlocking {
             val checkerEntered = CompletableDeferred<Unit>()
+            val checkerExited = CompletableDeferred<Unit>()
             val worldFixture =
                 TestWorld.fromSDL(
                     schemaSDL =
@@ -650,7 +652,11 @@ interface FragmentFreeTypeCheckerEnforcementContract {
                         mapOf(
                             item to TypeCheckerResolver.of(item, schema.loweredSchema.requireQueryTypeDef()) { _, _ ->
                                 checkerEntered.complete(Unit)
-                                CompletableDeferred<Nothing>().await()
+                                try {
+                                    awaitCancellation()
+                                } finally {
+                                    checkerExited.complete(Unit)
+                                }
                             },
                         )
                     },
@@ -671,13 +677,12 @@ interface FragmentFreeTypeCheckerEnforcementContract {
                 val item = assertIs<ObjectEngineResult>(result.t2Value(world, "item"))
 
                 requestJob.cancel(cancellation)
-                withTimeout(5_000) { requestJob.join() }
+                withTimeout(5_000) {
+                    requestJob.join()
+                    checkerExited.await()
+                }
 
-                val checkerFailure =
-                    assertFailsWith<CancellationException> {
-                        item.typeCheckerResult.await()
-                    }
-                assertEquals(cancellation.message, checkerFailure.message)
+                assertFalse(item.typeCheckerResult.isCompleted)
             } finally {
                 requestJob.cancelAndJoin()
             }
