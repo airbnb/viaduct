@@ -25,7 +25,6 @@ import kotlin.coroutines.CoroutineContext
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.async
@@ -35,11 +34,9 @@ import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.single
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.future.await
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
@@ -50,7 +47,6 @@ import org.junit.jupiter.api.Assertions.assertInstanceOf
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertTrue
-import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertDoesNotThrow
@@ -699,88 +695,6 @@ class StandardViaductTest {
             assertEquals(0, calls)
         }
 
-    @ParameterizedTest
-    @ValueSource(booleans = [false, true])
-    fun `cancelling updates cancels deferred resolution`(engine2Enabled: Boolean): Unit =
-        runBlocking {
-            withTimeout(5.seconds) {
-                val initialReceived = CompletableDeferred<Unit>()
-                val started = CompletableDeferred<Unit>()
-                val cancelled = CompletableDeferred<Unit>()
-                val viaduct = streamingViaduct(engine2Enabled = engine2Enabled) {
-                    started.complete(Unit)
-                    try {
-                        awaitCancellation()
-                    } finally {
-                        cancelled.complete(Unit)
-                    }
-                }
-                assumeTrue(viaduct.engineRegistry.getEngine(SchemaId.Base).supportsIncrementalExecution)
-                val collection = launch(start = CoroutineStart.UNDISPATCHED) {
-                    viaduct.reactiveExecute(ExecutionInput.create("{ __typename ... @defer { test } }", requestContext = Any())).collect {
-                        assertInstanceOf(ServiceExecutionResult.Initial::class.java, it)
-                        initialReceived.complete(Unit)
-                    }
-                }
-                initialReceived.await()
-                started.await()
-                collection.cancelAndJoin()
-                cancelled.await()
-            }
-        }
-
-    @ParameterizedTest
-    @ValueSource(booleans = [false, true])
-    fun `taking only the initial payload cancels deferred resolution`(engine2Enabled: Boolean): Unit =
-        runBlocking {
-            withTimeout(5.seconds) {
-                val cancelled = CompletableDeferred<Unit>()
-                val started = CompletableDeferred<Unit>()
-                val viaduct = streamingViaduct(engine2Enabled = engine2Enabled) {
-                    started.complete(Unit)
-                    try {
-                        awaitCancellation()
-                    } finally {
-                        cancelled.complete(Unit)
-                    }
-                }
-                assumeTrue(viaduct.engineRegistry.getEngine(SchemaId.Base).supportsIncrementalExecution)
-                val initial = viaduct.reactiveExecute(ExecutionInput.create("{ __typename ... @defer { test } }", requestContext = Any()))
-                    .onEach { started.await() }.first()
-                assertInstanceOf(ServiceExecutionResult.Initial::class.java, initial)
-                cancelled.await()
-            }
-        }
-
-    @ParameterizedTest
-    @ValueSource(booleans = [false, true])
-    fun `collector failure cancels deferred resolution`(engine2Enabled: Boolean): Unit =
-        runBlocking {
-            withTimeout(5.seconds) {
-                val started = CompletableDeferred<Unit>()
-                val cancelled = CompletableDeferred<Unit>()
-                val failure = IllegalStateException("consumer failed")
-                val viaduct = streamingViaduct(engine2Enabled = engine2Enabled) {
-                    started.complete(Unit)
-                    try {
-                        awaitCancellation()
-                    } finally {
-                        cancelled.complete(Unit)
-                    }
-                }
-                assumeTrue(viaduct.engineRegistry.getEngine(SchemaId.Base).supportsIncrementalExecution)
-                val thrown = assertThrows<IllegalStateException> {
-                    viaduct.reactiveExecute(ExecutionInput.create("{ ... @defer { test } }", requestContext = Any())).collect {
-                        assertInstanceOf(ServiceExecutionResult.Initial::class.java, it)
-                        started.await()
-                        throw failure
-                    }
-                }
-                assertEquals(failure.message, thrown.message)
-                cancelled.await()
-            }
-        }
-
     @Test
     fun `reactiveExecute is cold and each collection forwards initial and update payloads`(): Unit =
         runBlocking {
@@ -829,28 +743,6 @@ class StandardViaductTest {
                 }
                 coVerify(exactly = 2) { engine.execute(any(), incrementalExecution = true) }
                 assertEquals(2, cancellations)
-            }
-        }
-
-    @ParameterizedTest
-    @ValueSource(booleans = [false, true])
-    fun `cancelling reactiveExecute before the initial result cancels resolution`(engine2Enabled: Boolean): Unit =
-        runBlocking {
-            withTimeout(5.seconds) {
-                val started = CompletableDeferred<Unit>()
-                val cancelled = CompletableDeferred<Unit>()
-                val viaduct = streamingViaduct(engine2Enabled = engine2Enabled) {
-                    started.complete(Unit)
-                    try {
-                        awaitCancellation()
-                    } finally {
-                        cancelled.complete(Unit)
-                    }
-                }
-                val execution = launch { viaduct.reactiveExecute(ExecutionInput.create("{ test }", requestContext = Any())).collect {} }
-                started.await()
-                execution.cancelAndJoin()
-                cancelled.await()
             }
         }
 

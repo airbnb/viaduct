@@ -18,6 +18,8 @@ import graphql.schema.idl.RuntimeWiring
 import graphql.schema.idl.SchemaGenerator
 import graphql.schema.idl.SchemaParser
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.TestCoroutineScheduler
 import kotlinx.coroutines.test.TestDispatcher
@@ -299,6 +301,8 @@ class MockCheckerExecutor(
         try {
             executeFn(arguments, objectDataMap)
         } catch (e: Exception) {
+            // A CancellationException is a checker failure only while this coroutine is still active.
+            currentCoroutineContext().ensureActive()
             return MockCheckerErrorResult(e)
         }
         return CheckerResult.Success

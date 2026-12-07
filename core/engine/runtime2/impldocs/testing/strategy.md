@@ -45,6 +45,8 @@ Tests and audits follow the [tenant failure and progress policy](../architecture
 
 Require local error isolation, correct access enforcement, terminal publication for required promises whose producer has exited or been bypassed, and request cancellation that stops entered tenant work, starts no new work, and lets the request job complete. Reject request-wide abort as a fallback for ordinary tenant errors. Do not require minimal failure latency, maximal partial results, or cancellation of every unnecessary producer in multiple-error scenarios.
 
+Operation cancellation is specified at the `Engine` API by [`OperationCancellationContract`](../../../api/src/testFixtures/kotlin/viaduct/engine/runtime/execution/OperationCancellationContract.kt), which `Engine2OperationCancellationContractTest` and, with field batching enabled, `Engine2BatchingOperationCancellationContractTest` run against Runtime2; add a scenario there when every engine must satisfy it. Runtime2-only cancellation tests cover what that contract's service-level harness cannot express: cancellation before task entry under controlled scheduling, a field batch that is provably queued when its request is cancelled, promises left pending and request-job completion, the caller-cancellation and future bridges, cancellation of cycle waits, and incremental publisher lifetime.
+
 ### Feature Contracts
 
 Shared contracts live in `src/test/kotlin/viaduct/engine/runtime2/contract`:

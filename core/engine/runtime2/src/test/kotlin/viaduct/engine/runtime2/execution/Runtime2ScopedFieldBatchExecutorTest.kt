@@ -15,13 +15,16 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.yield
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -90,6 +93,29 @@ class Runtime2ScopedFieldBatchExecutorTest {
             second.join()
             assertTrue(first.isCancelled)
             assertTrue(second.isCancelled)
+        }
+
+    @Test
+    fun `a batch queued when its request is cancelled is never dispatched`(): Unit =
+        withRequestScope { requestScope ->
+            val batchEntered = CompletableDeferred<Unit>()
+            val resolver = MockFieldBatchResolverExecutor(resolverId = "Query.value") { selectors, _ ->
+                batchEntered.complete(Unit)
+                selectors.associateWith { Result.success(it.arguments["id"]) }
+            }
+            val loader = FieldDataLoader(Runtime2ScopedFieldBatchExecutor(resolver))
+            val context = ContextMocks().engineExecutionContext
+            // The undispatched start returns once the key is queued. The queue is flushed only after this coroutine suspends.
+            val load = requestScope.async(start = CoroutineStart.UNDISPATCHED) { loader.loadByKey(selector("A"), context) }
+            assertFalse(load.isCompleted)
+
+            requestScope.cancel()
+            // The request job owns the queue workers and batch callbacks, so nothing can be dispatched once it completes.
+            requestScope.coroutineContext.job.join()
+
+            assertTrue(load.isCancelled)
+            // The wait catches a dispatch by a queue the request job does not own.
+            assertNull(withTimeoutOrNull(250) { batchEntered.await() })
         }
 
     @Test

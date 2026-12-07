@@ -6,21 +6,16 @@ import graphql.ExecutionResult
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
-import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.future.await
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertInstanceOf
 import org.junit.jupiter.api.Assertions.assertTrue
-import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
@@ -213,74 +208,13 @@ interface IncrementalExecutionContract {
             assertEquals(0, calls)
         }
     }
-
-    @Test
-    fun `cancelling execution before a result stops resolver work`() {
-        val started = CompletableDeferred<Unit>()
-        val cancelled = CompletableDeferred<Unit>()
-        runIncrementalTest(
-            incrementalModule {
-                started.complete(Unit)
-                try {
-                    awaitCancellation()
-                } finally {
-                    cancelled.complete(Unit)
-                }
-            }
-        ) { engine ->
-            val execution = launch { engine.execute(input("{ test }")) }
-            try {
-                started.await()
-                execution.cancelAndJoin()
-                cancelled.await()
-            } finally {
-                execution.cancelAndJoin()
-            }
-        }
-    }
-
-    @ParameterizedTest
-    @ValueSource(booleans = [false, true])
-    fun `cancelling an incremental result or its updates stops deferred work`(collectUpdates: Boolean) {
-        val started = CompletableDeferred<Unit>()
-        val cancelled = CompletableDeferred<Unit>()
-        runIncrementalTest(
-            incrementalModule {
-                started.complete(Unit)
-                try {
-                    awaitCancellation()
-                } finally {
-                    cancelled.complete(Unit)
-                }
-            }
-        ) { engine ->
-            assumeTrue(engine.supportsIncrementalExecution)
-            val result = assertInstanceOf(IncrementalExecutionResult::class.java, engine.execute(input("{ __typename ... @defer { test } }")))
-            try {
-                assertEquals(mapOf("__typename" to "Query"), result.getData())
-                assertTrue(result.hasNext)
-                started.await()
-                if (collectUpdates) {
-                    val collection = launch(start = CoroutineStart.UNDISPATCHED) {
-                        result.updates.collect()
-                    }
-                    collection.cancelAndJoin()
-                } else {
-                    result.cancel()
-                }
-                cancelled.await()
-            } finally {
-                result.cancel()
-            }
-        }
-    }
 }
 
 fun EngineTestModule.runIncrementalEngineTest(
     engine2Enabled: Boolean,
+    config: EngineConfiguration = EngineConfiguration.default,
     block: suspend CoroutineScope.(Engine) -> Unit,
 ) {
-    val config = EngineConfiguration.default
     runStandardViaductFeatureTest(engine2Enabled = engine2Enabled, engineConfig = config) {
         val selectedEngine = engine
         runBlocking {

@@ -89,7 +89,7 @@ class Runtime2CancellationTest {
     }
 
     @Test
-    fun `task-local cancellation crosses ordinary GraphQL completion`() =
+    fun `a CancellationException thrown by tenant code is a field error through ordinary GraphQL completion`() =
         runBlocking {
             forEachThreadCount { threadCount, coroutineContext ->
                 val result =
@@ -110,7 +110,7 @@ class Runtime2CancellationTest {
         }
 
     @Test
-    fun `task-local cancellation crosses deferred GraphQL completion`() =
+    fun `a CancellationException thrown by tenant code is a field error in a deferred payload`() =
         runBlocking {
             forEachThreadCount { threadCount, coroutineContext ->
                 val initial =

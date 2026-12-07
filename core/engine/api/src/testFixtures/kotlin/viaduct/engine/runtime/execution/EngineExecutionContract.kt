@@ -120,49 +120,6 @@ interface EngineExecutionContract : QueryExecutionContract {
     }
 
     @Test
-    fun `caller can cancel deferred work without collecting updates`() {
-        val started = CompletableDeferred<Unit>()
-        val release = CompletableDeferred<Unit>()
-        val cancelled = CompletableDeferred<Unit>()
-        EngineTestModule("extend type Query { value: Int }") {
-            field("Query" to "value") {
-                resolver {
-                    fn { _, _, _, _, _ ->
-                        started.complete(Unit)
-                        try {
-                            release.await()
-                            42
-                        } finally {
-                            cancelled.complete(Unit)
-                        }
-                    }
-                }
-            }
-        }.runContractTest {
-            runExecutionTest {
-                try {
-                    val result = assertInstanceOf(
-                        IncrementalExecutionResult::class.java,
-                        withTimeout(2_000) {
-                            engine.execute(ExecutionInput("{ ... @defer { value } }", requestContext = Any()))
-                        },
-                    )
-                    try {
-                        withTimeout(2_000) { started.await() }
-                        result.cancel()
-                        withTimeout(2_000) { cancelled.await() }
-                        assertFalse(release.isCompleted)
-                    } finally {
-                        result.cancel()
-                    }
-                } finally {
-                    release.complete(Unit)
-                }
-            }
-        }
-    }
-
-    @Test
     fun `execution waits for deferred fields when the request requires a complete result`() {
         val started = CompletableDeferred<Unit>()
         val release = CompletableDeferred<Unit>()

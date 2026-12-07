@@ -15,11 +15,6 @@ class Engine2EngineExecutionContractTest : EngineExecutionContract, Engine2Query
         super<EngineExecutionContract>.`instrumentation can add an extension without losing deferred results`()
     }
 
-    @Engine2Disabled(Engine2DisabledKind.TODO, "Incremental: Runtime2 does not return an incremental result to cancel")
-    override fun `caller can cancel deferred work without collecting updates`() {
-        super<EngineExecutionContract>.`caller can cancel deferred work without collecting updates`()
-    }
-
     // TODO: Incremental: Runtime2 does not deliver incremental results yet, so only the non-incremental value runs
     @ParameterizedTest
     @ValueSource(booleans = [false])
