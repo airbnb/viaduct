@@ -14,6 +14,7 @@ import viaduct.engine.api.parse.CachedDocumentParser
 import viaduct.errors.FrameworkException
 import viaduct.errors.TenantUsageException
 import viaduct.errors.handleFrameworkErrorsSuspend
+import viaduct.errors.resultOfTenantCallSuspend
 import viaduct.graphql.utils.SelectionsParserUtils
 import viaduct.java.api.globalid.GlobalID
 import viaduct.java.api.internal.InputBase
@@ -223,7 +224,7 @@ internal class JavaEngineContextDelegate(
             )
         val scope = coroutineScope
             ?: throw FrameworkException("$requireContextLabel requires a coroutineScope.")
-        return scope.future {
+        return scope.subqueryFuture {
             handleFrameworkErrorsSuspend(errorLabel) {
                 val typeName = rootTypeName(engineCtx)
                 val normalizedVariables = JavaTenantApiInputValueNormalizer.normalizeVariablesForEngine(variables, engineCtx)
@@ -244,4 +245,19 @@ internal class JavaEngineContextDelegate(
             }
         }
     }
+}
+
+private fun <T : Any> CoroutineScope.subqueryFuture(block: suspend () -> T): CompletableFuture<T> {
+    // Ordinary failures complete the Java future without failing the child coroutine.
+    val work = future { resultOfTenantCallSuspend(block = block) }
+    val result = CompletableFuture<T>()
+    work.whenComplete { outcome: Result<T>?, failure: Throwable? ->
+        if (failure != null) {
+            result.completeExceptionally(failure)
+        } else {
+            checkNotNull(outcome).fold(result::complete, result::completeExceptionally)
+        }
+    }
+    result.whenComplete { _, _ -> work.cancel(false) }
+    return result
 }

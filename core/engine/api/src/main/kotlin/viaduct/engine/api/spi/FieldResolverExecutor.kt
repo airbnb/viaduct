@@ -87,6 +87,11 @@ interface FieldResolverExecutor {
      * Resolves a list of selectors in a batch if isBatching is true.
      * If isBatching is false, it enforces the selectors list size to be 1.
      *
+     * The invocation waits for the subquery work it owns, including cleanup, before completing.
+     * Cancelling the invocation cancels that work. Nested work scheduled in an engine-owned scope
+     * follows that scope's lifetime. Recovering an ordinary subquery failure leaves the invocation
+     * active. Interruption and fatal JVM failures propagate out of the invocation.
+     *
      * @param selectors The inputs to resolve
      * @param context The batch execution context. Use `context.invocationContextFor(selector)`
      * for each selector's tenant context and nested execution; selectors may have different contexts.

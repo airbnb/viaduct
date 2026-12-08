@@ -2,8 +2,7 @@ package viaduct.java.runtime.bridge
 
 import graphql.language.FragmentDefinition
 import javax.inject.Provider
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.future.await
 import viaduct.engine.api.EngineExecutionContext
 import viaduct.engine.api.EngineObjectData
@@ -68,35 +67,35 @@ class NodeBatchResolverExecutorImpl(
         selectors: List<NodeResolverExecutor.Selector>,
         context: EngineExecutionContext,
         instrumentationContext: ResolverInstrumentationContext?,
-    ): Map<NodeResolverExecutor.Selector, Result<EngineObjectData>> {
-        val scope = CoroutineScope(currentCoroutineContext())
-        return executeNodeBatch(
-            selectors = selectors,
-            typeName = typeName,
-            inputFor = { selector ->
-                val invocationContext = context.invocationContextFor(selector)
-                NodeBatchContext<NodeExecutionContext<*>>(
-                    context = SimpleNodeExecutionContext(
-                        serializedId = selector.id,
-                        typeName = typeName,
-                        requestContext = invocationContext.requestContext,
-                        engineExecutionContext = invocationContext,
-                        coroutineScope = scope,
-                        grtPackagePrefix = grtPackagePrefix,
-                        knownFragments = knownFragments,
-                    ),
-                    internalID = invocationContext.globalIDCodec.deserialize(selector.id).localID,
-                )
-            },
-            invoke = { contexts ->
-                instrumentationContext?.run { instrumentation.onBatchResolverInvocation(metadata, contexts.size, state) }
-                resolver.invokeNodeBatchResolver(contexts).await()
-            },
-            unwrap = { selector, fieldValue ->
-                unwrap(fieldValue, context.invocationContextFor(selector))
-            },
-        )
-    }
+    ): Map<NodeResolverExecutor.Selector, Result<EngineObjectData>> =
+        coroutineScope {
+            executeNodeBatch(
+                selectors = selectors,
+                typeName = typeName,
+                inputFor = { selector ->
+                    val invocationContext = context.invocationContextFor(selector)
+                    NodeBatchContext<NodeExecutionContext<*>>(
+                        context = SimpleNodeExecutionContext(
+                            serializedId = selector.id,
+                            typeName = typeName,
+                            requestContext = invocationContext.requestContext,
+                            engineExecutionContext = invocationContext,
+                            coroutineScope = this,
+                            grtPackagePrefix = grtPackagePrefix,
+                            knownFragments = knownFragments,
+                        ),
+                        internalID = invocationContext.globalIDCodec.deserialize(selector.id).localID,
+                    )
+                },
+                invoke = { contexts ->
+                    instrumentationContext?.run { instrumentation.onBatchResolverInvocation(metadata, contexts.size, state) }
+                    resolver.invokeNodeBatchResolver(contexts).await()
+                },
+                unwrap = { selector, fieldValue ->
+                    unwrap(fieldValue, context.invocationContextFor(selector))
+                },
+            )
+        }
 
     private suspend fun unwrap(
         fieldValue: FieldValue<*>,

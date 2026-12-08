@@ -35,6 +35,24 @@ This layering provides:
 - Flexibility for advanced use cases (via `ResolveSelectionSetOptions`)
 - Clear separation of concerns (EEC handles validation and delegates to Engine)
 
+## Executor lifetime and failure propagation
+
+An invocation of a Java field or node executor owns the bridge coroutines behind its subquery
+futures. The executor waits for those coroutines and their cleanup before the invocation
+completes, even if the resolver has already produced a result. Cancelling the invocation cancels
+those coroutines.
+
+Kotlin exposes ordinary subquery failures as exceptions from the suspending call. Java exposes
+them through exceptional completion of the subquery future. Recovering a failure leaves the
+invocation and other batch items active. An item can also report the failure through its batch
+result. Interruption and fatal JVM failures follow the executor's propagation policy and fail the
+invocation.
+
+A successful `cancel()` on a future returned by Java `ctx.query()` marks the future as cancelled
+and requests cooperative cancellation of the bridge coroutine for that call. Cleanup can
+continue after `cancel()` returns. In Runtime2, the engine field task owns nested resolver work.
+Work already scheduled in that scope can continue while the request is active.
+
 ## When to Use Subqueries
 
 Typical use cases for `ctx.query()` / `ctx.mutation()`:

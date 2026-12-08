@@ -2,26 +2,150 @@ package viaduct.tenant.runtime.execution.subqueryexecution;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.Function;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import viaduct.api.testing.TestSchema;
 import viaduct.engine.SchemaFactory;
 import viaduct.java.api.annotations.Resolver;
+import viaduct.java.api.context.ResolverExecutionContext;
+import viaduct.java.api.resolvers.FieldValue;
 import viaduct.java.api.testing.ResolverTestBase;
 import viaduct.java.api.types.Arguments;
+import viaduct.java.api.types.GRT;
 import viaduct.tenant.runtime.execution.subqueryexecution.resolverbases.CalculatorResolvers;
 import viaduct.tenant.runtime.execution.subqueryexecution.resolverbases.ContainerResolvers;
 import viaduct.tenant.runtime.execution.subqueryexecution.resolverbases.Level1Resolvers;
 import viaduct.tenant.runtime.execution.subqueryexecution.resolverbases.Level2Resolvers;
 import viaduct.tenant.runtime.execution.subqueryexecution.resolverbases.MutationResolvers;
+import viaduct.tenant.runtime.execution.subqueryexecution.resolverbases.NodeResolvers;
 import viaduct.tenant.runtime.execution.subqueryexecution.resolverbases.QueryResolvers;
+import viaduct.tenant.runtime.execution.subqueryexecution.resolverbases.SubqueryItemResolvers;
 import viaduct.tenant.runtime.execution.subqueryexecution.resolverbases.UserResolvers;
 
 public class JavaSubqueryExecutionContractTest extends SubqueryExecutionContractTest {
 
   private static int counter = 0;
+
+  private static final GRT UNSUPPORTED_VARIABLE = new GRT() {};
+
+  private static CompletableFuture<String> subqueryValue(
+      ResolverExecutionContext ctx, String mode) {
+    return ctx.query(
+            "multiply(n: $n)",
+            SubqueryExecutionFixtures.queryVariables(mode, UNSUPPORTED_VARIABLE),
+            Query.class)
+        .thenApply(Query::getMultiplyOrThrow)
+        .handle((value, failure) -> SubqueryExecutionFixtures.queryValue(mode, value, failure));
+  }
+
+  private static <T> FieldValue<T> subqueryItemValue(T value, Throwable failure) {
+    if (failure == null) {
+      return FieldValue.ofValue(value);
+    }
+    return FieldValue.ofError(SubqueryExecutionFixtures.batchItemFailure(failure));
+  }
+
+  private static <C, T> CompletableFuture<Map<C, FieldValue<T>>> resolveBatch(
+      List<C> contexts, Function<C, CompletableFuture<FieldValue<T>>> resolveItem) {
+    Map<C, CompletableFuture<FieldValue<T>>> futures = new LinkedHashMap<>();
+    contexts.forEach(ctx -> futures.put(ctx, resolveItem.apply(ctx)));
+    return CompletableFuture.allOf(futures.values().toArray(CompletableFuture<?>[]::new))
+        .thenApply(
+            ignored -> {
+              Map<C, FieldValue<T>> results = new LinkedHashMap<>();
+              futures.forEach((ctx, future) -> results.put(ctx, future.join()));
+              return results;
+            });
+  }
+
+  @Resolver
+  public static class RecoverSubqueryResolver extends QueryResolvers.RecoverSubquery {
+    @Override
+    public CompletableFuture<String> resolve(QueryResolvers.RecoverSubquery.Context ctx) {
+      return subqueryValue(ctx, SubqueryExecutionFixtures.RECOVER);
+    }
+  }
+
+  @Resolver
+  public static class RecoverUnboundSubqueryResolver extends QueryResolvers.RecoverUnboundSubquery {
+    @Override
+    public CompletableFuture<String> resolve(QueryResolvers.RecoverUnboundSubquery.Context ctx) {
+      return ctx.query("multiply(n: $n)", Map.of(), Query.class)
+          .handle((value, failure) -> SubqueryExecutionFixtures.recoverUnboundVariable(failure));
+    }
+  }
+
+  @Resolver
+  public static class RecoverSubmutationResolver extends MutationResolvers.RecoverSubmutation {
+    @Override
+    public CompletableFuture<String> resolve(MutationResolvers.RecoverSubmutation.Context ctx) {
+      return ctx.mutation(
+              "mutationWithVariables(multiplier: $n)",
+              SubqueryExecutionFixtures.getFailingMutationVariables())
+          .thenApply(Mutation::getMutationWithVariablesOrThrow)
+          .handle((value, failure) -> SubqueryExecutionFixtures.recoverMutationFailure(failure));
+    }
+  }
+
+  @Resolver
+  public static class SubqueryItemsResolver extends QueryResolvers.SubqueryItems {
+    @Override
+    public CompletableFuture<List<SubqueryItem>> resolve(QueryResolvers.SubqueryItems.Context ctx) {
+      return CompletableFuture.completedFuture(
+          SubqueryExecutionFixtures.getBatchModes().stream()
+              .map(mode -> SubqueryItem.builder(ctx).mode(mode).build())
+              .toList());
+    }
+  }
+
+  @Resolver(objectValueFragment = "fragment _ on SubqueryItem { mode }")
+  public static class BatchSubqueryResolver extends SubqueryItemResolvers.Value {
+    @Override
+    public CompletableFuture<Map<SubqueryItemResolvers.Value.Context, FieldValue<String>>>
+        batchResolveWithErrors(List<SubqueryItemResolvers.Value.Context> contexts) {
+      return resolveBatch(
+          contexts,
+          ctx ->
+              subqueryValue(ctx, ctx.getObjectValue().getModeOrThrow())
+                  .thenApply(
+                      value -> SubqueryExecutionFixtures.fieldBatchValue(value, contexts.size()))
+                  .handle(JavaSubqueryExecutionContractTest::subqueryItemValue));
+    }
+  }
+
+  @Resolver
+  public static class SubqueryNodeResolver extends NodeResolvers.SubqueryNode {
+    @Override
+    public CompletableFuture<SubqueryNode> resolve(NodeResolvers.SubqueryNode.Context ctx) {
+      return subqueryValue(ctx, ctx.getId().getInternalID())
+          .thenApply(value -> SubqueryNode.builder(ctx).value(value).build());
+    }
+  }
+
+  @Resolver
+  public static class BatchedSubqueryNodeResolver extends NodeResolvers.BatchedSubqueryNode {
+    @Override
+    public CompletableFuture<
+            Map<NodeResolvers.BatchedSubqueryNode.Context, FieldValue<BatchedSubqueryNode>>>
+        batchResolve(List<NodeResolvers.BatchedSubqueryNode.Context> contexts) {
+      return resolveBatch(
+          contexts,
+          ctx ->
+              subqueryValue(ctx, ctx.getId().getInternalID())
+                  .thenApply(
+                      value ->
+                          BatchedSubqueryNode.builder(ctx)
+                              .value(
+                                  SubqueryExecutionFixtures.nodeBatchValue(value, contexts.size()))
+                              .build())
+                  .handle(JavaSubqueryExecutionContractTest::subqueryItemValue));
+    }
+  }
 
   @Test
   void isolatedMutationUsesGeneratedAdapter() {
@@ -173,6 +297,7 @@ public class JavaSubqueryExecutionContractTest extends SubqueryExecutionContract
     @Override
     public CompletableFuture<Integer> resolve(MutationResolvers.MutationWithVariables.Context ctx) {
       int multiplier = ctx.getArguments().getMultiplier();
+      SubqueryExecutionFixtures.validateMutationMultiplier(multiplier);
       return ctx.mutation("incrementCounter")
           .thenApply(
               m -> {

@@ -3,16 +3,20 @@
 package viaduct.tenant.runtime.execution.subqueryexecution
 
 import org.junit.jupiter.api.BeforeEach
+import viaduct.api.FieldValue
 import viaduct.api.documents.GraphQLOperation
 import viaduct.api.documents.MutationFromAnnotation
 import viaduct.api.documents.QueryFromAnnotation
 import viaduct.api.resolver.Resolver
+import viaduct.api.types.GRT
 import viaduct.tenant.runtime.execution.subqueryexecution.resolverbases.CalculatorResolvers
 import viaduct.tenant.runtime.execution.subqueryexecution.resolverbases.ContainerResolvers
 import viaduct.tenant.runtime.execution.subqueryexecution.resolverbases.Level1Resolvers
 import viaduct.tenant.runtime.execution.subqueryexecution.resolverbases.Level2Resolvers
 import viaduct.tenant.runtime.execution.subqueryexecution.resolverbases.MutationResolvers
+import viaduct.tenant.runtime.execution.subqueryexecution.resolverbases.NodeResolvers
 import viaduct.tenant.runtime.execution.subqueryexecution.resolverbases.QueryResolvers
+import viaduct.tenant.runtime.execution.subqueryexecution.resolverbases.SubqueryItemResolvers
 import viaduct.tenant.runtime.execution.subqueryexecution.resolverbases.UserResolvers
 
 @GraphQLOperation("mutation { incrementCounter }")
@@ -33,9 +37,89 @@ object BaseValueQuery : QueryFromAnnotation()
 @GraphQLOperation("query(\$n: Int!) { multiply(n: \$n) }")
 object MultiplyQuery : QueryFromAnnotation()
 
+@GraphQLOperation("mutation(\$n: Int!) { mutationWithVariables(multiplier: \$n) }")
+object MutationWithMultiplier : MutationFromAnnotation()
+
+private object UnsupportedVariable : GRT
+
+private suspend fun subqueryValue(
+    mode: String,
+    query: suspend (Map<String, Any?>) -> Query,
+): String {
+    val result = runCatching {
+        query(SubqueryExecutionFixtures.queryVariables(mode, UnsupportedVariable)).getMultiplyOrThrow()
+    }
+    return SubqueryExecutionFixtures.queryValue(mode, result.getOrNull(), result.exceptionOrNull())
+}
+
+private inline fun <T> subqueryItemValue(resolve: () -> T): FieldValue<T> =
+    runCatching(resolve).fold(
+        onSuccess = { FieldValue.ofValue(it) },
+        onFailure = { FieldValue.ofError(SubqueryExecutionFixtures.batchItemFailure(it)) },
+    )
+
 class KotlinSubqueryExecutionContractTest : SubqueryExecutionContractTest() {
     companion object {
         var counter = 0
+    }
+
+    @Resolver
+    class RecoverSubqueryResolver : QueryResolvers.RecoverSubquery() {
+        override suspend fun resolve(ctx: Context): String = subqueryValue(SubqueryExecutionFixtures.RECOVER) { ctx.query(MultiplyQuery, it) }
+    }
+
+    @Resolver
+    class RecoverUnboundSubqueryResolver : QueryResolvers.RecoverUnboundSubquery() {
+        override suspend fun resolve(ctx: Context): String {
+            val result = runCatching { ctx.query(MultiplyQuery, emptyMap()) }
+            return SubqueryExecutionFixtures.recoverUnboundVariable(result.exceptionOrNull())
+        }
+    }
+
+    @Resolver
+    class RecoverSubmutationResolver : MutationResolvers.RecoverSubmutation() {
+        override suspend fun resolve(ctx: Context): String {
+            val result = runCatching {
+                ctx.mutation(MutationWithMultiplier, SubqueryExecutionFixtures.failingMutationVariables).getMutationWithVariablesOrThrow()
+            }
+            return SubqueryExecutionFixtures.recoverMutationFailure(result.exceptionOrNull())
+        }
+    }
+
+    @Resolver
+    class SubqueryItemsResolver : QueryResolvers.SubqueryItems() {
+        override suspend fun resolve(ctx: Context): List<SubqueryItem> = SubqueryExecutionFixtures.batchModes.map { SubqueryItem.Builder(ctx).mode(it).build() }
+    }
+
+    @Resolver(objectValueFragment = "fragment _ on SubqueryItem { mode }")
+    class BatchSubqueryResolver : SubqueryItemResolvers.Value() {
+        override suspend fun batchResolve(contexts: List<Context>): List<FieldValue<String>> =
+            contexts.map { ctx ->
+                subqueryItemValue {
+                    val mode = checkNotNull(ctx.getObjectValue().getModeOrThrow())
+                    val value = subqueryValue(mode) { ctx.query(MultiplyQuery, it) }
+                    SubqueryExecutionFixtures.fieldBatchValue(value, contexts.size)
+                }
+            }
+    }
+
+    @Resolver
+    class SubqueryNodeResolver : NodeResolvers.SubqueryNode() {
+        override suspend fun resolve(ctx: Context): SubqueryNode = SubqueryNode.Builder(ctx).id(ctx.id).value(subqueryValue(ctx.id.internalID) { ctx.query(MultiplyQuery, it) as Query }).build()
+    }
+
+    @Resolver
+    class BatchedSubqueryNodeResolver : NodeResolvers.BatchedSubqueryNode() {
+        override suspend fun batchResolve(contexts: List<Context>): Map<Context, FieldValue<BatchedSubqueryNode>> =
+            contexts.associateWith { ctx ->
+                subqueryItemValue {
+                    val value = subqueryValue(ctx.id.internalID) { ctx.query(MultiplyQuery, it) as Query }
+                    BatchedSubqueryNode.Builder(ctx)
+                        .id(ctx.id)
+                        .value(SubqueryExecutionFixtures.nodeBatchValue(value, contexts.size))
+                        .build()
+                }
+            }
     }
 
     @BeforeEach
@@ -200,6 +284,7 @@ class KotlinSubqueryExecutionContractTest : SubqueryExecutionContractTest() {
     class Mutation_MutationWithVariablesResolver : MutationResolvers.MutationWithVariables() {
         override suspend fun resolve(ctx: Context): Int {
             val multiplier = ctx.arguments.multiplier
+            SubqueryExecutionFixtures.validateMutationMultiplier(multiplier)
             val mutationResult = ctx.mutation(IncrementCounterMutation)
             val counterValue = mutationResult.getIncrementCounterOrThrow() ?: 0
             return counterValue * multiplier

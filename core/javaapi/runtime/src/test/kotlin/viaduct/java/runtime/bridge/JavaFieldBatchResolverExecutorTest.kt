@@ -14,6 +14,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.future.await
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertInstanceOf
@@ -36,6 +37,25 @@ import viaduct.java.api.types.NodeCompositeOutput
 import viaduct.service.api.spi.GlobalIDCodec
 
 class JavaFieldBatchResolverExecutorTest {
+    @Test
+    fun `a handled subquery failure leaves the batch owner active`(): Unit =
+        runTest {
+            val executor = executor { contexts ->
+                val failed = contexts[0].query("value", SubqueryResult::class.java)
+                failed.handle { _, error ->
+                    mapOf(contexts[0] to FieldValue.ofValue(error?.cause?.message ?: error?.message))
+                }
+            }
+            val selector = selectors(1).single()
+
+            for (failure in listOf(IllegalStateException("query failed"), AssertionError("query assertion"))) {
+                val result = executor.batchResolve(listOf(selector), subqueryContext { throw failure })
+
+                assertEquals(failure.message, result.getValue(selector).getOrThrow())
+                assertTrue(currentCoroutineContext().isActive)
+            }
+        }
+
     @Test
     fun `batched typed ID result uses the execution codec`(): Unit =
         runBlocking {

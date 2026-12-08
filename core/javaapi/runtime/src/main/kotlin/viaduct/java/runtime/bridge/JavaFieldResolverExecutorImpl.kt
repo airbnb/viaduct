@@ -4,8 +4,7 @@ import graphql.language.FragmentDefinition
 import graphql.schema.GraphQLInputObjectType
 import graphql.schema.GraphQLSchema
 import javax.inject.Provider
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.future.await
 import viaduct.engine.api.EngineExecutionContext
 import viaduct.engine.api.RequiredSelectionSet
@@ -86,43 +85,42 @@ class JavaFieldResolverExecutorImpl(
     private suspend fun resolveOne(
         selector: FieldResolverExecutor.Selector,
         context: EngineExecutionContext,
-    ): Any? {
-        // ── Framework→Tenant boundary: context setup ──
-        // Per-request InternalContext attached to GRTs and propagated to nested GRTs.
-        val internalContext = buildInternalContext(context, grtPackagePrefix)
-        val arguments = handleFrameworkErrors("$resolverId: createArguments") {
-            createArguments(selector.arguments, internalContext)
-        }
-        val objectValue = handleFrameworkErrorsSuspend("$resolverId: createObjectValue") {
-            createObjectValue(selector, internalContext)
-        }
-        val queryValue = handleFrameworkErrorsSuspend("$resolverId: createQueryValue") {
-            createQueryValue(selector, internalContext)
-        }
-        val scope = CoroutineScope(currentCoroutineContext())
+    ): Any? =
+        coroutineScope {
+            // ── Framework→Tenant boundary: context setup ──
+            // Per-request InternalContext attached to GRTs and propagated to nested GRTs.
+            val internalContext = buildInternalContext(context, grtPackagePrefix)
+            val arguments = handleFrameworkErrors("$resolverId: createArguments") {
+                createArguments(selector.arguments, internalContext)
+            }
+            val objectValue = handleFrameworkErrorsSuspend("$resolverId: createObjectValue") {
+                createObjectValue(selector, internalContext)
+            }
+            val queryValue = handleFrameworkErrorsSuspend("$resolverId: createQueryValue") {
+                createQueryValue(selector, internalContext)
+            }
+            val javaContext = SimpleFieldExecutionContext(
+                requestContext = context.requestContext,
+                arguments = arguments,
+                objectValue = objectValue,
+                queryValue = queryValue,
+                engineExecutionContext = context,
+                coroutineScope = this,
+                grtPackagePrefix = grtPackagePrefix,
+                knownFragments = knownFragments,
+                canExecuteMutations = canExecuteMutations,
+            )
 
-        val javaContext = SimpleFieldExecutionContext(
-            requestContext = context.requestContext,
-            arguments = arguments,
-            objectValue = objectValue,
-            queryValue = queryValue,
-            engineExecutionContext = context,
-            coroutineScope = scope,
-            grtPackagePrefix = grtPackagePrefix,
-            knownFragments = knownFragments,
-            canExecuteMutations = canExecuteMutations,
-        )
+            // ── Tenant→Framework boundary: resolver call ──
+            val result = handleTenantErrorsSuspend(resolverId) {
+                resolver.get().invokeFieldResolver(javaContext).await()
+            }
 
-        // ── Tenant→Framework boundary: resolver call ──
-        val result = handleTenantErrorsSuspend(resolverId) {
-            resolver.get().invokeFieldResolver(javaContext).await()
+            // ── Framework→Tenant boundary: result conversion ──
+            handleFrameworkErrors("$resolverId: convertResult") {
+                convertResult(result, graphqlSchema, context.globalIDCodec)
+            }
         }
-
-        // ── Framework→Tenant boundary: result conversion ──
-        return handleFrameworkErrors("$resolverId: convertResult") {
-            convertResult(result, graphqlSchema, context.globalIDCodec)
-        }
-    }
 
     /**
      * Creates a typed Java query root object from the engine's sync query value getter.

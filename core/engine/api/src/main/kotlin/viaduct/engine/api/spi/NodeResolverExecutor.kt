@@ -45,6 +45,11 @@ interface NodeResolverExecutor {
     /**
      * Executes the tenant-written resolver function, and unwraps
      * the result into a map of `Result<EngineObjectData>`.
+     *
+     * The invocation waits for the subquery work it owns, including cleanup, before completing.
+     * Cancelling the invocation cancels that work. Nested work scheduled in an engine-owned scope
+     * follows that scope's lifetime. Recovering an ordinary subquery failure leaves the invocation
+     * active. Interruption and fatal JVM failures propagate out of the invocation.
      */
     suspend fun resolve(
         selectors: List<Selector>,

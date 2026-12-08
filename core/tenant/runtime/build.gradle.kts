@@ -62,8 +62,10 @@ dependencies {
     implementation(libs.viaduct.shared.apiannotations)
 
     testFixturesCompileOnly(libs.junit)
+    testFixturesApi(libs.junit.params)
     testFixturesImplementation(libs.assertj.core)
     testFixturesImplementation(libs.viaduct.engine.api)
+    testFixturesImplementation(libs.viaduct.errors)
     testFixturesImplementation(testFixtures(libs.viaduct.shared.graphql))
     testFixturesImplementation(testFixtures(libs.viaduct.service.api))
     testFixturesImplementation(libs.viaduct.service.runtime)

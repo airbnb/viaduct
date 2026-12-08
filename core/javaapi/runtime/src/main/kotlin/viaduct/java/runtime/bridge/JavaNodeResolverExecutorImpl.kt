@@ -2,8 +2,7 @@ package viaduct.java.runtime.bridge
 
 import graphql.language.FragmentDefinition
 import javax.inject.Provider
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.future.await
 import viaduct.engine.api.EngineExecutionContext
 import viaduct.engine.api.EngineObjectData
@@ -56,24 +55,24 @@ class JavaNodeResolverExecutorImpl(
     private suspend fun resolveOne(
         selector: NodeResolverExecutor.Selector,
         context: EngineExecutionContext,
-    ): EngineObjectData {
-        val scope = CoroutineScope(currentCoroutineContext())
-        val javaContext = SimpleNodeExecutionContext(
-            serializedId = selector.id,
-            typeName = typeName,
-            requestContext = context.requestContext,
-            engineExecutionContext = context,
-            coroutineScope = scope,
-            grtPackagePrefix = grtPackagePrefix,
-            knownFragments = knownFragments,
-        )
+    ): EngineObjectData =
+        coroutineScope {
+            val javaContext = SimpleNodeExecutionContext(
+                serializedId = selector.id,
+                typeName = typeName,
+                requestContext = context.requestContext,
+                engineExecutionContext = context,
+                coroutineScope = this,
+                grtPackagePrefix = grtPackagePrefix,
+                knownFragments = knownFragments,
+            )
 
-        val result = handleTenantErrorsSuspend(typeName) {
-            resolver.get().invokeNodeResolver(javaContext).await()
+            val result = handleTenantErrorsSuspend(typeName) {
+                resolver.get().invokeNodeResolver(javaContext).await()
+            }
+
+            unwrapNodeResult(result, context)
         }
-
-        return unwrapNodeResult(result, context)
-    }
 
     private fun unwrapNodeResult(
         result: Any?,

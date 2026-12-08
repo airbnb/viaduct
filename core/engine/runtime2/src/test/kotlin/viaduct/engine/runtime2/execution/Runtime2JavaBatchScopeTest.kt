@@ -45,7 +45,7 @@ class Runtime2JavaBatchScopeTest {
 
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
-    fun `handling one subquery failure preserves the other batch item`(): Unit =
+    fun `handling one subquery failure preserves the other batch item without a supervisor wrapper`(): Unit =
         runTest {
             val failure = TenantResolverException(IllegalStateException("query failed"), "Query.empty")
             val success = queryResult(empty = 42)
@@ -118,7 +118,7 @@ class Runtime2JavaBatchScopeTest {
             }
         }
         val executor = FieldBatchResolverExecutorImpl(Provider { resolver }, "Query.batch", "Query.batch")
-        val loader = FieldDataLoader(Runtime2ScopedFieldBatchExecutor(executor))
+        val loader = FieldDataLoader(executor)
         val requestJob = Job()
         val dispatcher = NextTickDispatcher(
             StandardTestDispatcher(testScheduler),

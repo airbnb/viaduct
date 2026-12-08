@@ -4,8 +4,7 @@ import graphql.language.FragmentDefinition
 import graphql.schema.GraphQLInputObjectType
 import graphql.schema.GraphQLSchema
 import javax.inject.Provider
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.future.await
 import viaduct.engine.api.EngineExecutionContext
 import viaduct.engine.api.RequiredSelectionSet
@@ -59,56 +58,55 @@ class FieldBatchResolverExecutorImpl(
         selectors: List<FieldResolverExecutor.Selector>,
         context: EngineExecutionContext,
         instrumentationContext: ResolverInstrumentationContext?,
-    ): Map<FieldResolverExecutor.Selector, Result<Any?>> {
-        val scope = CoroutineScope(currentCoroutineContext())
+    ): Map<FieldResolverExecutor.Selector, Result<Any?>> =
+        coroutineScope {
+            // Per-request InternalContext attached to GRTs and propagated to nested GRTs.
+            val internalContext = buildInternalContext(context, grtPackagePrefix)
 
-        // Per-request InternalContext attached to GRTs and propagated to nested GRTs.
-        val internalContext = buildInternalContext(context, grtPackagePrefix)
-
-        // Build one typed context per selector
-        val javaContexts: List<FieldExecutionContext<*, *, *, *>> = selectors.map { selector ->
-            val invocationContext = context.invocationContextFor(selector)
-            val arguments = handleFrameworkErrors("$resolverId: createArguments") {
-                createArguments(selector.arguments, internalContext)
-            }
-            val objectValue = handleFrameworkErrorsSuspend("$resolverId: createObjectValue") {
-                createObjectValue(selector, internalContext)
-            }
-            val queryValue = handleFrameworkErrorsSuspend("$resolverId: createQueryValue") {
-                createQueryValue(selector, internalContext)
-            }
-            SimpleFieldExecutionContext(
-                requestContext = invocationContext.requestContext,
-                arguments = arguments,
-                objectValue = objectValue,
-                queryValue = queryValue,
-                engineExecutionContext = invocationContext,
-                coroutineScope = scope,
-                grtPackagePrefix = grtPackagePrefix,
-                knownFragments = knownFragments,
-            )
-        }
-
-        val results: Map<FieldExecutionContext<*, *, *, *>, *> = handleTenantErrorsSuspend(resolverId) {
-            val batchResolver = resolver.get()
-            instrumentationContext?.run { instrumentation.onBatchResolverInvocation(metadata, javaContexts.size, state) }
-            val results = batchResolver.invokeFieldBatchResolverWithErrors(javaContexts).await()
-                ?: throw TenantUsageException("batchResolve for $resolverId returned a null map")
-            if (results.size != selectors.size) {
-                throw TenantUsageException(
-                    "batchResolve for $resolverId was given ${selectors.size} contexts but returned ${results.size} entries"
+            // Build one typed context per selector
+            val javaContexts: List<FieldExecutionContext<*, *, *, *>> = selectors.map { selector ->
+                val invocationContext = context.invocationContextFor(selector)
+                val arguments = handleFrameworkErrors("$resolverId: createArguments") {
+                    createArguments(selector.arguments, internalContext)
+                }
+                val objectValue = handleFrameworkErrorsSuspend("$resolverId: createObjectValue") {
+                    createObjectValue(selector, internalContext)
+                }
+                val queryValue = handleFrameworkErrorsSuspend("$resolverId: createQueryValue") {
+                    createQueryValue(selector, internalContext)
+                }
+                SimpleFieldExecutionContext(
+                    requestContext = invocationContext.requestContext,
+                    arguments = arguments,
+                    objectValue = objectValue,
+                    queryValue = queryValue,
+                    engineExecutionContext = invocationContext,
+                    coroutineScope = this,
+                    grtPackagePrefix = grtPackagePrefix,
+                    knownFragments = knownFragments,
                 )
             }
-            if (javaContexts.any { !results.containsKey(it) }) {
-                throw TenantUsageException("batchResolve for $resolverId returned a context that was not in the input context list")
-            }
-            results
-        }
 
-        return selectors.zip(javaContexts).associate { (selector, javaContext) ->
-            selector to unwrap(results[javaContext], context)
+            val results: Map<FieldExecutionContext<*, *, *, *>, *> = handleTenantErrorsSuspend(resolverId) {
+                val batchResolver = resolver.get()
+                instrumentationContext?.run { instrumentation.onBatchResolverInvocation(metadata, javaContexts.size, state) }
+                val results = batchResolver.invokeFieldBatchResolverWithErrors(javaContexts).await()
+                    ?: throw TenantUsageException("batchResolve for $resolverId returned a null map")
+                if (results.size != selectors.size) {
+                    throw TenantUsageException(
+                        "batchResolve for $resolverId was given ${selectors.size} contexts but returned ${results.size} entries"
+                    )
+                }
+                if (javaContexts.any { !results.containsKey(it) }) {
+                    throw TenantUsageException("batchResolve for $resolverId returned a context that was not in the input context list")
+                }
+                results
+            }
+
+            selectors.zip(javaContexts).associate { (selector, javaContext) ->
+                selector to unwrap(results[javaContext], context)
+            }
         }
-    }
 
     private suspend fun unwrap(
         fieldValue: Any?,
