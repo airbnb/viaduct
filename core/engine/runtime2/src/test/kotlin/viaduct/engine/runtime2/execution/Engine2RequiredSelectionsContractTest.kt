@@ -32,7 +32,10 @@ class Engine2RequiredSelectionsContractTest : RequiredSelectionsContract, Engine
         super<RequiredSelectionsContract>.`selective required selection is resolved independently from client query selection`()
     }
 
-    @Engine2Disabled(Engine2DisabledKind.TODO, "ParentFld")
+    @Engine2Disabled(
+        Engine2DisabledKind.NA,
+        "Passes a resolver-argument variable to a field beneath @parent; runtime2 deliberately rejects variables beneath parent selections"
+    )
     override fun `parent field with resolver argument variables runs child plan`() {
         super<RequiredSelectionsContract>.`parent field with resolver argument variables runs child plan`()
     }
