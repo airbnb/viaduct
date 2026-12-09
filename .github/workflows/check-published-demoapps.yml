@@ -12,6 +12,11 @@ on:
         required: false
         default: false
         type: boolean
+      use_dependency_mirror:
+        description: "Resolve through the CodeArtifact dependency mirror instead of Maven Central and the Gradle Plugin Portal"
+        required: false
+        default: true
+        type: boolean
   workflow_call:
     inputs:
       ref:
@@ -21,9 +26,14 @@ on:
         required: false
         default: false
         type: boolean
+      use_dependency_mirror:
+        required: false
+        default: true
+        type: boolean
 
 permissions:
   contents: read
+  id-token: write
 
 concurrency:
   group: check-demoapps-${{ inputs.ref }}
@@ -37,7 +47,21 @@ jobs:
       matrix:
         demoapp: [cli-starter, jetty-starter, ktor-starter, micronaut-starter, starwars]
     name: Test ${{ matrix.demoapp }}
+    env:
+      VIADUCT_DEPENDENCY_MIRROR_ROLE_ARN: ${{ vars.VIADUCT_DEPENDENCY_MIRROR_ROLE_ARN }}
     steps:
+      - uses: actions/checkout@v6
+        if: inputs.use_dependency_mirror
+        with:
+          path: tooling
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - name: Configure dependency mirror
+        if: inputs.use_dependency_mirror
+        run: bash tooling/.github/scripts/configure-dependency-mirror.sh
+        shell: bash
+
       - name: Clone standalone repo
         env:
           REF: ${{ inputs.ref }}
@@ -67,7 +91,7 @@ jobs:
           gradle_opts+=" -Dorg.gradle.project.org.gradle.java.installations.fromEnv=JAVA_HOME_17_X64,JAVA_HOME_21_X64"
           echo "GRADLE_OPTS=$gradle_opts" >> "$GITHUB_ENV"
 
-      - uses: gradle/actions/setup-gradle@v5
+      - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c  # v5
 
       - name: Test ${{ matrix.demoapp }}
         working-directory: app

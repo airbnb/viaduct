@@ -180,6 +180,7 @@ jobs:
     with:
       ref: ${{ needs.push-demoapps.outputs.destination_branch }}
       use_snapshot_repo: ${{ needs.preflight.outputs.is_final != 'true' }}
+      use_dependency_mirror: false
 
   # ---------------------------------------------------------------------------
   # Create tag and publish GitHub release
