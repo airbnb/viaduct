@@ -91,6 +91,42 @@ import viaduct.service.api.spi.mocks.MockFlagManager
  */
 class SelectiveFieldExecutionContractTest : SelectiveFieldExecutionContract, Engine1QueryExecutionContract {
     @Test
+    fun `selective field read by a child resolver is materialized twice`() {
+        val fooResolverCalls = AtomicInteger()
+
+        runSelectiveFieldReadByChildResolver(fooResolverCalls = fooResolverCalls)
+
+        assertEquals(2, fooResolverCalls.get())
+    }
+
+    @Test
+    fun `selective field denied by its field checker is materialized twice`() {
+        val fooResolverCalls = AtomicInteger()
+
+        runSelectiveFieldDeniedByFieldChecker(fooResolverCalls = fooResolverCalls)
+
+        assertEquals(2, fooResolverCalls.get())
+    }
+
+    @Test
+    fun `selective source read by a type checker is materialized twice`() {
+        val fooResolverCalls = AtomicInteger()
+
+        runTypeCheckerReadingSelectiveSource(fooResolverCalls = fooResolverCalls)
+
+        assertEquals(2, fooResolverCalls.get())
+    }
+
+    @Test
+    fun `selective field read by its field checker is materialized twice`() {
+        val fooResolverCalls = AtomicInteger()
+
+        runFieldCheckerReadingSelectiveField(fooResolverCalls = fooResolverCalls)
+
+        assertEquals(2, fooResolverCalls.get())
+    }
+
+    @Test
     fun `later selective field failures preserve embedder error classification`() {
         val failure = NullPointerException("resolver failed")
         val calls = AtomicInteger()

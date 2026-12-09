@@ -98,16 +98,6 @@ class Engine2RequiredSelectionsContractTest : RequiredSelectionsContract, Engine
         super<RequiredSelectionsContract>.`sibling cyclic required selections keep direct materializations during execution`()
     }
 
-    @Engine2Disabled(Engine2DisabledKind.TODO, "AccessChk")
-    override fun `selective query field resolves matching resolver and checker selections independently`() {
-        super<RequiredSelectionsContract>.`selective query field resolves matching resolver and checker selections independently`()
-    }
-
-    @Engine2Disabled(Engine2DisabledKind.TODO, "AccessChk")
-    override fun `selective required selection resolves resolver and type checker selections independently`() {
-        super<RequiredSelectionsContract>.`selective required selection resolves resolver and type checker selections independently`()
-    }
-
     @Engine2Disabled(
         Engine2DisabledKind.ALT,
         "Production expects alias-shaped required-selection demand to execute Query.bar twice; runtime2 intentionally coalesces it into one resolver application"

@@ -1,6 +1,9 @@
 package viaduct.engine.runtime.execution
 
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import viaduct.engine.api.mocks.EngineTestModule
@@ -38,5 +41,27 @@ class RequiredSelectionsContractTest : RequiredSelectionsContract, Engine1QueryE
                 }
             }.runFeatureTest { }
         }
+    }
+
+    @Test
+    fun `selective query field resolves operation and required selections in separate calls`() {
+        val detailsCount = AtomicInteger()
+        val detailsSelections = ConcurrentHashMap.newKeySet<String>()
+
+        runSelectiveQueryFieldWithResolverAndCheckerSelections(detailsCount = detailsCount, detailsSelections = detailsSelections)
+
+        assertEquals(2, detailsCount.get())
+        assertEquals(setOf("a", "b"), detailsSelections)
+    }
+
+    @Test
+    fun `selective required selection resolves operation and required selections in separate calls`() {
+        val detailsCount = AtomicInteger()
+        val detailsSelections = ConcurrentHashMap.newKeySet<String>()
+
+        runSelectiveRequiredSelectionWithResolverAndTypeCheckerSelections(detailsCount = detailsCount, detailsSelections = detailsSelections)
+
+        assertEquals(2, detailsCount.get())
+        assertEquals(setOf("a", "b"), detailsSelections)
     }
 }

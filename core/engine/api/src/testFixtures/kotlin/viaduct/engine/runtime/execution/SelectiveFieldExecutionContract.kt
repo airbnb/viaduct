@@ -2,6 +2,7 @@ package viaduct.engine.runtime.execution
 
 import graphql.execution.DataFetcherResult
 import graphql.execution.instrumentation.parameters.InstrumentationFieldFetchParameters
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
@@ -2710,10 +2711,18 @@ interface SelectiveFieldExecutionContract : QueryExecutionContract {
     }
 
     @Test
-    fun `selective field materialization reuses field checker`() {
+    fun `field checker runs once for a selective field read by a child resolver`() {
         val fooCheckerCalls = AtomicInteger()
-        val fooResolverCalls = AtomicInteger()
 
+        runSelectiveFieldReadByChildResolver(fooCheckerCalls = fooCheckerCalls)
+
+        assertEquals(1, fooCheckerCalls.get())
+    }
+
+    fun runSelectiveFieldReadByChildResolver(
+        fooCheckerCalls: AtomicInteger = AtomicInteger(),
+        fooResolverCalls: AtomicInteger = AtomicInteger(),
+    ) {
         MockTenantModuleBootstrapper(
             """
                 extend type Query { foo: Foo }
@@ -2755,16 +2764,21 @@ interface SelectiveFieldExecutionContract : QueryExecutionContract {
             withTimeout("{foo { x } }")
                 .assertJson("{data: {foo: {x: 6}}}")
         }
-
-        assertEquals(1, fooCheckerCalls.get())
-        assertEquals(2, fooResolverCalls.get())
     }
 
     @Test
-    fun `field checker failure after selective materialization is reported`() {
+    fun `field checker denial of a selective field is reported`() {
         val fooCheckerCalls = AtomicInteger()
-        val fooResolverCalls = AtomicInteger()
 
+        runSelectiveFieldDeniedByFieldChecker(fooCheckerCalls = fooCheckerCalls)
+
+        assertEquals(1, fooCheckerCalls.get())
+    }
+
+    fun runSelectiveFieldDeniedByFieldChecker(
+        fooCheckerCalls: AtomicInteger = AtomicInteger(),
+        fooResolverCalls: AtomicInteger = AtomicInteger(),
+    ) {
         MockTenantModuleBootstrapper(
             """
                 extend type Query { foo: Foo }
@@ -2813,16 +2827,24 @@ interface SelectiveFieldExecutionContract : QueryExecutionContract {
                 )
             }
         }
-
-        assertEquals(1, fooCheckerCalls.get())
-        assertEquals(2, fooResolverCalls.get())
     }
 
     @Test
     fun `type checker reads multiple fields from selective source`() {
-        val fooCalls = AtomicInteger()
         val fooCheckerCalls = AtomicInteger()
+        val checkedFields = ConcurrentHashMap<String, Int>()
 
+        runTypeCheckerReadingSelectiveSource(fooCheckerCalls = fooCheckerCalls, checkedFields = checkedFields)
+
+        assertEquals(mapOf("x" to 1, "y" to 2), checkedFields)
+        assertEquals(1, fooCheckerCalls.get())
+    }
+
+    fun runTypeCheckerReadingSelectiveSource(
+        fooCheckerCalls: AtomicInteger = AtomicInteger(),
+        checkedFields: MutableMap<String, Int> = ConcurrentHashMap(),
+        fooResolverCalls: AtomicInteger = AtomicInteger(),
+    ) {
         MockTenantModuleBootstrapper(
             """
                 extend type Query { foo:Foo }
@@ -2835,7 +2857,7 @@ interface SelectiveFieldExecutionContract : QueryExecutionContract {
                         isSelective = true,
                         resolverId = resolverId,
                         unbatchedResolveFn = { _, _, _, sels, _ ->
-                            fooCalls.incrementAndGet()
+                            fooResolverCalls.incrementAndGet()
                             createEngineObjectData(
                                 schema.schema.getObjectType("Foo")!!,
                                 buildMap {
@@ -2851,24 +2873,36 @@ interface SelectiveFieldExecutionContract : QueryExecutionContract {
             type("Foo") {
                 checker {
                     objectSelections("fields", "x y")
-                    fn { _, _ -> fooCheckerCalls.incrementAndGet() }
+                    fn { _, objects ->
+                        val fields = objects.getValue("fields")
+                        checkedFields["x"] = fields.fetchAs("x")
+                        checkedFields["y"] = fields.fetchAs("y")
+                        fooCheckerCalls.incrementAndGet()
+                    }
                 }
             }
         }.toEngineTestModule().runContractTest(engineConfig = selectiveFieldConfig) {
             withTimeout("{ foo { y } }")
                 .assertJson("{data: {foo: {y: 2}}}")
         }
-
-        assertEquals(2, fooCalls.get())
-        assertEquals(1, fooCheckerCalls.get())
     }
 
     @Test
     fun `field checker reads its selective field`() {
         val checkedY = AtomicInteger()
         val fooCheckerCalls = AtomicInteger()
-        val fooResolverCalls = AtomicInteger()
 
+        runFieldCheckerReadingSelectiveField(checkedY = checkedY, fooCheckerCalls = fooCheckerCalls)
+
+        assertEquals(1, checkedY.get())
+        assertEquals(1, fooCheckerCalls.get())
+    }
+
+    fun runFieldCheckerReadingSelectiveField(
+        checkedY: AtomicInteger = AtomicInteger(),
+        fooCheckerCalls: AtomicInteger = AtomicInteger(),
+        fooResolverCalls: AtomicInteger = AtomicInteger(),
+    ) {
         MockTenantModuleBootstrapper(
             """
                 extend type Query { foo:Foo }
@@ -2909,10 +2943,6 @@ interface SelectiveFieldExecutionContract : QueryExecutionContract {
             withTimeout("{ foo { __typename } }")
                 .assertJson("{data: {foo: {__typename: \"Foo\"}}}")
         }
-
-        assertEquals(1, checkedY.get())
-        assertEquals(1, fooCheckerCalls.get())
-        assertEquals(2, fooResolverCalls.get())
     }
 
     @Test

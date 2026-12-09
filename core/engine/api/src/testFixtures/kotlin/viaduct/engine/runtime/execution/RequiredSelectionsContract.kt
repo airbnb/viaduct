@@ -1446,11 +1446,19 @@ interface RequiredSelectionsContract : QueryExecutionContract {
     }
 
     @Test
-    fun `selective query field resolves matching resolver and checker selections independently`() {
-        val detailsCount = AtomicInteger()
-        val detailsSelections = ConcurrentHashMap.newKeySet<String>()
+    fun `selective query field supplies resolver and checker required selections`() {
         val checkerCount = AtomicInteger()
 
+        runSelectiveQueryFieldWithResolverAndCheckerSelections(checkerCount = checkerCount)
+
+        assertEquals(1, checkerCount.get())
+    }
+
+    fun runSelectiveQueryFieldWithResolverAndCheckerSelections(
+        detailsCount: AtomicInteger = AtomicInteger(),
+        detailsSelections: MutableSet<String> = ConcurrentHashMap.newKeySet(),
+        checkerCount: AtomicInteger = AtomicInteger(),
+    ) {
         runQueryTest(
             EngineTestModule(
                 """
@@ -1515,18 +1523,22 @@ interface RequiredSelectionsContract : QueryExecutionContract {
             runQuery("{ details { a } fromObjectB fromQueryB checked }")
                 .assertJson("""{"data": {"details": {"a": 1}, "fromObjectB": 2, "fromQueryB": 2, "checked": 1}}""")
         }
-
-        assertEquals(1, checkerCount.get())
-        assertEquals(2, detailsCount.get())
-        assertEquals(setOf("a", "b"), detailsSelections)
     }
 
     @Test
-    fun `selective required selection resolves resolver and type checker selections independently`() {
-        val detailsCount = AtomicInteger()
-        val detailsSelections = ConcurrentHashMap.newKeySet<String>()
+    fun `selective required selection supplies resolver and type checker required selections`() {
         val checkerCount = AtomicInteger()
 
+        runSelectiveRequiredSelectionWithResolverAndTypeCheckerSelections(checkerCount = checkerCount)
+
+        assertEquals(1, checkerCount.get())
+    }
+
+    fun runSelectiveRequiredSelectionWithResolverAndTypeCheckerSelections(
+        detailsCount: AtomicInteger = AtomicInteger(),
+        detailsSelections: MutableSet<String> = ConcurrentHashMap.newKeySet(),
+        checkerCount: AtomicInteger = AtomicInteger(),
+    ) {
         runQueryTest(
             EngineTestModule(
                 """
@@ -1590,10 +1602,6 @@ interface RequiredSelectionsContract : QueryExecutionContract {
             runQuery("{ container { details { a } fromObjectB } }")
                 .assertJson("""{"data": {"container": {"details": {"a": 1}, "fromObjectB": 2}}}""")
         }
-
-        assertEquals(1, checkerCount.get())
-        assertEquals(2, detailsCount.get())
-        assertEquals(setOf("a", "b"), detailsSelections)
     }
 
     @Test

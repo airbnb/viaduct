@@ -302,18 +302,6 @@ class SelectiveFieldExecutionContractTest : SelectiveFieldExecutionContract, Eng
     @Engine2Disabled(Engine2DisabledKind.NA, "Asserts two production field-fetch callbacks for staged rematerialization; Resolution resolves once")
     override fun `selective field resolver materialization invokes field fetching instrumentation`() {}
 
-    @Engine2Disabled(Engine2DisabledKind.TODO, "AccessChk")
-    override fun `selective field materialization reuses field checker`() {}
-
-    @Engine2Disabled(Engine2DisabledKind.TODO, "AccessChk")
-    override fun `field checker failure after selective materialization is reported`() {}
-
-    @Engine2Disabled(Engine2DisabledKind.TODO, "AccessChk")
-    override fun `type checker reads multiple fields from selective source`() {}
-
-    @Engine2Disabled(Engine2DisabledKind.TODO, "AccessChk")
-    override fun `field checker reads its selective field`() {}
-
     @Engine2Disabled(Engine2DisabledKind.TODO, "Directive: Canonical demand conversion does not preserve custom resolver-directive spelling")
     override fun `materialization preserves resolver selection directives`() {}
 
