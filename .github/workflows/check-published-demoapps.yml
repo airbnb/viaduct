@@ -12,6 +12,11 @@ on:
         required: false
         default: false
         type: boolean
+      use_dependency_mirror:
+        description: "Resolve through the CodeArtifact dependency mirror instead of Maven Central and the Gradle Plugin Portal"
+        required: false
+        default: true
+        type: boolean
   workflow_call:
     inputs:
       ref:
@@ -20,6 +25,10 @@ on:
       use_snapshot_repo:
         required: false
         default: false
+        type: boolean
+      use_dependency_mirror:
+        required: false
+        default: true
         type: boolean
 
 permissions:
@@ -42,11 +51,14 @@ jobs:
       VIADUCT_DEPENDENCY_MIRROR_ROLE_ARN: ${{ vars.VIADUCT_DEPENDENCY_MIRROR_ROLE_ARN }}
     steps:
       - uses: actions/checkout@v6
+        if: inputs.use_dependency_mirror
         with:
           path: tooling
           sparse-checkout: .github/scripts
+          persist-credentials: false
 
       - name: Configure dependency mirror
+        if: inputs.use_dependency_mirror
         run: bash tooling/.github/scripts/configure-dependency-mirror.sh
         shell: bash
 
