@@ -24,6 +24,7 @@ on:
 
 permissions:
   contents: read
+  id-token: write
 
 concurrency:
   group: check-demoapps-${{ inputs.ref }}
@@ -37,7 +38,18 @@ jobs:
       matrix:
         demoapp: [cli-starter, jetty-starter, ktor-starter, micronaut-starter, starwars]
     name: Test ${{ matrix.demoapp }}
+    env:
+      VIADUCT_DEPENDENCY_MIRROR_ROLE_ARN: ${{ vars.VIADUCT_DEPENDENCY_MIRROR_ROLE_ARN }}
     steps:
+      - uses: actions/checkout@v6
+        with:
+          path: tooling
+          sparse-checkout: .github/scripts
+
+      - name: Configure dependency mirror
+        run: bash tooling/.github/scripts/configure-dependency-mirror.sh
+        shell: bash
+
       - name: Clone standalone repo
         env:
           REF: ${{ inputs.ref }}
