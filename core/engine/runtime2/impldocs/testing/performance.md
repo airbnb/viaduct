@@ -24,6 +24,25 @@ After every run, report each measured iteration, the final JMH score and error, 
 
 Run closeout controls serially on an otherwise idle host with default parameters unless the investigation explicitly requires and records an override. Comparisons must identify the tested revision, host and relevant hardware, JVM and JMH versions, benchmark parameters, corpus revision or hashes, and any semantic change that altered the measured workload. Do not infer a speedup across different hosts, JVMs, parameters, or corpora.
 
+### Launcher Defaults
+
+The JMH benchmark and profile launchers in `development.gradle.kts` use a fixed 4 GiB initial/maximum heap, G1 GC, heap pre-touch and the `UnlockDiagnosticVMOptions` / `DebugNonSafepoints` profiling-metadata flags. Sequential tasks default to eight coroutine workers and eight JVM-visible processors; the parallel benchmark and profile default to sixteen of each. The same independent Gradle properties override these task-specific defaults in each forked benchmark JVM:
+
+| Gradle property | Default | Effect |
+| --- | --- | --- |
+| `benchmarkWorkerCount` | `8` sequential; `16` parallel | Sets both `kotlinx.coroutines.scheduler.core.pool.size` and `kotlinx.coroutines.scheduler.max.pool.size`. |
+| `benchmarkProcessorCount` | `8` sequential; `16` parallel | Sets JVM-wide `-XX:ActiveProcessorCount`, affecting processor visibility and JVM ergonomics. |
+| `benchmarkClientCount` | `8` | Sets JMH client threads for `standardViaductParallelBenchmark` and `standardViaductParallelProfile`. |
+| `standardViaductBenchmarkEngine` | `new` for parallel; `old,new` for sequential | Selects the StandardViaduct engine; use `old,new` explicitly for a parallel engine comparison. |
+
+Counts must be positive integers. For example, `./gradlew :core:engine:runtime2:standardViaductBenchmark -PbenchmarkWorkerCount=4 -PbenchmarkProcessorCount=8 --console=plain` limits the shared coroutine scheduler to four workers while keeping eight JVM-visible processors. An explicit property overrides every selected benchmark/profile task in that Gradle invocation; an omitted property keeps each task's own default. Worker and processor overrides remain independent. These settings do not change the global worker settings of correctness tests. The worker count caps the shared scheduler used by both `Dispatchers.Default` and `Dispatchers.IO`, including `NextTickDispatcher` queue work; it does not resize independently constructed dispatchers or executors used by another harness.
+
+Every launcher fails on benchmark errors and writes JMH JSON results to a new directory under `build/reports/resolver-benchmarks`, printing the effective settings, launcher-visible logical CPU count, result path and a shell-quoted direct launch command. The launcher warns when configured workers or processors exceed its visible CPU count, preserving the requested counts. This check and its logging run in Gradle before JMH starts, outside warmup and measurement.
+
+The direct command includes the resolved Java executable, classpath, working directory and forked JVM arguments. JVM arguments preserve literal backslashes and may contain spaces; embedded double quotes are rejected because JMH's argument parser cannot preserve them. JMH's JSON includes the forked JVM arguments, JVM version, workload parameters and raw measurements.
+
+Launchers do not configure CPU affinity. Record the host and source/corpus identity alongside results; matching these defaults alone does not make different hosts or JDKs equivalent. Historical runs that used other heap, scheduler, processor or profiling-metadata settings require a matching control before comparing timings.
+
 ## Choosing A Profiling Target
 
 Use the narrowest JFR target that still contains the behavior under investigation:
@@ -33,10 +52,12 @@ Use the narrowest JFR target that still contains the behavior under investigatio
 | `resolutionOverheadProfile` | Resolution itself over the fixed current-profile corpus | Query-resource loading and parsing, request preparation, correctness oracles, and statistics reporting |
 | `correctResolutionProfile` | The `correctResolution` judgment over prepared diverse inputs | Resolution execution, query generation and parsing, witness preparation, fragment merging, and binding instantiation |
 | `propertyTestProfile` | The stored end-to-end Resolution property suite, including its correctness oracles | Suite loading and `TestWorld` assembly |
+| `standardViaductProfile` | A sequential StandardViaduct new-engine batch | Schema assembly, document preparation, request construction and warmup |
+| `standardViaductParallelProfile` | Concurrent StandardViaduct requests sharing engine capacity | Schema assembly, document preparation and warmup; per-request input construction remains recorded |
 
 The full Resolution benchmark intentionally has no dedicated profiling task. It includes generation and validation and is useful as an end-to-end performance indicator, but it is too broad to explain most hotspots. Start with the property-test profile when the expensive phase is unknown, then move to the Resolution-overhead or `correctResolution` profile when its phase events identify one of those components.
 
-Profile timings include JFR overhead and only one measured iteration. Use the matching JMH benchmark, not the profile duration, to report an improvement. Increase the target's loop-count property when more samples are needed without admitting setup work.
+Profile timings include JFR overhead and only one measured iteration. Use the matching JMH benchmark, not the profile duration, to report an improvement. For batch profiles, increase the target's loop-count property when more samples are needed without admitting setup work. The parallel profile repeatedly executes requests during a timed measurement.
 
 ## Optimization Workflow
 
@@ -144,11 +165,11 @@ Both engines use the same schema, prepared output recipes, resolver object and Q
 
 The new-engine comparison accepts `-PstandardViaductCycleChecker=deferred` (default) or `nop`; the JMH parameter is `cycleChecker`. Both modes select a checker through request-scoped GraphQL instrumentation. Deferred mode creates a fresh dependency graph per request and collects edges without scanning them. No-op mode skips graph storage and registration while retaining task/slot construction and caller-owned cancellation; it measures the cost of graph collection rather than all cycle-related work. The control applies only to the new engine; ordinary engine requests retain eager cycle checking. An engine-owned request timeout remains future work. The profile task accepts the same property.
 
-Each fork uses one JMH driver thread; both engines dispatch execution to `Dispatchers.Default`, using the coroutine scheduler's default worker pool unless its JVM properties are explicitly overridden. Trial setup prints the JVM-visible processor count and any `kotlinx.coroutines.scheduler.core.pool.size` / `kotlinx.coroutines.scheduler.max.pool.size` overrides. `viaduct.resolution.threadcount` controls the direct Resolution harness and does not constrain either engine through `StandardViaduct`; these comparisons are not single-thread engine measurements.
+Each fork uses one JMH driver thread; both engines dispatch execution to `Dispatchers.Default`, using the eight-worker scheduler and eight visible processors configured by the launcher defaults above. Override them independently with `-PbenchmarkWorkerCount=N` and `-PbenchmarkProcessorCount=M`. Trial setup prints the effective JVM-visible processor count and `kotlinx.coroutines.scheduler.core.pool.size` / `kotlinx.coroutines.scheduler.max.pool.size` values. `viaduct.resolution.threadcount` controls the direct Resolution harness and does not constrain either engine through `StandardViaduct`; these comparisons are not single-thread engine measurements.
 
 The default runs both engines in separate JMH forks. `-PstandardViaductNodeCache=disabled` disables the old engine's per-request node-result cache, including in-flight reuse; `enabled` preserves the default behavior. The JMH parameter is `nodeCache`. Resolver IDs, selectivity, batching metadata, output recipes, query-plan caching, and required-selection plan caching are preserved. The service builder exposes this control as `withNodeResolverCaching(false)`; Runtime2 already uses independent node invocations and ignores the setting. `-PresolverBenchmarkLoopCount=M` repeats the same batch, for `100 * M` service executions per JMH operation. Schema assembly, output materialization, document parsing and validation, a preparation execution of each query, and request construction are untimed. Preparation discovers and caches node outputs separately for each engine, then freezes the node and document caches before measurement. The measured loop includes service and engine execution, per-request node and root-reference construction, GraphQL completion, and Blackhole consumption. Prepared documents use normal GraphQL Java validation and are reused during measurement. These measurements compare execution of this adapted synthetic workload; they do not measure parsing or validation of ordinary client requests.
 
-Preparation reports how many queries return GraphQL errors and prints a sample. `StandardViaductBenchmarkTest` compares both engines' responses for all 100 queries and reports differing indices without treating response differences or GraphQL errors as test failures. Opt in to `-PstandardViaductStrictValidation=true` to reject preparation GraphQL errors in benchmarks and profiles and to reject response differences or GraphQL errors in the corpus comparison test. For a strict untimed comparison, run `./gradlew :core:engine:runtime2:test --tests '*StandardViaductBenchmarkTest' -PstandardViaductStrictValidation=true --console=plain`. This is a validation control; ordinary runs remain diagnostic-only. The existing direct-resolution benchmark retains its original measurement boundary and workload statistics.
+Preparation reports how many queries return GraphQL errors and prints a sample. Sequential benchmark and profile launchers enable strict preparation validation by default, failing on unexpected GraphQL errors; use `-PstandardViaductStrictValidation=false` for exploratory sequential runs. The parallel Gradle launcher always enables strict validation. `StandardViaductBenchmarkTest` still defaults to reporting response differences and errors without failing its corpus comparison. Opt in with `-PstandardViaductStrictValidation=true` for a strict untimed comparison: `./gradlew :core:engine:runtime2:test --tests '*StandardViaductBenchmarkTest' -PstandardViaductStrictValidation=true --console=plain`. The untimed workload report also retains its exploratory default unless this property is explicitly enabled. The existing direct-resolution benchmark retains its original measurement boundary and workload statistics.
 
 `standardViaductWorkloadReport` executes an untimed diagnostic and writes per-query and aggregate sizes plus one representative query/response pair. It defaults to the new engine; select the old engine with `-PstandardViaductWorkloadEngine=old`. Use the same `-PstandardViaductNodeCache=disabled` setting for diagnostics of the old engine without node reuse. It reports original, adapted, and compact query bytes; AST field/argument counts and depth; compact response JSON bytes; returned fields, objects, lists, scalar values, nulls, and depth; actual fixture field/node resolver and field/type checker callback counts; object/Query input getter calls; and distinct versus repeated node resolver IDs per request. Response field counts traverse the client-visible data with list expansion and omit hidden resolver/checker inputs. Callback counters and getter wrappers are installed only for this diagnostic. `field-resolver-calls.json` records actual callbacks by field coordinate and coerced argument map for each query. JSON encoding measures response size outside engine timing. Override the report directory with `-PstandardViaductWorkloadOutput=PATH`.
 
@@ -162,6 +183,61 @@ The untimed report also counts stored-fragment versus wrapped-operation aliases.
 ./gradlew :core:engine:runtime2:standardViaductWorkloadReport --console=plain
 ./gradlew :core:engine:runtime2:standardViaductProfile -PresolverBenchmarkLoopCount=10 --console=plain
 ```
+
+### Parallel Throughput
+
+`standardViaductParallelBenchmark` measures sustained request throughput over the same 100-query StandardViaduct corpus. Each JMH thread repeatedly calls `executeAsync(...).join()` for one request at a time, with a private query cursor that cycles through every operation. At each iteration, client `i` starts at `floor(i * query count / client count)`, spreading starts deterministically across the corpus for a fixed client count: three clients start at indices 0, 33 and 66; four start at 0, 25, 50 and 75. Starts can repeat when clients outnumber queries. All clients in a trial share one StandardViaduct instance and one executor backed by `Dispatchers.Default`. Each invocation creates a fresh request input, waits for its response and fails on GraphQL errors. Request input construction and the future/join bridge are timed; the sequential batch benchmark preconstructs inputs, so historical per-request timings are not directly interchangeable.
+
+```shell
+./gradlew :core:engine:runtime2:standardViaductParallelBenchmark --console=plain
+./gradlew :core:engine:runtime2:standardViaductParallelBenchmark -PbenchmarkClientCount=1 --console=plain
+./gradlew :core:engine:runtime2:standardViaductParallelBenchmark -PstandardViaductBenchmarkEngine=old,new -PbenchmarkClientCount=8 -PbenchmarkWorkerCount=16 -PbenchmarkProcessorCount=16 --console=plain
+```
+
+The task defaults to the new engine, eight clients, one thirty-second warmup and three thirty-second measured iterations in one fork: two minutes plus trial preparation and JVM startup. The 100 queries are the repeated corpus, not a request quota. JMH reports aggregate completed requests/second across clients. Each client starts its next request after the previous one finishes; these closed-loop arrivals slow down when responses slow down. Average request latency in milliseconds is approximately `1000 * client count / throughput` in steady state when time between requests is negligible. The benchmark does not collect individual request latencies or percentiles.
+
+The parallel Gradle interface exposes engine, client count, coroutine worker count and JVM processor count. It fixes `nodeCache=enabled`, `cycleChecker=deferred` and strict preparation validation; the sequential cache/checker/validation Gradle overrides do not apply to this task. Use direct JMH invocation for diagnostic workload controls, measurement settings, heap changes and additional profilers. Per-request worker limits are not implemented by this fixture.
+
+### Parallel JFR Profile
+
+`standardViaductParallelProfile` provides the parallel counterpart of `standardViaductProfile`. It uses the same workload and four Gradle controls as the parallel throughput task, defaulting to the new engine, eight clients, sixteen coroutine workers and sixteen visible processors. It runs one thirty-second warmup and one thirty-second measured iteration in one fork per selected engine. JMH's JFR profiler records the measurement phase after warmup, excluding trial preparation while including request construction, future/join waiting and engine execution. The recording includes CPU stack samples and allocation events; profiled timings include recording overhead.
+
+```shell
+./gradlew :core:engine:runtime2:standardViaductParallelProfile --console=plain
+./gradlew :core:engine:runtime2:standardViaductParallelProfile -PbenchmarkClientCount=4 -PbenchmarkWorkerCount=8 -PbenchmarkProcessorCount=16 --console=plain
+```
+
+Each run prints a fresh JFR directory under `build/reports/resolver-benchmarks`, and JMH reports each recording path. The task also retains JMH JSON and prints its direct command for advanced tuning. It uses JMH's measurement-phase recording lifecycle rather than the sequential benchmark's per-invocation recording hook. GC allocation-rate and bytes-per-request metrics use the direct `-prof gc` recipe below; neither StandardViaduct Gradle profiling task enables that profiler.
+
+### Direct JMH Measurement And Profiling
+
+Use Gradle for the everyday benchmark and for rebuilding the benchmark JAR after edits:
+
+```shell
+./gradlew :core:engine:runtime2:jmhJar --console=plain
+```
+
+Each benchmark launcher prints its direct command before starting JMH. Copy the entire command, including the leading `cd` and the quoted `-jvmArgsAppend` value, to run JMH without Gradle. The resolved Java path and classpath come from the launcher; do not substitute the shell's `java` or guess a JAR path. Rebuild with `jmhJar` after source changes, then reuse the command. Direct invocation does not translate Gradle properties; change JMH's `-t` for clients, `-p engine=...` for engines, and the existing forked JVM argument values for workers, processors or heap. Cache/checker diagnostics use the existing `-p nodeCache=...` and `-p cycleChecker=...` arguments. Replace existing option values rather than adding conflicting copies. Give every run a fresh `-rff` JSON path and create its parent directory first.
+
+For a longer parallel comparison, append these native JMH arguments to the printed command. They select three twenty-second warmups and five thirty-second measurements in each of three fresh forks, taking about ten and a half minutes plus setup; keep the same settings and query mix on both sides. Inspect iteration/fork variation before drawing conclusions; these settings are a starting point rather than a significance guarantee.
+
+```text
+-wi 3 -w 20s -i 5 -r 30s -f 3
+```
+
+For allocation and GC measurements, append the GC profiler option to the same command. In this one-request-per-invocation fixture, `gc.alloc.rate.norm` reports allocated bytes per request. Keep profiled runs separate from ordinary timing comparisons.
+
+```text
+-prof gc
+```
+
+For CPU stack and allocation diagnostics, append JMH's JFR profiler option with a fresh output directory. The profiler records the measurement phase after warmup and reports its recording path; it does not reuse the sequential benchmark's per-invocation recording lifecycle. The existing fork flags preserve profiling metadata, and `stackDepth=256` retains deeper stacks.
+
+```text
+-prof 'jfr:dir=/absolute/path/to/new-profile;stackDepth=256'
+```
+
+Use JMH's `-h` for measurement options and `-lprof` for profilers supported by the selected JDK and host. Duration, iteration, fork, mode and profiler controls stay in JMH rather than acquiring separate Gradle properties. The Gradle launchers construct their own argument lists, so use the direct command for these changes rather than JavaExec's `--args` option. Preserve JSON output, the exact command, source/corpus identity and host details with the results.
 
 ## Guarded Checker Diagnostic
 

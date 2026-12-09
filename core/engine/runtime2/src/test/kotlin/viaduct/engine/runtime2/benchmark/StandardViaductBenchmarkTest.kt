@@ -15,9 +15,14 @@ import graphql.validation.Validator
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.Locale
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import java.util.zip.GZIPInputStream
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
@@ -301,6 +306,54 @@ class StandardViaductBenchmarkTest {
             if (nodeCache.enabled) assertEquals(0, repeats) else assertTrue(repeats > 0)
             validateBenchmarkResponses("nodeCache=$nodeCache response comparison", responses, expected)
             println("StandardViaduct nodeCache=$nodeCache repeated node calls: $repeats")
+        }
+    }
+
+    @Test
+    fun `async requests on a shared executor match sequential responses in both engines`() {
+        val executor = Executors.newFixedThreadPool(4)
+        try {
+            BenchmarkEngine.entries.forEach { engine ->
+                val benchmark = StandardViaductBenchmarkSupport(engine, loader)
+                val expected = benchmark.operations.indices.map { benchmark.executeQuery(it).toSpecification() }
+                val indices = benchmark.operations.indices.toList() + listOf(0, 18, 43)
+                val futures = indices.map { benchmark.executeQueryAsync(it, executor) }
+                val responses = futures.map { it.get(30, TimeUnit.SECONDS).toSpecification() }
+                validateBenchmarkResponses("$engine concurrent responses", responses, indices.map(expected::get), strict = true)
+            }
+        } finally {
+            executor.shutdownNow()
+        }
+    }
+
+    @Test
+    fun `async requests return before their shared executor can execute them`() {
+        val benchmark = StandardViaductBenchmarkSupport(BenchmarkEngine.NEW, loader)
+        val expected = (0..1).map { benchmark.executeQuery(it).toSpecification() }
+        val executor = Executors.newFixedThreadPool(2)
+        val client = Executors.newSingleThreadExecutor()
+        val occupied = CountDownLatch(2)
+        val release = CountDownLatch(1)
+        try {
+            repeat(2) {
+                executor.submit {
+                    occupied.countDown()
+                    release.await()
+                }
+            }
+            assertTrue(occupied.await(5, TimeUnit.SECONDS))
+            val futures = (0..1).map { index ->
+                client.submit<CompletableFuture<ExecutionResult.Standard>> {
+                    benchmark.executeQueryAsync(index, executor)
+                }.get(5, TimeUnit.SECONDS)
+            }
+            futures.forEach { assertFalse(it.isDone) }
+            release.countDown()
+            assertEquals(expected, futures.map { it.get(30, TimeUnit.SECONDS).toSpecification() })
+        } finally {
+            release.countDown()
+            client.shutdownNow()
+            executor.shutdownNow()
         }
     }
 

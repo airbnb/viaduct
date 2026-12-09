@@ -1,5 +1,92 @@
 val sourceSets = extensions.getByType<SourceSetContainer>()
 
+fun positiveBenchmarkCount(
+    property: String,
+    defaultCount: Int,
+): Provider<Int> =
+    providers.gradleProperty(property).orElse(defaultCount.toString()).map { configured ->
+        requireNotNull(configured.toIntOrNull()?.takeIf { it > 0 }) {
+            "$property must be a positive integer: $configured"
+        }
+    }
+
+/** Number of JMH clients in the parallel benchmark; -PbenchmarkClientCount defaults to 8 independently of engine workers. */
+val benchmarkClientCount = positiveBenchmarkCount("benchmarkClientCount", defaultCount = 8)
+
+/** Fixed initial and maximum heap size for benchmark forks; does not change Gradle's heap. */
+val benchmarkHeapSize = "4g"
+
+fun JavaExec.configureBenchmark(defaultCount: Int = 8) {
+    group = "benchmark"
+    val benchmarkJar = tasks.named<org.gradle.jvm.tasks.Jar>("jmhJar")
+    dependsOn(benchmarkJar)
+    classpath = files(benchmarkJar.flatMap { it.archiveFile })
+    mainClass.set("org.openjdk.jmh.Main")
+    inputs.property("benchmarkWorkerCount", positiveBenchmarkCount("benchmarkWorkerCount", defaultCount))
+    inputs.property("benchmarkProcessorCount", positiveBenchmarkCount("benchmarkProcessorCount", defaultCount))
+    outputs.upToDateWhen { false }
+}
+
+fun JavaExec.benchmarkArguments(
+    arguments: List<String>,
+    additionalJvmArguments: List<String> = emptyList(),
+) {
+    val configuredInputs = inputs.properties
+    val workers = configuredInputs.getValue("benchmarkWorkerCount") as Int
+    val processors = configuredInputs.getValue("benchmarkProcessorCount") as Int
+    val launcherProcessors = Runtime.getRuntime().availableProcessors()
+    val forkArguments = listOf(
+        "-Xms$benchmarkHeapSize",
+        "-Xmx$benchmarkHeapSize",
+        "-XX:+AlwaysPreTouch",
+        "-XX:+UseG1GC",
+        "-XX:ActiveProcessorCount=$processors",
+        "-Dkotlinx.coroutines.scheduler.core.pool.size=$workers",
+        "-Dkotlinx.coroutines.scheduler.max.pool.size=$workers",
+        "-XX:+UnlockDiagnosticVMOptions",
+        "-XX:+DebugNonSafepoints",
+    )
+    val reportDirectory = layout.buildDirectory.dir("reports/resolver-benchmarks").get().asFile
+    reportDirectory.mkdirs()
+    val resultFile = java.nio.file.Files.createTempDirectory(reportDirectory.toPath(), "$name-").resolve("results.json")
+    val encodedJvmArguments = (forkArguments + additionalJvmArguments).joinToString(" ") { argument ->
+        require('"' !in argument) { "JMH JVM arguments cannot contain double quotes." }
+        "\"$argument\""
+    }
+    setArgs(
+        arguments + listOf(
+            "-foe",
+            "true",
+            "-rf",
+            "json",
+            "-rff",
+            resultFile.toString(),
+            "-jvmArgsAppend",
+            encodedJvmArguments,
+        ),
+    )
+    logger.lifecycle(
+        "JMH workers={}, processors={}, launcherProcessors={}, heap={}, profiling metadata=true",
+        workers,
+        processors,
+        launcherProcessors,
+        benchmarkHeapSize,
+    )
+    if (workers > launcherProcessors || processors > launcherProcessors) {
+        logger.warn(
+            "JMH configuration exceeds launcher-visible CPUs: workers={}, processors={}, launcherProcessors={}. Counts are unchanged.",
+            workers,
+            processors,
+            launcherProcessors,
+        )
+    }
+    logger.lifecycle("JMH JSON results: {}", resultFile)
+    val launchArguments = listOf(javaLauncher.get().executablePath.asFile.absolutePath) + allJvmArgs +
+        listOf("-cp", classpath.asPath, mainClass.get()) + args.orEmpty() + argumentProviders.flatMap { it.asArguments() }
+    val directCommand = launchArguments.joinToString(" ") { "'${it.replace("'", "'\\''")}'" }
+    logger.lifecycle("JMH direct command:\ncd '{}' && {}", workingDir.absolutePath.replace("'", "'\\''"), directCommand)
+}
+
 val resolverBenchmarkQueryCount =
     providers.gradleProperty("resolverBenchmarkQueryCount").orElse("100")
 val resolverBenchmarkQuerySeed =
@@ -15,7 +102,7 @@ val standardViaductNodeCache =
 val standardViaductCycleChecker =
     providers.gradleProperty("standardViaductCycleChecker").orElse("deferred")
 val standardViaductStrictValidation =
-    providers.gradleProperty("standardViaductStrictValidation").map { it.toBooleanStrict() }.orElse(false)
+    providers.gradleProperty("standardViaductStrictValidation").map { it.toBooleanStrict() }
 val standardViaductProfileOutput =
     providers.gradleProperty("standardViaductProfileOutput")
         .map { configured -> file(configured) }
@@ -131,10 +218,7 @@ fun registerResolverBenchmarkTask(
     tasks.register<JavaExec>(taskName) {
         group = "benchmark"
         description = "Runs the $benchmark JMH benchmark for $resolver."
-        val benchmarkJar = tasks.named<org.gradle.jvm.tasks.Jar>("jmhJar")
-        dependsOn(benchmarkJar)
-        classpath = files(benchmarkJar.flatMap { jar -> jar.archiveFile })
-        mainClass.set("org.openjdk.jmh.Main")
+        configureBenchmark()
         inputs.property("loopCount", resolverBenchmarkLoopCount)
         inputs.property("precomputedConstructionDemand", resolverBenchmarkPrecomputedConstructionDemand.orElse("false,true"))
         outputs.upToDateWhen { false }
@@ -149,22 +233,21 @@ fun registerResolverBenchmarkTask(
                     val reportFile = statisticsFile.get().asFile
                     reportFile.delete()
                     listOf(
-                        "-jvmArgsAppend",
                         "-DresolverBenchmarkReportFile=${reportFile.absolutePath}",
                     )
                 } else {
                     emptyList()
                 }
-            args =
+            benchmarkArguments(
                 listOf(
                     "viaduct\\.engine\\.runtime2\\.$resolver\\.ResolverBenchmark\\.$benchmark",
-                    "-foe",
-                    "true",
                     "-p",
                     "loopCount=${resolverBenchmarkLoopCount.get()}",
                     "-p",
                     "precomputedConstructionDemand=${resolverBenchmarkPrecomputedConstructionDemand.orElse("true").get()}",
-                ) + reportArguments
+                ),
+                reportArguments,
+            )
         }
         doLast {
             if (benchmark == "overhead") {
@@ -183,34 +266,78 @@ listOf("resolution").forEach { resolver ->
 tasks.register<JavaExec>("standardViaductBenchmark") {
     group = "benchmark"
     description = "Compares both engines through StandardViaduct over the fixed 100-query corpus."
-    val benchmarkJar = tasks.named<org.gradle.jvm.tasks.Jar>("jmhJar")
-    dependsOn(benchmarkJar)
-    classpath = files(benchmarkJar.flatMap { jar -> jar.archiveFile })
-    mainClass.set("org.openjdk.jmh.Main")
+    configureBenchmark()
     inputs.property("engine", standardViaductBenchmarkEngine)
     inputs.property("nodeCache", standardViaductNodeCache)
     inputs.property("cycleChecker", standardViaductCycleChecker)
-    inputs.property("strictValidation", standardViaductStrictValidation)
+    inputs.property("strictValidation", standardViaductStrictValidation.orElse(true))
     inputs.property("loopCount", resolverBenchmarkLoopCount)
     outputs.upToDateWhen { false }
     doFirst {
-        args = listOf(
-            "viaduct\\.engine\\.runtime2\\.benchmark\\.StandardViaductBenchmark\\.execute",
-            "-foe",
-            "true",
-            "-p",
-            "engine=${standardViaductBenchmarkEngine.get()}",
-            "-p",
-            "nodeCache=${standardViaductNodeCache.get()}",
-            "-p",
-            "cycleChecker=${standardViaductCycleChecker.get()}",
-            "-p",
-            "loopCount=${resolverBenchmarkLoopCount.get()}",
-            "-jvmArgsAppend",
-            "-DstandardViaductStrictValidation=${standardViaductStrictValidation.get()}",
+        benchmarkArguments(
+            listOf(
+                "viaduct\\.engine\\.runtime2\\.benchmark\\.StandardViaductBenchmark\\.execute",
+                "-p",
+                "engine=${standardViaductBenchmarkEngine.get()}",
+                "-p",
+                "nodeCache=${standardViaductNodeCache.get()}",
+                "-p",
+                "cycleChecker=${standardViaductCycleChecker.get()}",
+                "-p",
+                "loopCount=${resolverBenchmarkLoopCount.get()}",
+            ),
+            listOf("-DstandardViaductStrictValidation=${standardViaductStrictValidation.orElse(true).get()}"),
         )
     }
 }
+
+fun registerStandardViaductParallelTask(
+    taskName: String,
+    profile: Boolean = false,
+) {
+    tasks.register<JavaExec>(taskName) {
+        description = if (profile) {
+            "Profiles concurrent StandardViaduct requests with JFR."
+        } else {
+            "Measures StandardViaduct request throughput with concurrent JMH clients."
+        }
+        configureBenchmark(defaultCount = 16)
+        val engine = providers.gradleProperty("standardViaductBenchmarkEngine").orElse("new")
+        inputs.property("benchmarkClientCount", benchmarkClientCount)
+        inputs.property("engine", engine)
+        inputs.property("nodeCache", "enabled")
+        inputs.property("cycleChecker", "deferred")
+        inputs.property("strictValidation", true)
+        doFirst {
+            val profileArguments = if (profile) {
+                val reportDirectory = layout.buildDirectory.dir("reports/resolver-benchmarks").get().asFile
+                reportDirectory.mkdirs()
+                val recordingDirectory = java.nio.file.Files.createTempDirectory(reportDirectory.toPath(), "$name-jfr-")
+                logger.lifecycle("StandardViaduct parallel JFR directory: {}", recordingDirectory)
+                listOf("-wi", "1", "-i", "1", "-f", "1", "-prof", "jfr:dir=$recordingDirectory;stackDepth=256")
+            } else {
+                emptyList()
+            }
+            benchmarkArguments(
+                listOf(
+                    "viaduct\\.engine\\.runtime2\\.benchmark\\.StandardViaductParallelBenchmark\\.execute",
+                    "-t",
+                    benchmarkClientCount.get().toString(),
+                    "-p",
+                    "engine=${engine.get()}",
+                    "-p",
+                    "nodeCache=enabled",
+                    "-p",
+                    "cycleChecker=deferred",
+                ) + profileArguments,
+                listOf("-DstandardViaductStrictValidation=true"),
+            )
+        }
+    }
+}
+
+registerStandardViaductParallelTask("standardViaductParallelBenchmark")
+registerStandardViaductParallelTask("standardViaductParallelProfile", profile = true)
 
 tasks.register<JavaExec>("standardViaductWorkloadReport") {
     group = "benchmark"
@@ -219,7 +346,7 @@ tasks.register<JavaExec>("standardViaductWorkloadReport") {
     dependsOn(benchmarkJar)
     classpath = files(benchmarkJar.flatMap { it.archiveFile })
     mainClass.set("viaduct.engine.runtime2.benchmark.StandardViaductBenchmarkDiagnostics")
-    systemProperty("standardViaductStrictValidation", standardViaductStrictValidation.get())
+    systemProperty("standardViaductStrictValidation", standardViaductStrictValidation.orElse(false).get())
     outputs.upToDateWhen { false }
     doFirst { args = listOf(standardViaductWorkloadOutput.get().absolutePath, standardViaductWorkloadEngine.get(), standardViaductNodeCache.get()) }
 }
@@ -227,36 +354,35 @@ tasks.register<JavaExec>("standardViaductWorkloadReport") {
 tasks.register<JavaExec>("standardViaductProfile") {
     group = "benchmark"
     description = "Profiles a measured StandardViaduct new-engine batch with JFR."
-    val benchmarkJar = tasks.named<org.gradle.jvm.tasks.Jar>("jmhJar")
-    dependsOn(benchmarkJar)
-    classpath = files(benchmarkJar.flatMap { it.archiveFile })
-    mainClass.set("org.openjdk.jmh.Main")
+    configureBenchmark()
     outputs.upToDateWhen { false }
     doFirst {
         val profileFile = standardViaductProfileOutput.get().absoluteFile
         profileFile.parentFile.mkdirs()
         profileFile.delete()
-        args = listOf(
-            "viaduct\\.engine\\.runtime2\\.benchmark\\.StandardViaductBenchmark\\.execute",
-            "-foe",
-            "true",
-            "-p",
-            "engine=new",
-            "-p",
-            "nodeCache=${standardViaductNodeCache.get()}",
-            "-p",
-            "cycleChecker=${standardViaductCycleChecker.get()}",
-            "-p",
-            "loopCount=${resolverBenchmarkLoopCount.get()}",
-            "-wi",
-            "1",
-            "-i",
-            "1",
-            "-f",
-            "1",
-            "-jvmArgsAppend",
-            "-DstandardViaductProfileOutput=${profileFile.absolutePath} " +
-                "-DstandardViaductStrictValidation=${standardViaductStrictValidation.get()} -XX:FlightRecorderOptions=stackdepth=256",
+        benchmarkArguments(
+            listOf(
+                "viaduct\\.engine\\.runtime2\\.benchmark\\.StandardViaductBenchmark\\.execute",
+                "-p",
+                "engine=new",
+                "-p",
+                "nodeCache=${standardViaductNodeCache.get()}",
+                "-p",
+                "cycleChecker=${standardViaductCycleChecker.get()}",
+                "-p",
+                "loopCount=${resolverBenchmarkLoopCount.get()}",
+                "-wi",
+                "1",
+                "-i",
+                "1",
+                "-f",
+                "1",
+            ),
+            listOf(
+                "-DstandardViaductProfileOutput=${profileFile.absolutePath}",
+                "-DstandardViaductStrictValidation=${standardViaductStrictValidation.orElse(true).get()}",
+                "-XX:FlightRecorderOptions=stackdepth=256",
+            ),
         )
     }
     doLast { logger.lifecycle("StandardViaduct JFR: ${standardViaductProfileOutput.get().absolutePath}") }
@@ -265,24 +391,18 @@ tasks.register<JavaExec>("standardViaductProfile") {
 tasks.register<JavaExec>("guardedCheckerResolutionBenchmark") {
     group = "benchmark"
     description = "Benchmarks Resolution over guarded resolver demand ending in a field checker."
-    val benchmarkJar = tasks.named<org.gradle.jvm.tasks.Jar>("jmhJar")
-    dependsOn(benchmarkJar)
-    classpath = files(benchmarkJar.flatMap { jar -> jar.archiveFile })
-    mainClass.set("org.openjdk.jmh.Main")
+    configureBenchmark()
     outputs.upToDateWhen { false }
 
-    args(
-        "viaduct\\.engine\\.runtime2\\.resolution\\.GuardedCheckerResolutionBenchmark\\.execute",
-    )
+    doFirst {
+        benchmarkArguments(listOf("viaduct\\.engine\\.runtime2\\.resolution\\.GuardedCheckerResolutionBenchmark\\.execute"))
+    }
 }
 
 tasks.register<JavaExec>("resolutionOverheadProfile") {
     group = "benchmark"
     description = "Profiles only a measured Resolution fixed-corpus overhead iteration with JFR."
-    val benchmarkJar = tasks.named<org.gradle.jvm.tasks.Jar>("jmhJar")
-    dependsOn(benchmarkJar)
-    classpath = files(benchmarkJar.flatMap { jar -> jar.archiveFile })
-    mainClass.set("org.openjdk.jmh.Main")
+    configureBenchmark()
     inputs.property("loopCount", resolverBenchmarkLoopCount)
     outputs.upToDateWhen { false }
 
@@ -290,7 +410,7 @@ tasks.register<JavaExec>("resolutionOverheadProfile") {
         val profileFile = resolutionOverheadProfileOutput.get().absoluteFile
         profileFile.parentFile.mkdirs()
         profileFile.delete()
-        args =
+        benchmarkArguments(
             listOf(
                 "viaduct\\.engine\\.runtime2\\.resolution\\.ResolverBenchmark\\.overhead",
                 "-p",
@@ -303,10 +423,12 @@ tasks.register<JavaExec>("resolutionOverheadProfile") {
                 "1",
                 "-f",
                 "1",
-                "-jvmArgsAppend",
-                "-DresolutionOverheadProfileOutput=${profileFile.absolutePath} " +
-                    "-XX:FlightRecorderOptions=stackdepth=256",
-            )
+            ),
+            listOf(
+                "-DresolutionOverheadProfileOutput=${profileFile.absolutePath}",
+                "-XX:FlightRecorderOptions=stackdepth=256",
+            ),
+        )
     }
 
     doLast {
@@ -318,17 +440,14 @@ tasks.register<JavaExec>("resolutionOverheadProfile") {
 tasks.register<JavaExec>("correctResolutionBenchmark") {
     group = "benchmark"
     description = "Benchmarks correctResolution over a prepared fixed corpus."
-    val benchmarkJar = tasks.named<org.gradle.jvm.tasks.Jar>("jmhJar")
-    dependsOn(benchmarkJar)
-    classpath = files(benchmarkJar.flatMap { jar -> jar.archiveFile })
-    mainClass.set("org.openjdk.jmh.Main")
+    configureBenchmark()
     inputs.property("inputCount", correctResolutionBenchmarkInputCount)
     inputs.property("querySeed", correctResolutionBenchmarkQuerySeed)
     inputs.property("loopCount", correctResolutionBenchmarkLoopCount)
     outputs.upToDateWhen { false }
 
     doFirst {
-        args =
+        benchmarkArguments(
             listOf(
                 "viaduct\\.engine\\.runtime2\\.correctresolution\\.CorrectResolutionBenchmark\\.correctResolution",
                 "-p",
@@ -337,17 +456,15 @@ tasks.register<JavaExec>("correctResolutionBenchmark") {
                 "querySeed=${correctResolutionBenchmarkQuerySeed.get()}",
                 "-p",
                 "loopCount=${correctResolutionBenchmarkLoopCount.get()}",
-            )
+            ),
+        )
     }
 }
 
 tasks.register<JavaExec>("correctResolutionProfile") {
     group = "benchmark"
     description = "Profiles only a measured correctResolution iteration with JFR."
-    val benchmarkJar = tasks.named<org.gradle.jvm.tasks.Jar>("jmhJar")
-    dependsOn(benchmarkJar)
-    classpath = files(benchmarkJar.flatMap { jar -> jar.archiveFile })
-    mainClass.set("org.openjdk.jmh.Main")
+    configureBenchmark()
     inputs.property("inputCount", correctResolutionBenchmarkInputCount)
     inputs.property("querySeed", correctResolutionBenchmarkQuerySeed)
     inputs.property("loopCount", correctResolutionBenchmarkLoopCount)
@@ -357,7 +474,7 @@ tasks.register<JavaExec>("correctResolutionProfile") {
         val profileFile = correctResolutionProfileOutput.get().absoluteFile
         profileFile.parentFile.mkdirs()
         profileFile.delete()
-        args =
+        benchmarkArguments(
             listOf(
                 "viaduct\\.engine\\.runtime2\\.correctresolution\\.CorrectResolutionBenchmark\\.correctResolution",
                 "-p",
@@ -372,9 +489,11 @@ tasks.register<JavaExec>("correctResolutionProfile") {
                 "1",
                 "-f",
                 "1",
-                "-jvmArgsAppend",
+            ),
+            listOf(
                 "-DcorrectResolutionProfileOutput=${profileFile.absolutePath}",
-            )
+            ),
+        )
     }
 
     doLast {
@@ -386,30 +505,25 @@ tasks.register<JavaExec>("correctResolutionProfile") {
 tasks.register<JavaExec>("propertyTestBenchmark") {
     group = "benchmark"
     description = "Benchmarks one stored Resolution property-test case and all of its oracles."
-    val benchmarkJar = tasks.named<org.gradle.jvm.tasks.Jar>("jmhJar")
-    dependsOn(benchmarkJar)
-    classpath = files(benchmarkJar.flatMap { jar -> jar.archiveFile })
-    mainClass.set("org.openjdk.jmh.Main")
+    configureBenchmark()
     inputs.property("loopCount", propertyTestBenchmarkLoopCount)
     outputs.upToDateWhen { false }
 
     doFirst {
-        args =
+        benchmarkArguments(
             listOf(
                 "viaduct\\.engine\\.runtime2\\.resolution\\.PropertyTestBenchmark\\.propertyTest",
                 "-p",
                 "loopCount=${propertyTestBenchmarkLoopCount.get()}",
-            )
+            ),
+        )
     }
 }
 
 tasks.register<JavaExec>("propertyTestProfile") {
     group = "benchmark"
     description = "Profiles one measured stored Resolution property-test case with JFR."
-    val benchmarkJar = tasks.named<org.gradle.jvm.tasks.Jar>("jmhJar")
-    dependsOn(benchmarkJar)
-    classpath = files(benchmarkJar.flatMap { jar -> jar.archiveFile })
-    mainClass.set("org.openjdk.jmh.Main")
+    configureBenchmark()
     inputs.property("loopCount", propertyTestBenchmarkLoopCount)
     outputs.upToDateWhen { false }
 
@@ -417,7 +531,7 @@ tasks.register<JavaExec>("propertyTestProfile") {
         val profileFile = propertyTestProfileOutput.get().absoluteFile
         profileFile.parentFile.mkdirs()
         profileFile.delete()
-        args =
+        benchmarkArguments(
             listOf(
                 "viaduct\\.engine\\.runtime2\\.resolution\\.PropertyTestBenchmark\\.propertyTest",
                 "-p",
@@ -428,10 +542,12 @@ tasks.register<JavaExec>("propertyTestProfile") {
                 "1",
                 "-f",
                 "1",
-                "-jvmArgsAppend",
-                "-DpropertyTestProfileOutput=${profileFile.absolutePath} " +
-                    "-XX:FlightRecorderOptions=stackdepth=256",
-            )
+            ),
+            listOf(
+                "-DpropertyTestProfileOutput=${profileFile.absolutePath}",
+                "-XX:FlightRecorderOptions=stackdepth=256",
+            ),
+        )
     }
 
     doLast {
@@ -494,7 +610,7 @@ tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
 val rfc271ExperimentTags = listOf("Rfc271CoverageExperiment", "Rfc271BatchLineCoverage")
 
 tasks.named<Test>("test") {
-    systemProperty("standardViaductStrictValidation", standardViaductStrictValidation.get())
+    systemProperty("standardViaductStrictValidation", standardViaductStrictValidation.orElse(false).get())
     maxHeapSize = "2g"
     // Pool-sized coverage experiments exceed this heap; run them through rfc271CoverageExperiments.
     useJUnitPlatform { excludeTags(*rfc271ExperimentTags.toTypedArray()) }

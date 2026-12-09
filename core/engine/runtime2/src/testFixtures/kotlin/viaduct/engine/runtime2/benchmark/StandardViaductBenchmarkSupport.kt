@@ -14,6 +14,7 @@ import graphql.language.FragmentDefinition
 import graphql.parser.Parser
 import java.util.Locale
 import java.util.concurrent.CompletableFuture
+import java.util.concurrent.Executor
 import javax.inject.Inject
 import kotlinx.coroutines.runBlocking
 import viaduct.engine.api.EngineSchema
@@ -144,6 +145,13 @@ class StandardViaductBenchmarkSupport(
     }
 
     fun executeQuery(index: Int): ExecutionResult.Standard = execute(ExecutionInput.create(operationText = operations[index]))
+
+    fun executeQueryAsync(
+        index: Int,
+        executor: Executor,
+    ): CompletableFuture<ExecutionResult.Standard> {
+        return viaduct.executeAsync(ExecutionInput.create(operationText = operations[index]), SchemaId.Base, executor)
+    }
 
     private fun execute(request: ExecutionInput): ExecutionResult.Standard = runBlocking { viaduct.execute(request, SchemaId.Base) }
 
