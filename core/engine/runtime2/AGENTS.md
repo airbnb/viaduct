@@ -29,6 +29,8 @@ The numbered implementations are maintained architectural controls as well as a 
 - [`impldocs/testing/resolver-dsl.md`](impldocs/testing/resolver-dsl.md) defines deterministic schema-embedded resolver worlds and counterexamples.
 - [`impldocs/testing/performance.md`](impldocs/testing/performance.md) owns maintained benchmark, profiling, corpus, and reporting practice.
 
+Runtime2 intentionally rejects validation failures beneath `@skip(if: true)`-style static exclusions that the `runtime` engine accepts. Do not propose or apply a change that relaxes this; see the static-exclusion row of the [intentional semantic differences](impldocs/integration/feature-tests.md#intentional-semantic-differences).
+
 Use [`impldocs/correctness/claims.md`](impldocs/correctness/claims.md) to find stable propositions and their scoped arguments. [`impldocs/correctness/inclusion-validation.md`](impldocs/correctness/inclusion-validation.md) records the present inclusion-validation guarantees and remaining design boundary. Documents under `impldocs/evidence` preserve research provenance and dated evidence; their historical commands, paths, and names are not current operating guidance and must not be mechanically modernized.
 
 ## Validation

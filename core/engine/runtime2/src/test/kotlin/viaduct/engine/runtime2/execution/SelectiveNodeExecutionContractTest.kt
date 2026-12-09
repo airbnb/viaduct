@@ -5,6 +5,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
 import viaduct.engine.api.EngineObjectData
 import viaduct.engine.api.EngineSelection
 import viaduct.engine.api.EngineSelectionSet
@@ -132,7 +133,10 @@ class SelectiveNodeExecutionContractTest : SelectiveNodeExecutionContract, Engin
     )
     override fun `reused node reference resolves newly selected fields`() {}
 
-    @Engine2Disabled(Engine2DisabledKind.TODO, "Registry rejects structural resolver cycles even when an RSS edge is statically skipped")
+    @Engine2Disabled(
+        Engine2DisabledKind.ALT,
+        "Production prunes the statically skipped Foo.y -> Foo.z RSS edge; runtime2 intentionally validates selections beneath static exclusions and rejects the resulting resolver demand cycle"
+    )
     override fun `node selected in rss is not shadowed by skipped fragment in another rss`() {}
 
     @Engine2Disabled(
@@ -527,6 +531,82 @@ class SelectiveNodeExecutionContractTest : SelectiveNodeExecutionContract, Engin
             }.runRuntime2FeatureTest(withoutDefaultQueryNodeResolvers = true) {
                 runQueryWithTimeout("{ x }")
                     .assertJson("{data: {x: 2}}")
+            }
+        }
+
+        @Engine2Alternate(original = "node selected in rss is not shadowed by skipped fragment in another rss")
+        fun `ALTERNATIVE node selected under a skipped fragment in another rss is rejected as a demand cycle`() {
+            MockTenantModuleBootstrapper(
+                """
+                    extend type Query { b: Int, foo: Foo }
+                    type Foo implements Node { id: ID!, x: Int, y: Int, z: Int }
+                """.trimIndent()
+            ) {
+                field("Query" to "foo") {
+                    valueFromContext { it.createNodeReference("foo", objectType("Foo")) }
+                }
+
+                field("Query" to "b") {
+                    resolver {
+                        objectSelections("foo { y x }")
+                        fn { _, obj, _, _, _ ->
+                            val foo = obj.fetchAs<EngineObjectData>("foo")
+                            foo.fetchAs<Int>("y") * foo.fetchAs<Int>("x")
+                        }
+                    }
+                }
+
+                field("Foo" to "x") {
+                    resolver {
+                        querySelections("foo { z }")
+                        fn { _, _, query, _, _ ->
+                            query.fetchAs<EngineObjectData>("foo").fetchAs<Int>("z") * 5
+                        }
+                    }
+                }
+
+                field("Foo" to "z") {
+                    resolver {
+                        objectSelections("y")
+                        fn { _, obj, _, _, _ -> obj.fetchAs<Int>("y") * 3 }
+                    }
+                }
+
+                field("Foo" to "y") {
+                    resolverExecutor {
+                        MockFieldUnbatchedResolverExecutor(
+                            querySelectionSet = createRSS(
+                                "Query",
+                                """
+                                    fragment Main on Query {
+                                      foo { ...Frag @skip(if: true) }
+                                    }
+
+                                    fragment Frag on Foo { z }
+                                """.trimIndent()
+                            ),
+                            resolverId = resolverId,
+                            unbatchedResolveFn = { _, _, query, _, _ ->
+                                query.fetchAs<EngineObjectData>("foo")
+                                2
+                            }
+                        )
+                    }
+                }
+
+                type("Foo") {
+                    nodeUnbatchedExecutor(selective = true) { _, _, _ ->
+                        createEngineObjectData(objectType, emptyMap())
+                    }
+                }
+            }.runRuntime2FeatureTest {
+                // Engine2 assembles its resolver registry when the first request creates the schema-scoped engine, so the
+                // registry's rejection of the cycle through the statically skipped Foo.y -> Foo.z edge surfaces from that request.
+                val error = assertThrows<IllegalArgumentException> { runQueryWithTimeout("{ b }") }
+                assertEquals(
+                    "Resolver fragments contain a demand cycle: value:Foo/x, value:Foo/y, value:Foo/z, value:Query/b",
+                    error.message,
+                )
             }
         }
     }
