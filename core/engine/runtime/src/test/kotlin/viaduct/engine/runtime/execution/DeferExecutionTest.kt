@@ -1158,7 +1158,10 @@ class DeferExecutionTest {
         fun `initial response does not wait for unrelated deferred resolution`() {
             val finishName = CompletableDeferred<String>()
             fixture(resolvers = mapOf(("Hero" to "name") to suspend { finishName.await() })).assertQuery(
-                query = "{ hero { id ... @defer { name } } }",
+                query = """
+                    { hero { ...HeroFields } }
+                    fragment HeroFields on Hero { id ... @defer { name } }
+                """.trimIndent(),
                 expected = """
                     [
                       {

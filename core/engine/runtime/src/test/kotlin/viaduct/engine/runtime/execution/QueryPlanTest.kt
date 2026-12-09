@@ -32,6 +32,8 @@ import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import viaduct.arbitrary.graphql.asDocument
 import viaduct.arbitrary.graphql.asSchema
 import viaduct.engine.SchemaFactory
@@ -61,6 +63,27 @@ import viaduct.engine.runtime.execution.constraints.Constraints
 import viaduct.graphql.utils.ParsedSelections
 
 class QueryPlanTest {
+    /** Checks that defer detection follows the selected operation's fragments and counts disabled directives. */
+    @ParameterizedTest
+    @CsvSource(
+        value = [
+            "{ item { ...Fields } } fragment Fields on Item { value } | false",
+            "{ item { ... on Item { ... @defer { value } } } } | true",
+            "{ item { ...Fields @defer } } fragment Fields on Item { value } | true",
+            "{ item { ...Outer } } fragment Outer on Item { ...Inner } fragment Inner on Item { ... @defer(if: false) { value } } | true",
+            "query Plain { item { value } } query Deferred { item { ...Fields } } fragment Fields on Item { ... @defer { value } } | false",
+        ],
+        delimiter = '|',
+    )
+    fun `detects defer in the selected operation and its reachable fragments`(
+        document: String,
+        expected: Boolean,
+    ) {
+        Fixture("type Query { item: Item } type Item { value: Int }") {
+            assertEquals(expected, buildPlan(document).containsDeferDirective)
+        }
+    }
+
     @Test
     fun `merge preserves metadata from selection sets without fields`() {
         Fixture("type Query { x: Int, y: Int }") {

@@ -4,7 +4,6 @@ import graphql.execution.CoercedVariables
 import graphql.execution.MergedField
 import graphql.language.AstPrinter
 import graphql.language.Directive
-import graphql.language.DirectivesContainer
 import graphql.language.SourceLocation
 import graphql.language.VariableReference
 import graphql.schema.GraphQLCompositeType
@@ -303,16 +302,6 @@ private object DefaultCollectFields : CollectFields {
             this == schema.mutationType ||
             this == schema.subscriptionType
 }
-
-private val Selection.deferDirective: Directive?
-    get() = when (this) {
-        is InlineFragment -> inlineFragment?.deferDirective
-        is FragmentSpread -> fragmentSpread?.deferDirective
-        is Field -> null
-    }
-
-private val DirectivesContainer<*>.deferDirective: Directive?
-    get() = getDirectives("defer")?.firstOrNull()
 
 private fun Directive.argumentValue(
     name: String,

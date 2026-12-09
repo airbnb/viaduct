@@ -2,6 +2,8 @@ package viaduct.engine.runtime.execution
 
 import graphql.execution.MergedField
 import graphql.language.AstPrinter
+import graphql.language.Directive
+import graphql.language.DirectivesContainer
 import graphql.language.Field as GJField
 import graphql.language.FragmentDefinition as GJFragmentDefinition
 import graphql.language.FragmentSpread as GJFragmentSpread
@@ -55,6 +57,22 @@ data class QueryPlan(
 ) {
     /** The GraphQL type that owns the fields in this plan. */
     val parentType: GraphQLCompositeType get() = selectionSet.parentType
+
+    /** Records whether this plan or a fragment it uses contains `@defer`, including directives with `if: false`. */
+    internal val containsDeferDirective: Boolean by lazy {
+        selectionSet.containsDeferDirective() || fragments.values.any { it.selectionSet.containsDeferDirective() }
+    }
+
+    /** Looks for `@defer` in this selection tree. The caller checks named fragment definitions separately. */
+    private fun SelectionSet.containsDeferDirective(): Boolean =
+        selections.any { selection ->
+            selection.deferDirective != null ||
+                when (selection) {
+                    is Field -> selection.selectionSet?.containsDeferDirective() == true
+                    is InlineFragment -> selection.selectionSet.containsDeferDirective()
+                    is FragmentSpread -> false // The plan's retained fragments are checked separately.
+                }
+        }
 
     /** Index over this plan and its eager child plans. */
     val index: QueryPlanIndex =
@@ -283,6 +301,18 @@ data class QueryPlan(
         }
     }
 }
+
+/** Returns the `@defer` written on an inline fragment or fragment spread, when present. */
+internal val QueryPlan.Selection.deferDirective: Directive?
+    get() = when (this) {
+        is QueryPlan.InlineFragment -> inlineFragment?.deferDirective
+        is QueryPlan.FragmentSpread -> fragmentSpread?.deferDirective
+        is QueryPlan.Field -> null
+    }
+
+/** Finds the `@defer` directive attached to this GraphQL syntax node. */
+private val DirectivesContainer<*>.deferDirective: Directive?
+    get() = getDirectives("defer")?.firstOrNull()
 
 /**
  * Converts the canonical query-plan representation to graphql-java's execution representation.

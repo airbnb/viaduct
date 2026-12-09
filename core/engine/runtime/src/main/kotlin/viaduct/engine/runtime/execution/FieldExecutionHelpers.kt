@@ -16,6 +16,7 @@ import graphql.execution.ResultPath
 import graphql.execution.ValuesResolver
 import graphql.execution.directives.QueryDirectivesImpl
 import graphql.execution.instrumentation.parameters.InstrumentationFieldFetchParameters
+import graphql.introspection.Introspection.TypeNameMetaFieldDef
 import graphql.language.SelectionSet as GJSelectionSet
 import graphql.language.VariableDefinition
 import graphql.normalized.ExecutableNormalizedField
@@ -55,6 +56,8 @@ import viaduct.engine.runtime.EngineExecutionContextExtensions.incrementalExecut
 import viaduct.engine.runtime.EngineExecutionContextExtensions.matResolutionEnabled
 import viaduct.engine.runtime.EngineResultLocalContext
 import viaduct.engine.runtime.FetchedValueWithExtensions
+import viaduct.engine.runtime.MatSource
+import viaduct.engine.runtime.NodeEngineObjectDataImpl
 import viaduct.engine.runtime.ObjectEngineResultImpl
 import viaduct.engine.runtime.SyncEngineObjectDataFactory
 import viaduct.engine.runtime.Value
@@ -80,6 +83,36 @@ object FieldExecutionHelpers {
         val objectType = parameters.executionStepInfo.objectType
         val fieldName = field.fieldName
         return (objectType.name to fieldName).gj
+    }
+
+    /** Identifies `__typename` and Node IDs the engine already holds that need no field resolver or access check. */
+    internal fun isEngineManagedField(
+        parameters: ExecutionParameters,
+        field: CollectedField,
+    ): Boolean =
+        field.fieldName == TypeNameMetaFieldDef.name ||
+            (field.fieldName == "id" && canCompleteNodeIdEarly(parameters))
+
+    /** Checks whether the engine already has this node's ID and the field has no resolver or access checker. */
+    private fun canCompleteNodeIdEarly(parameters: ExecutionParameters): Boolean {
+        val objectResult = parameters.currentObjectEngineResult
+        val objectType = objectResult.type
+
+        // An id on a type that does not implement Node has no special meaning to the engine.
+        if (objectType.interfaces.none { it.name == "Node" }) return false
+
+        // The ID must already be stored on the node reference or in the ledger that tracks its fetched fields.
+        val ledger = objectResult.matSource as? MatSource.Ledger
+        if (parameters.source !is NodeEngineObjectDataImpl && ledger?.rootNodeId == null) return false
+
+        val registry = parameters.engineExecutionContext.dispatcherRegistry
+        // A resolver registered for id can return its own value or fail.
+        if (registry.getFieldResolverDispatcher(objectType.name, "id") != null) return false
+
+        // A field access check can deny access to the ID even when the value is available.
+        if (registry.getFieldCheckerDispatcher(objectType.name, "id") != null) return false
+
+        return true
     }
 
     /** Prepares a selected data fetcher and its instrumentation parameters. */

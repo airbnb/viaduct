@@ -34,6 +34,8 @@ import viaduct.engine.runtime.execution.FieldExecutionHelpers.buildDataFetchingE
 import viaduct.engine.runtime.execution.FieldExecutionHelpers.buildOERKeyForField
 import viaduct.engine.runtime.execution.FieldExecutionHelpers.collectFields
 import viaduct.engine.runtime.execution.FieldExecutionHelpers.executionStepInfoFactory
+import viaduct.engine.runtime.execution.FieldExecutionHelpers.isEngineManagedField
+import viaduct.engine.runtime.result.ObjectEngineResult
 import viaduct.engine.runtime.validation.subscriptionDeferError
 import viaduct.utils.slf4j.ifDebug
 import viaduct.utils.slf4j.logger
@@ -121,21 +123,11 @@ class FieldCompleter(
             parameters.instrumentation.beginCompleteObject(instrumentationParams, parameters.executionContext.instrumentationState)
         )
         val currentOER = parameters.currentObjectEngineResult
-        val incremental = parameters.engineExecutionContext.incrementalExecutionEnabled
         val collected = collectFields(currentOER.type, parameters)
-        val waitForFields = !incremental || (
-            parameters.executionOrigin is ExecutionOrigin.ObjectTraversal &&
-                parameters.deferUsageSet.isEmpty() &&
-                collected.newDeferUsages.isEmpty() &&
-                collected.collectedFieldsMap.values.all { field ->
-                    // Non-null validation must be able to discard the object before pending siblings finish.
-                    field.occurrences.all { it.deferUsage == null } &&
-                        !GraphQLTypeUtil.isNonNull(parameters.graphQLSchema.getFieldDefinition((currentOER.type.name to field.fieldName).gj).type)
-                }
-        )
+        val waitForAllObjectFields = shouldWaitForAllObjectFields(parameters, collected)
 
         val barrier = Value.fromDeferred(currentOER.lazyResolutionState).flatMap {
-            if (waitForFields && !currentOER.isResolvedToNull()) {
+            if (waitForAllObjectFields && !currentOER.isResolvedToNull()) {
                 Value.fromDeferred(currentOER.fieldResolutionState)
             } else {
                 Value.fromValue(Unit)
@@ -185,6 +177,37 @@ class FieldCompleter(
     }
 
     /**
+     * Decides whether object completion can wait for every field fetch on the object.
+     * Otherwise, completion waits only for the fields needed by the current selection.
+     */
+    private fun shouldWaitForAllObjectFields(
+        parameters: ExecutionParameters,
+        collected: CollectFields.Result,
+    ): Boolean {
+        // Without incremental delivery, all selected fields go into the same payload.
+        if (!parameters.engineExecutionContext.incrementalExecutionEnabled) return true
+
+        // Plans can share an object. At a plan's entry point, wait only for the fields that plan selected.
+        if (parameters.executionOrigin !is ExecutionOrigin.ObjectTraversal) return false
+
+        // A deferred fragment can contain this object or some of its fields. Wait only for this payload's fields.
+        if (parameters.deferUsageSet.isNotEmpty() || collected.newDeferUsages.isNotEmpty()) return false
+
+        // Without @defer, the client operation can wait once for all the fields it selected.
+        if (parameters.constants.waitForFieldsWithoutDefer && !parameters.isChildPlan) return true
+
+        val objectTypeName = parameters.currentObjectEngineResult.type.name
+        return collected.collectedFieldsMap.values.all { field ->
+            // If any occurrence is deferred, let the execution plan decide which payload includes the field.
+            if (field.occurrences.any { it.deferUsage != null }) return@all false
+
+            // A non-null failure can make the object null, so start completion before the other fields finish.
+            val fieldType = parameters.graphQLSchema.getFieldDefinition((objectTypeName to field.fieldName).gj).type
+            !GraphQLTypeUtil.isNonNull(fieldType)
+        }
+    }
+
+    /**
      * Completes the current fields and prepares tasks for deferred fields, as described in
      * Section 6.5, Executing an Execution Plan.
      */
@@ -192,7 +215,7 @@ class FieldCompleter(
         ctx: ExecutionParameters,
         executionPlan: ExecutionPlan,
     ): Value<ExecutionPlanResult> {
-        val completion = ctx.constants.fieldCompleter.completeCollectedFields(ctx, executionPlan.collectedFieldsMap)
+        val completion = ctx.constants.fieldCompleter.completeExecutionGroupFields(ctx, executionPlan.collectedFieldsMap)
         if (executionPlan.newCollectedFieldsMaps.isEmpty()) return completion
 
         return completion.map { completed ->
@@ -201,6 +224,90 @@ class FieldCompleter(
             completed.copy(work = Work(groups, tasks) + completed.work)
         }
     }
+
+    /**
+     * Completes the fields this object contributes to one payload. When the group can share a wait,
+     * it completes `__typename` and eligible Node IDs first. Once they succeed, it waits for the group's fetches.
+     */
+    internal fun completeExecutionGroupFields(
+        ctx: ExecutionParameters,
+        collectedFieldsMap: CollectedFieldsMap,
+    ): Value<ExecutionPlanResult> {
+        if (!canWaitForGroupFetches(ctx, collectedFieldsMap)) return completeCollectedFields(ctx, collectedFieldsMap)
+
+        val preparedFields = prepareGroupFields(ctx, collectedFieldsMap)
+        val earlyCompletions = preparedFields.mapNotNull { it.earlyCompletion }
+        return Value.waitAll(earlyCompletions).thenCompose { _, earlyCompletionFailure ->
+            // An early completion failure can null the object, so skip the group wait.
+            if (earlyCompletionFailure != null) return@thenCompose completePreparedGroupFields(ctx, preparedFields)
+
+            // Each field's completion attaches any fetch error to that field's path in the response.
+            Value.waitAll(preparedFields.map { it.fetchResult }).thenCompose { _, _ ->
+                completePreparedGroupFields(ctx, preparedFields)
+            }
+        }
+    }
+
+    /** Checks whether the group can wait for its field fetches together after the engine-managed fields succeed. */
+    private fun canWaitForGroupFetches(
+        ctx: ExecutionParameters,
+        collectedFieldsMap: CollectedFieldsMap,
+    ): Boolean {
+        // With fewer than two fields, there is nothing to batch.
+        if (collectedFieldsMap.size < 2) return false
+
+        val objectTypeName = ctx.currentObjectEngineResult.type.name
+        for (field in collectedFieldsMap.values) {
+            // The engine completes these fields and handles their failures before it waits for the group.
+            if (isEngineManagedField(ctx, field)) continue
+
+            val fieldDefinition = ctx.graphQLSchema.getFieldDefinition((objectTypeName to field.fieldName).gj)
+            // A non-null field can make the object null before its siblings finish.
+            if (GraphQLTypeUtil.isNonNull(fieldDefinition.type)) return false
+        }
+
+        // All remaining fields are nullable, so their failures can be handled after the group wait.
+        return true
+    }
+
+    /** Gets each field's fetch result and starts completing the fields the engine manages. */
+    private fun prepareGroupFields(
+        ctx: ExecutionParameters,
+        collectedFieldsMap: CollectedFieldsMap,
+    ): List<PreparedGroupField> {
+        val currentOER = ctx.currentObjectEngineResult
+        val objectType = currentOER.type
+        return collectedFieldsMap.values.map { field ->
+            val parameters = ctx.forField(objectType, field)
+            val key = buildOERKeyForField(parameters, field)
+            val fetchResult = currentOER.getValue(key, RAW_VALUE_SLOT)
+            val earlyCompletion = if (isEngineManagedField(ctx, field)) {
+                completeField(ctx, field, parameters, key, fetchResult)
+            } else {
+                null
+            }
+            PreparedGroupField(field, parameters, key, fetchResult, earlyCompletion)
+        }
+    }
+
+    /** Completes fields from their saved fetch results and reuses any completion already started. */
+    private fun completePreparedGroupFields(
+        ctx: ExecutionParameters,
+        preparedFields: List<PreparedGroupField>,
+    ): Value<ExecutionPlanResult> {
+        val fieldValues = preparedFields.map { (field, parameters, key, fetchResult, earlyCompletion) ->
+            field.responseKey to (earlyCompletion ?: completeField(ctx, field, parameters, key, fetchResult))
+        }
+        return assembleFieldResults(fieldValues)
+    }
+
+    private data class PreparedGroupField(
+        val field: CollectedField,
+        val parameters: ExecutionParameters,
+        val key: ObjectEngineResult.Key,
+        val fetchResult: Value<*>,
+        val earlyCompletion: Value<FieldCompletionResult>?,
+    )
 
     /**
      * Adapts Section 6.3.3, Executing Collected Fields: [FieldResolver] starts resolver calls separately,
@@ -213,12 +320,16 @@ class FieldCompleter(
         val fieldValues = collectedFieldsMap.map { (responseName, field) ->
             responseName to completeField(ctx, field)
         }
-        return Value.waitAll(fieldValues.map { it.second }).map {
+        return assembleFieldResults(fieldValues)
+    }
+
+    /** Waits for field completion, then combines data and work for later payloads in the order the fields were collected. */
+    private fun assembleFieldResults(fieldValues: List<Pair<String, Value<FieldCompletionResult>>>): Value<ExecutionPlanResult> =
+        Value.waitAll(fieldValues.map { it.second }).map {
             ExecutionPlanResult.fromFieldResults(
                 fieldValues.associate { (key, value) -> key to value.getCompleted() },
             )
         }
-    }
 
     internal fun completeField(
         ctx: ExecutionParameters,
@@ -227,9 +338,20 @@ class FieldCompleter(
         val currentOER = ctx.currentObjectEngineResult
         val fieldParameters = ctx.forField(currentOER.type, field)
         val fieldKey = buildOERKeyForField(fieldParameters, field)
+        return completeField(ctx, field, fieldParameters, fieldKey, currentOER.getValue(fieldKey, RAW_VALUE_SLOT))
+    }
+
+    /** Completes a field using its existing fetch result and applies its access check when required. */
+    private fun completeField(
+        ctx: ExecutionParameters,
+        field: CollectedField,
+        fieldParameters: ExecutionParameters,
+        fieldKey: ObjectEngineResult.Key,
+        rawSlotValue: Value<*>,
+    ): Value<FieldCompletionResult> {
         val unhandledFieldValue = combineValues(
-            currentOER.getValue(fieldKey, RAW_VALUE_SLOT),
-            currentOER.getValue(fieldKey, ACCESS_CHECK_SLOT),
+            rawSlotValue,
+            ctx.currentObjectEngineResult.getValue(fieldKey, ACCESS_CHECK_SLOT),
             shouldBypassChecker(field, ctx),
             field.fieldName,
             fieldParameters.path,

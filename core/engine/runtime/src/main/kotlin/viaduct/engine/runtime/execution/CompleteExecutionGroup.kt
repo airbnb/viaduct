@@ -42,7 +42,7 @@ object CompleteExecutionGroup {
         collectedFieldsMap: CollectedFieldsMap,
     ): ExecutionGroupResult {
         val groupCtx = ctx.copy(errorAccumulator = ErrorAccumulator())
-        val completion = runCatching { groupCtx.constants.fieldCompleter.completeCollectedFields(groupCtx, collectedFieldsMap).await() }
+        val completion = runCatching { groupCtx.constants.fieldCompleter.completeExecutionGroupFields(groupCtx, collectedFieldsMap).await() }
         val original = buildResult(completion, groupCtx.errorAccumulator.toList())
         val result = try {
             ctx.instrumentation.instrumentExecutionGroupResult(

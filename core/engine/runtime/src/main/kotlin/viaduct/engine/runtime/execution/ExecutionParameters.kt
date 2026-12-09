@@ -891,6 +891,8 @@ data class ExecutionParameters(
                     supervisorScopeFactory = supervisorScopeFactory,
                     rootCoroutineContext = currentCoroutineContext,
                     fieldCompleter = fieldCompleter,
+                    waitForFieldsWithoutDefer = engineExecutionContext.incrementalExecutionEnabled &&
+                        !queryPlan.containsDeferDirective,
                 )
 
                 return ExecutionParameters(
@@ -938,6 +940,7 @@ data class ExecutionParameters(
         val rootCoroutineContext: CoroutineContext,
         val fieldCompleter: FieldCompleter,
         internal val ensureId: EnsureID = EnsureID(),
+        internal val waitForFieldsWithoutDefer: Boolean = false,
     ) {
         internal val collectFields: CollectFields = CollectFields.cached()
         internal val defaultCollectSubfields = CollectSubfields.default(collectFields)

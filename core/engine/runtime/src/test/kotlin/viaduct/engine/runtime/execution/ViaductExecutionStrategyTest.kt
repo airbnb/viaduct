@@ -10,6 +10,8 @@ import graphql.execution.ResultPath
 import graphql.execution.SimpleDataFetcherExceptionHandler
 import graphql.execution.instrumentation.InstrumentationContext
 import graphql.execution.instrumentation.InstrumentationState
+import graphql.execution.instrumentation.SimpleInstrumentationContext
+import graphql.execution.instrumentation.parameters.InstrumentationExecutionStrategyParameters
 import graphql.execution.instrumentation.parameters.InstrumentationFieldCompleteParameters
 import graphql.schema.DataFetcher
 import io.kotest.matchers.types.shouldBeInstanceOf
@@ -19,6 +21,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.DelicateCoroutinesApi
@@ -50,6 +53,8 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestFactory
 import org.junit.jupiter.api.Timeout
 import org.junit.jupiter.api.assertThrows
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import viaduct.dataloader.BatchLoaderEnvironment
 import viaduct.dataloader.InternalDataLoader
 import viaduct.dataloader.MappedBatchLoadFn
@@ -124,6 +129,63 @@ class ViaductExecutionStrategyTest {
         wrappedDispatcher = kotlinx.coroutines.newSingleThreadContext("test-dispatcher"),
         flagManager = FlagManager.Disabled
     )
+
+    /** Checks that queries, mutations, and subscriptions use a single field wait when there is no defer directive. */
+    @ParameterizedTest
+    @ValueSource(strings = ["Query", "Mutation", "Subscription"])
+    fun `an operation without defer waits for sibling fields before completing object fields`(rootType: String) {
+        runExecutionTest {
+            val objectCompletionStarted = CompletableDeferred<Unit>()
+            val slow = CompletableFuture<Int>()
+            val slowWasResolvedAtFastCompletion = AtomicReference<Boolean>()
+            val instrumentation = object : ViaductModernGJInstrumentation {
+                /** Signals when the test can release the slow fetch. */
+                override fun beginCompleteObject(
+                    parameters: InstrumentationExecutionStrategyParameters,
+                    state: InstrumentationState?
+                ): InstrumentationContext<Any> {
+                    if (parameters.executionStrategyParameters.executionStepInfo.path.toString() == "/item") {
+                        objectCompletionStarted.complete(Unit)
+                    }
+                    return SimpleInstrumentationContext.noOp()
+                }
+
+                /** Records whether the slow fetch finished before the fast field began completing. */
+                override fun beginFieldCompletion(
+                    parameters: InstrumentationFieldCompleteParameters,
+                    state: InstrumentationState?
+                ): InstrumentationContext<Any>? {
+                    if (parameters.executionStepInfo.path.toString() == "/item/fast") {
+                        slowWasResolvedAtFastCompletion.set(slow.isDone)
+                    }
+                    return null
+                }
+            }
+            val schema = createSchema(
+                """
+                type Query { item: Item }
+                type Mutation { item: Item }
+                type Subscription { item: Item }
+                type Item { fast: Int!, slow: Int }
+                """.trimIndent(),
+                mapOf(rootType to mapOf("item" to DataFetcher { mapOf("fast" to 1, "slow" to slow) })),
+            )
+            val graphQL = createViaductGraphQL(schema, instrumentations = listOf(instrumentation))
+            val input = createExecutionInput(schema, "${rootType.lowercase()} { item { fast slow } }", incrementalExecution = true)
+
+            val result = withTimeout(5000) {
+                val execution = graphQL.executeAsync(input)
+                objectCompletionStarted.await()
+                yield()
+                slow.complete(2)
+                execution.await()
+            }
+
+            assertEquals(true, slowWasResolvedAtFastCompletion.get())
+            assertTrue(result.errors.isEmpty(), result.errors.toString())
+            assertEquals(mapOf("item" to mapOf("fast" to 1, "slow" to 2)), result.getData<Map<String, Any?>>())
+        }
+    }
 
     @Test
     fun `fatal error in data fetcher crashes request`() {
