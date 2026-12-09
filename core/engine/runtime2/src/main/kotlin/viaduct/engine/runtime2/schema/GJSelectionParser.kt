@@ -29,7 +29,6 @@ import viaduct.engine.runtime2.model.Arguments
 import viaduct.engine.runtime2.model.Fragment
 import viaduct.engine.runtime2.model.InclusionCondition
 import viaduct.engine.runtime2.model.MaterializeSelectionForest
-import viaduct.engine.runtime2.model.ResolverTarget
 import viaduct.engine.runtime2.model.SelectionForest
 import viaduct.engine.runtime2.model.requireQueryTypeDef
 import viaduct.engine.runtime2.model.requireType
@@ -50,7 +49,7 @@ internal class GJSelectionParser(
     private val sourceSchema: GraphQLSchema,
     private val schema: ViaductSchema,
     private val variableValues: Map<String, BoundInputData?>,
-    private val variableTarget: ResolverTarget? = null,
+    private val unboundVariables: UnboundVariables = UnboundVariables.Rejected,
     private val preserveSourceResponseKeys: Boolean = false,
 ) {
     fun selectionsFrom(fragment: String): Pair<ViaductSchema.CompositeTypeDef, SelectionForest> {
@@ -334,7 +333,9 @@ internal class GJSelectionParser(
             val suppliedArguments = field.arguments.associateBy { it.name }
             return fieldDefinition.arguments
                 .mapNotNull { argumentDefinition ->
-                    val suppliedArgument = suppliedArguments[argumentDefinition.name]
+                    val writtenArgument = suppliedArguments[argumentDefinition.name]
+                    val suppliedArgument =
+                        writtenArgument?.takeUnless { unboundVariables.leavesOut(it.value, variableValues) }
                     when {
                         suppliedArgument != null ->
                             argumentDefinition.name to
@@ -343,7 +344,7 @@ internal class GJSelectionParser(
                                     value = suppliedArgument.value,
                                     variableValues = variableValues,
                                     schema = schema,
-                                    variableTarget = variableTarget,
+                                    unboundVariables = unboundVariables,
                                 )
                         argumentDefinition.hasSetDefaultValue() ->
                             argumentDefinition.name to
@@ -352,9 +353,18 @@ internal class GJSelectionParser(
                                     argumentDefinition.argumentDefaultValue,
                                     variableValues,
                                     schema,
-                                    variableTarget,
+                                    unboundVariables,
                                 )
-                        else -> null
+                        else -> {
+                            if (writtenArgument != null) {
+                                unboundVariables.requireNullableIfLeftOut(
+                                    argumentDefinition.type,
+                                    writtenArgument.value,
+                                    variableValues,
+                                ) { "argument '${argumentDefinition.name}'" }
+                            }
+                            null
+                        }
                     }
                 }.toMap()
         }
@@ -387,16 +397,15 @@ internal class GJSelectionParser(
                                         InclusionCondition.Never
                                     }
                                 else ->
-                                    InclusionCondition.requires(
-                                        mapOf(
-                                            Arguments.Variable.of(
-                                                requireNotNull(variableTarget) {
-                                                    "Unbound fragment variable \$${value.name} requires an explicit resolver target"
-                                                },
-                                                value.name,
-                                            ) to required,
-                                        ),
-                                    )
+                                    when (val unbound = unboundVariables) {
+                                        is UnboundVariables.SuppliedBy ->
+                                            InclusionCondition.requires(
+                                                mapOf(Arguments.Variable.of(unbound.target, value.name) to required),
+                                            )
+                                        UnboundVariables.Rejected -> rejectUnboundVariable(value.name)
+                                        UnboundVariables.LeftOut ->
+                                            rejectLeftOutVariable(value.name, "@${directive.name}(if:)")
+                                    }
                             }
                         }
                         else -> error("Directive @${directive.name}(if:) must be Boolean")

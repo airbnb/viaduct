@@ -19,6 +19,7 @@ import viaduct.engine.runtime2.model.requireType
 import viaduct.engine.runtime2.model.testing.TestWorld
 import viaduct.engine.runtime2.model.usedVariables
 import viaduct.engine.runtime2.schema.GJSelectionParser
+import viaduct.engine.runtime2.schema.UnboundVariables
 import viaduct.graphql.schema.ViaductSchema
 
 class MaterializeSelectionFlattenerTest {
@@ -60,7 +61,10 @@ class MaterializeSelectionFlattenerTest {
                 schema.graphQLSchema,
                 schema.loweredSchema,
                 emptyMap(),
-                variableTarget = ResolverTarget.FieldValueResolverTarget(schema.loweredSchema.requireObjectField("Query", "value")),
+                unboundVariables =
+                    UnboundVariables.SuppliedBy(
+                        ResolverTarget.FieldValueResolverTarget(schema.loweredSchema.requireObjectField("Query", "value")),
+                    ),
             )
                 .materializeSelectionsFrom(
                     """

@@ -34,12 +34,53 @@ import viaduct.graphql.utils.ParsedSelections
 import viaduct.graphql.utils.collectVariableDefinitions
 import viaduct.utils.collections.BitVector
 
+/** What a variable reference without a binding means while decoding fragment arguments and conditions. */
+internal sealed interface UnboundVariables {
+    /** A resolver's fragment: [target] supplies the value when the fragment is grounded. */
+    data class SuppliedBy(val target: ResolverTarget) : UnboundVariables
+
+    /** A fragment without an owner: an unbound variable is an authoring error. */
+    data object Rejected : UnboundVariables
+
+    /** A `ctx.query` or `ctx.mutation` selection: the caller did not supply the variable. */
+    data object LeftOut : UnboundVariables
+
+    /** True when [value] is a variable that a subquery caller did not supply. */
+    fun leavesOut(
+        value: GraphQLValue<*>,
+        variableValues: Map<String, BoundInputData?>,
+    ): Boolean = this === LeftOut && value is VariableReference && !variableValues.containsKey(value.name)
+
+    companion object {
+        fun of(target: ResolverTarget?): UnboundVariables = target?.let(::SuppliedBy) ?: Rejected
+    }
+}
+
+internal fun rejectUnboundVariable(name: String): Nothing = throw IllegalArgumentException("Unbound fragment variable \$$name requires an explicit resolver target")
+
+internal fun rejectLeftOutVariable(
+    name: String,
+    position: String,
+): Nothing = throw IllegalArgumentException("Subquery variable \$$name was not supplied, but $position requires a value")
+
+/** Fails when [value] is a left-out subquery variable in a position of non-null [type] that has no default. */
+internal fun UnboundVariables.requireNullableIfLeftOut(
+    type: GraphQLInputType,
+    value: GraphQLValue<*>,
+    variableValues: Map<String, BoundInputData?>,
+    position: () -> String,
+) {
+    if (type is GraphQLNonNull && leavesOut(value, variableValues)) {
+        rejectLeftOutVariable((value as VariableReference).name, "${position()} of type ${GraphQLTypeUtil.simplePrint(type)}")
+    }
+}
+
 internal fun decodeInputValue(
     type: GraphQLInputType,
     value: InputValueWithState,
     variableValues: Map<String, BoundInputData?>,
     schema: ViaductSchema,
-    variableTarget: ResolverTarget? = null,
+    unboundVariables: UnboundVariables = UnboundVariables.Rejected,
 ): Any? =
     when {
         value.isLiteral ->
@@ -48,7 +89,7 @@ internal fun decodeInputValue(
                 value.value as GraphQLValue<*>,
                 variableValues,
                 schema,
-                variableTarget,
+                unboundVariables,
             )
         value.isExternal ->
             coerceArgumentExpression(
@@ -64,16 +105,20 @@ internal fun decodeArgumentAst(
     value: GraphQLValue<*>,
     variableValues: Map<String, BoundInputData?>,
     schema: ViaductSchema,
-    variableTarget: ResolverTarget? = null,
+    unboundVariables: UnboundVariables = UnboundVariables.Rejected,
 ): Any? {
     if (value is VariableReference) {
-        return if (variableValues.containsKey(value.name)) {
-            canonicalizeBoundInputValue(type, variableValues.getValue(value.name), schema)
-        } else {
-            requireNotNull(variableTarget) {
-                "Unbound fragment variable \$${value.name} requires an explicit resolver target"
+        if (variableValues.containsKey(value.name)) {
+            return canonicalizeBoundInputValue(type, variableValues.getValue(value.name), schema)
+        }
+        return when (unboundVariables) {
+            is UnboundVariables.SuppliedBy -> Arguments.Variable.of(unboundVariables.target, value.name)
+            UnboundVariables.Rejected -> rejectUnboundVariable(value.name)
+            // Argument and input field positions are resolved by their callers, so this is a list element.
+            UnboundVariables.LeftOut -> {
+                unboundVariables.requireNullableIfLeftOut(type, value, variableValues) { "a list element" }
+                null
             }
-            Arguments.Variable.of(variableTarget, value.name)
         }
     }
     if (value is NullValue) return null
@@ -85,7 +130,7 @@ internal fun decodeArgumentAst(
                 value,
                 variableValues,
                 schema,
-                variableTarget,
+                unboundVariables,
             )
         is GraphQLList -> {
             val values = if (value is ArrayValue) value.values else listOf(value)
@@ -97,7 +142,7 @@ internal fun decodeArgumentAst(
                         it,
                         variableValues,
                         schema,
-                        variableTarget,
+                        unboundVariables,
                     )
                 },
             )
@@ -113,7 +158,7 @@ internal fun decodeArgumentAst(
                 (value as EnumValue).name,
             )
         is GraphQLInputObjectType ->
-            decodeObjectLiteral(type, value as ObjectValue, variableValues, schema, variableTarget)
+            decodeObjectLiteral(type, value as ObjectValue, variableValues, schema, unboundVariables)
         else -> error("Unexpected input type: $type")
     }
 }
@@ -173,9 +218,18 @@ private fun decodeObjectLiteral(
     value: ObjectValue,
     variableValues: Map<String, BoundInputData?>,
     schema: ViaductSchema,
-    variableTarget: ResolverTarget?,
+    unboundVariables: UnboundVariables,
 ): Any {
-    val suppliedFields = value.objectFields.associateBy { it.name }
+    val suppliedFields =
+        value.objectFields
+            .filterNot { unboundVariables.leavesOut(it.value, variableValues) }
+            .associateBy { it.name }
+    for (field in value.objectFields) {
+        val definition = type.getFieldDefinition(field.name) ?: continue
+        if (!definition.hasSetDefaultValue()) {
+            unboundVariables.requireNullableIfLeftOut(definition.type, field.value, variableValues) { "input field '${field.name}'" }
+        }
+    }
     return decodeInputObjectFields(
         type = type,
         isFieldSupplied = suppliedFields::containsKey,
@@ -185,7 +239,7 @@ private fun decodeObjectLiteral(
                 suppliedFields.getValue(fieldName).value,
                 variableValues,
                 schema,
-                variableTarget,
+                unboundVariables,
             )
         },
         variableValues = variableValues,

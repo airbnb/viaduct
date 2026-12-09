@@ -39,6 +39,7 @@ import viaduct.engine.runtime2.model.spec.flattenForMaterialization
 import viaduct.engine.runtime2.schema.GJSelectionParser
 import viaduct.engine.runtime2.schema.ParsedSpecFragment
 import viaduct.engine.runtime2.schema.SourceSchemaAdapter
+import viaduct.engine.runtime2.schema.UnboundVariables
 import viaduct.engine.runtime2.schema.ViaductAndGJSchema
 import viaduct.graphql.schema.ViaductSchema
 
@@ -371,7 +372,7 @@ private class Compiler(
             sourceSchema = schemas.graphQLSchema,
             schema = schema,
             variableValues = emptyMap(),
-            variableTarget = target,
+            unboundVariables = UnboundVariables.of(target),
         ).specSelectionsFrom(fragment)
     }
 

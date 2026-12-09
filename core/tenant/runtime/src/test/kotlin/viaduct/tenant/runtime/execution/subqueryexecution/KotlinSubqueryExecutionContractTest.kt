@@ -37,6 +37,9 @@ object BaseValueQuery : QueryFromAnnotation()
 @GraphQLOperation("query(\$n: Int!) { multiply(n: \$n) }")
 object MultiplyQuery : QueryFromAnnotation()
 
+@GraphQLOperation("query(\$name: String, \$suffix: String) { greet(name: \$name, suffix: \$suffix) }")
+object GreetQuery : QueryFromAnnotation()
+
 @GraphQLOperation("mutation(\$n: Int!) { mutationWithVariables(multiplier: \$n) }")
 object MutationWithMultiplier : MutationFromAnnotation()
 
@@ -149,6 +152,16 @@ class KotlinSubqueryExecutionContractTest : SubqueryExecutionContractTest() {
     @Resolver
     class Query_MultiplyResolver : QueryResolvers.Multiply() {
         override suspend fun resolve(ctx: Context): Int = ctx.arguments.n * 2
+    }
+
+    @Resolver
+    class Query_GreetResolver : QueryResolvers.Greet() {
+        override suspend fun resolve(ctx: Context): String = "hello ${ctx.arguments.name}${ctx.arguments.suffix}"
+    }
+
+    @Resolver
+    class Query_GreetWithoutNameResolver : QueryResolvers.GreetWithoutName() {
+        override suspend fun resolve(ctx: Context): String? = ctx.query(GreetQuery, mapOf("suffix" to "!")).getGreetOrThrow()
     }
 
     @Resolver

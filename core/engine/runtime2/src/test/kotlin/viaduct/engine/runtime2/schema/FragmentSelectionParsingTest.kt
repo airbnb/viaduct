@@ -585,8 +585,11 @@ class FragmentSelectionParsingTest {
                       echo(value: String = "default"): String
                       enabled(value: Boolean): Boolean
                       nested(value: Input): String
+                      required(value: String!): String
+                      optional(value: OptionalInput): String
                     }
                     input Input { values: [String!]! }
+                    input OptionalInput { note: String = "field default", tags: [String] }
                     """.trimIndent(),
                 ),
             ),
@@ -605,6 +608,37 @@ class FragmentSelectionParsingTest {
             val failure = assertThrows<IllegalArgumentException> { schemas.materializeSelectionsFrom(source) }
             assertTrue(failure.message.orEmpty().contains("Unbound fragment variable \$value requires an explicit resolver target"))
             assertThrows<IllegalArgumentException> { schemas.selectionsFrom(source) }
+        }
+    }
+
+    @Test
+    fun `subquery variables the caller left out are absent arguments and input fields`() {
+        fun arguments(
+            selection: String,
+            bindings: Map<String, Any?> = emptyMap(),
+        ) = schemas.subqueryFragmentFromDocument(Parser.parse("fragment Main on Query { $selection }"), bindings)
+            .fragment.materializeSelections.single().key.arguments.fieldExpressions()
+
+        assertEquals(mapOf("value" to "default"), arguments("echo(value: \$v)"))
+        assertEquals(emptyMap<String, Any?>(), arguments("enabled(value: \$v)"))
+        assertEquals(mapOf("value" to null), arguments("enabled(value: \$v)", mapOf("v" to null)))
+        assertEquals(mapOf("value" to mapOf("note" to "field default")), arguments("optional(value: {note: \$v, tags: \$v})"))
+        assertEquals(mapOf("value" to mapOf("note" to "field default", "tags" to listOf(null))), arguments("optional(value: {tags: [\$v]})"))
+    }
+
+    @Test
+    fun `subquery variables the caller left out are rejected where a value is required`() {
+        for ((selection, position) in listOf(
+            "required(value: \$v)" to "argument 'value' of type String!",
+            "nested(value: {values: \$v})" to "input field 'values' of type [String!]!",
+            "nested(value: {values: [\$v]})" to "a list element of type String!",
+            "echo @include(if: \$v)" to "@include(if:)",
+            "... @skip(if: \$v) { echo }" to "@skip(if:)",
+        )) {
+            val failure = assertThrows<IllegalArgumentException> {
+                schemas.subqueryFragmentFromDocument(Parser.parse("fragment Main on Query { $selection }"), emptyMap())
+            }
+            assertEquals("Subquery variable \$v was not supplied, but $position requires a value", failure.message)
         }
     }
 

@@ -11,6 +11,7 @@ import viaduct.engine.runtime2.model.emptyFragmentOf
 import viaduct.engine.runtime2.model.registry.Assumptions
 import viaduct.engine.runtime2.model.requireType
 import viaduct.engine.runtime2.schema.GJSelectionParser
+import viaduct.engine.runtime2.schema.UnboundVariables
 import viaduct.engine.runtime2.schema.ViaductAndGJSchema
 import viaduct.graphql.schema.ViaductSchema
 
@@ -25,7 +26,10 @@ fun ViaductAndGJSchema.fragmentFrom(
         sourceSchema = graphQLSchema,
         schema = loweredSchema,
         variableValues = bindings,
-        variableTarget = variableTarget ?: variableField?.let(ResolverTarget::FieldValueResolverTarget) ?: fixtureVariableTarget(source, bindings),
+        unboundVariables =
+            UnboundVariables.of(
+                variableTarget ?: variableField?.let(ResolverTarget::FieldValueResolverTarget) ?: fixtureVariableTarget(source, bindings),
+            ),
         preserveSourceResponseKeys = preserveSourceResponseKeys,
     ).specSelectionsFrom(Parser.parse(source)).fragment
 

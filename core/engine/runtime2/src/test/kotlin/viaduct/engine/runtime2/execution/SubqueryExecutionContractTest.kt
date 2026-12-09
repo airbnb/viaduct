@@ -299,6 +299,25 @@ abstract class SubqueryExecutionContractTestCases(
         }
     }
 
+    @Engine2Disabled(
+        Engine2DisabledKind.ALT,
+        "Production passes null into a list of non-null elements; runtime2 fails the subquery. No tenant subquery can leave such a variable out (VIADUCT-1251)"
+    )
+    override fun `ctx query passes a null element in a list of non-null elements for an element variable that is not supplied`() {}
+
+    @Engine2Alternate(original = "ctx query passes a null element in a list of non-null elements for an element variable that is not supplied")
+    fun `ALTERNATIVE ctx query passes a null element in a list of non-null elements for an element variable that is not supplied`() {
+        subqueryArgumentEchoModule("result: seen(strict: [\"x\", \$omitted])", emptyMap()).runFeatureTest {
+            val result = runQuery("{ probe }")
+            assertEquals(mapOf("probe" to null), result.getData<Map<String, Any?>>())
+            val message = result.errors.single().message
+            assertTrue(
+                message.contains("Subquery variable \$omitted was not supplied, but a list element of type String! requires a value"),
+                "Expected runtime2 to reject the left-out list element, got: $message"
+            )
+        }
+    }
+
     private fun EngineTestModule.runFeatureTest(
         withoutDefaultQueryNodeResolvers: Boolean = false,
         engineConfig: EngineConfiguration = EngineConfiguration.featureTestDefault,

@@ -56,6 +56,10 @@ import viaduct.service.api.spi.globalid.GlobalIDCodecDefault
         baseValue: Int @resolver
         "Return current counter value (mutable state, starts at 0)"
         counterValue: Int @resolver
+        "Return \"hello <name><suffix>\""
+        greet(name: String = "world", suffix: String): String @resolver
+        "Use ctx.query() to call greet(name: name, suffix: suffix), supplying only suffix; return \"hello world!\""
+        greetWithoutName: String @resolver
     }
 
     extend type Mutation {
@@ -155,10 +159,19 @@ abstract class SubqueryExecutionContractTest : KotlinFeatureAppTestContractBase(
     }
 
     @Test
-    fun `a resolver recovers when Runtime2 rejects an unbound subquery variable`() {
+    fun `a resolver recovers when Runtime2 rejects a non-null subquery variable that was not supplied`() {
         selectEngine(runtime2 = true)
         execute("{ recoverUnboundSubquery }").assertEquals {
             "data" to { "recoverUnboundSubquery" to "recovered" }
+        }
+    }
+
+    @ParameterizedTest(name = "Runtime2={0}")
+    @ValueSource(booleans = [false, true])
+    fun `ctx query uses the argument default for a variable that was not supplied`(runtime2: Boolean) {
+        selectEngine(runtime2)
+        execute("{ greetWithoutName }").assertEquals {
+            "data" to { "greetWithoutName" to "hello world!" }
         }
     }
 
@@ -489,9 +502,10 @@ object SubqueryExecutionFixtures {
 
     @JvmStatic
     fun recoverUnboundVariable(failure: Throwable?): String {
-        checkNotNull(failure) { "Expected Runtime2 to reject the unbound subquery variable" }
+        checkNotNull(failure) { "Expected Runtime2 to reject the subquery variable that was not supplied" }
         val rejectedByEngine = generateSequence(failure) { it.cause }.any {
-            it is IllegalArgumentException && it.message == "Unbound fragment variable \$n requires an explicit resolver target"
+            it is IllegalArgumentException &&
+                it.message == "Subquery variable \$n was not supplied, but argument 'n' of type Int! requires a value"
         }
         if (!rejectedByEngine) throw failure
         return "recovered"

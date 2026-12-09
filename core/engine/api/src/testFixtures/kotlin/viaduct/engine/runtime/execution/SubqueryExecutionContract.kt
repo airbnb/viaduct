@@ -1626,4 +1626,277 @@ interface SubqueryExecutionContract : QueryExecutionContract {
             }
         }
     }
+
+    @Test
+    fun `ctx query omits a nullable argument whose variable is not supplied`() {
+        assertSubqueryReceives(
+            subquerySelection = "result: seen(plain: \$omitted, list: \$supplied)",
+            subqueryVariables = mapOf("supplied" to listOf("kept")),
+            received = "{defaulted: argument default, list: [kept]}",
+        )
+    }
+
+    @Test
+    fun `ctx query passes null for a nullable argument whose variable is supplied as null`() {
+        assertSubqueryReceives(
+            subquerySelection = "result: seen(plain: \$explicitNull)",
+            subqueryVariables = mapOf("explicitNull" to null),
+            received = "{defaulted: argument default, plain: null}",
+        )
+    }
+
+    @Test
+    fun `ctx query uses the argument default when the argument variable is not supplied`() {
+        assertSubqueryReceives(
+            subquerySelection = "result: seen(defaulted: \$omitted, plain: \$supplied)",
+            subqueryVariables = mapOf("supplied" to "kept"),
+            received = "{defaulted: argument default, plain: kept}",
+        )
+    }
+
+    @Test
+    fun `ctx query uses the default of a non-null argument whose variable is not supplied`() {
+        assertSubqueryReceives(
+            subquerySelection = "result: seenRequiredDefault(required: \$omitted)",
+            received = "{required: required default}",
+        )
+    }
+
+    @Test
+    fun `ctx query omits an input object argument whose variable is not supplied`() {
+        assertSubqueryReceives(
+            subquerySelection = "result: seen(filter: \$omitted, plain: \$supplied)",
+            subqueryVariables = mapOf("supplied" to "kept"),
+            received = "{defaulted: argument default, plain: kept}",
+        )
+    }
+
+    @Test
+    fun `ctx query omits nullable input fields whose variables are not supplied`() {
+        assertSubqueryReceives(
+            subquerySelection = "result: seen(filter: {include: \$omittedInclude, exclude: \$omittedExclude})",
+            received = "{defaulted: argument default, filter: {defaulted: field default}}",
+        )
+    }
+
+    @Test
+    fun `ctx query keeps supplied input fields beside one whose variable is not supplied`() {
+        assertSubqueryReceives(
+            subquerySelection = "result: seen(filter: {include: \$supplied, exclude: \$omitted})",
+            subqueryVariables = mapOf("supplied" to listOf("A")),
+            received = "{defaulted: argument default, filter: {defaulted: field default, include: [A]}}",
+        )
+    }
+
+    @Test
+    fun `ctx query uses the input field default when the field variable is not supplied`() {
+        assertSubqueryReceives(
+            subquerySelection = "result: seen(filter: {defaulted: \$omitted})",
+            received = "{defaulted: argument default, filter: {defaulted: field default}}",
+        )
+    }
+
+    @Test
+    fun `ctx query passes a null list element for an element variable that is not supplied`() {
+        assertSubqueryReceives(
+            subquerySelection = "result: seen(list: [\"x\", \$omitted])",
+            received = "{defaulted: argument default, list: [x, null]}",
+        )
+    }
+
+    @Test
+    fun `ctx query passes a null nested list element for an element variable that is not supplied`() {
+        assertSubqueryReceives(
+            subquerySelection = "result: seen(nested: [[\$omitted]])",
+            received = "{defaulted: argument default, nested: [[null]]}",
+        )
+    }
+
+    @Test
+    fun `ctx query passes a null element in a list of non-null elements for an element variable that is not supplied`() {
+        assertSubqueryReceives(
+            subquerySelection = "result: seen(strict: [\"x\", \$omitted])",
+            received = "{defaulted: argument default, strict: [x, null]}",
+        )
+    }
+
+    @Test
+    fun `ctx query uses the default of a non-null input field whose variable is not supplied`() {
+        assertSubqueryReceives(
+            subquerySelection = "result: seenRequiredDefaultFilter(filter: {required: \$omitted})",
+            received = "{filter: {required: required field default}}",
+        )
+    }
+
+    @Test
+    fun `ctx query treats one variable that is not supplied the same way in two positions`() {
+        assertSubqueryReceives(
+            subquerySelection = "result: seen(plain: \$omitted, filter: {defaulted: \$omitted, include: \$supplied})",
+            subqueryVariables = mapOf("supplied" to listOf("A")),
+            received = "{defaulted: argument default, filter: {defaulted: field default, include: [A]}}",
+        )
+    }
+
+    @Test
+    fun `ctx query omits a nullable argument inside an inline fragment when its variable is not supplied`() {
+        assertSubqueryReceives(
+            subquerySelection = "... on Query { result: seen(plain: \$omitted, list: \$supplied) }",
+            subqueryVariables = mapOf("supplied" to listOf("kept")),
+            received = "{defaulted: argument default, list: [kept]}",
+        )
+    }
+
+    @Test
+    fun `ctx mutation omits a nullable argument whose variable is not supplied`() {
+        subqueryArgumentEchoModule(
+            subquerySelection = "result: record(plain: \$omitted, list: \$supplied)",
+            subqueryVariables = mapOf("supplied" to listOf("kept")),
+        ).runSubqueryTest {
+            val result = runQuery("mutation { probeMutation }")
+            assertEquals(emptyList<Any>(), result.errors.map { it.message })
+            assertEquals(
+                mapOf("probeMutation" to "{defaulted: argument default, list: [kept]}"),
+                result.getData<Map<String, Any?>>(),
+            )
+        }
+    }
+
+    @Test
+    fun `ctx query fails when a non-null argument variable is not supplied`() {
+        assertSubqueryFails("result: seenRequired(required: \$omitted)")
+    }
+
+    @Test
+    fun `ctx query fails when a non-null input field variable is not supplied`() {
+        assertSubqueryFails("result: seenRequiredFilter(filter: {required: \$omitted})")
+    }
+
+    @Test
+    fun `ctx query fails when an include directive variable is not supplied`() {
+        assertSubqueryFails("result: marker @include(if: \$omitted)")
+    }
+
+    @Test
+    fun `ctx query fails when a skip directive variable is not supplied`() {
+        assertSubqueryFails("result: marker @skip(if: \$omitted)")
+    }
+
+    @Test
+    fun `ctx query fails as a whole when one of its fields needs a variable that is not supplied`() {
+        assertSubqueryFails("result: seen(plain: \"ok\") bad: seenRequired(required: \$omitted)")
+    }
+
+    @Test
+    fun `ctx query ignores a variable that is not supplied on a field skipped by a literal directive`() {
+        assertSubqueryReceives(
+            subquerySelection = "result: seen(plain: \"ok\") bad: seenRequired(required: \$omitted) @skip(if: true)",
+            received = "{defaulted: argument default, plain: ok}",
+        )
+    }
+
+    private fun assertSubqueryReceives(
+        subquerySelection: String,
+        subqueryVariables: Map<String, Any?> = emptyMap(),
+        received: String,
+    ) {
+        subqueryArgumentEchoModule(subquerySelection, subqueryVariables).runSubqueryTest {
+            val result = runQuery("{ probe }")
+            assertEquals(emptyList<Any>(), result.errors.map { it.message })
+            assertEquals(mapOf("probe" to received), result.getData<Map<String, Any?>>())
+        }
+    }
+
+    private fun assertSubqueryFails(subquerySelection: String) {
+        subqueryArgumentEchoModule(subquerySelection, emptyMap()).runSubqueryTest {
+            val result = runQuery("{ probe }")
+            assertEquals(mapOf("probe" to null), result.getData<Map<String, Any?>>())
+            assertEquals(1, result.errors.size)
+        }
+    }
+
+    /**
+     * `Query.probe` and `Mutation.probeMutation` run [subquerySelection] through `ctx.query` and `ctx.mutation`;
+     * the selected fields report the arguments they received.
+     */
+    fun subqueryArgumentEchoModule(
+        subquerySelection: String,
+        subqueryVariables: Map<String, Any?>,
+    ): EngineTestModule =
+        EngineTestModule(
+            """
+            extend type Query {
+                probe: String
+                marker: String
+                seen(
+                    plain: String
+                    defaulted: String = "argument default"
+                    list: [String]
+                    strict: [String!]
+                    nested: [[String]]
+                    filter: Filter
+                ): String
+                seenRequired(required: String!): String
+                seenRequiredDefault(required: String! = "required default"): String
+                seenRequiredFilter(filter: RequiredFilter): String
+                seenRequiredDefaultFilter(filter: RequiredDefaultFilter): String
+            }
+
+            extend type Mutation {
+                probeMutation: String
+                record(plain: String, defaulted: String = "argument default", list: [String]): String
+            }
+
+            input Filter {
+                include: [String!]
+                exclude: [String!]
+                defaulted: String = "field default"
+            }
+
+            input RequiredFilter {
+                required: String!
+            }
+
+            input RequiredDefaultFilter {
+                required: String! = "required field default"
+            }
+            """.trimIndent()
+        ) {
+            fieldWithValue("Query" to "marker", "marker value")
+            val echoFields = listOf("seen", "seenRequired", "seenRequiredDefault", "seenRequiredFilter", "seenRequiredDefaultFilter")
+            for (echoField in echoFields.map { "Query" to it } + ("Mutation" to "record")) {
+                field(echoField) {
+                    resolver {
+                        fn { arguments, _, _, _, _ -> describeReceivedInput(arguments) }
+                    }
+                }
+            }
+            field("Query" to "probe") {
+                resolver {
+                    fn { _, _, _, _, ctx ->
+                        val selectionSet = ctx.engineSelectionSetFactory
+                            .engineSelectionSet("Query", subquerySelection, subqueryVariables)
+                        ctx.query(selectionSet = selectionSet).fetchOrNull("result") ?: "result not selected"
+                    }
+                }
+            }
+            field("Mutation" to "probeMutation") {
+                resolver {
+                    fn { _, _, _, _, ctx ->
+                        val selectionSet = ctx.engineSelectionSetFactory
+                            .engineSelectionSet("Mutation", subquerySelection, subqueryVariables)
+                        ctx.mutation(selectionSet = selectionSet).fetchOrNull("result") ?: "result not selected"
+                    }
+                }
+            }
+        }
+
+    private fun describeReceivedInput(value: Any?): String =
+        when (value) {
+            null -> "null"
+            is Map<*, *> ->
+                value.entries.sortedBy { it.key.toString() }
+                    .joinToString(prefix = "{", postfix = "}") { "${it.key}: ${describeReceivedInput(it.value)}" }
+            is Iterable<*> -> value.joinToString(prefix = "[", postfix = "]") { describeReceivedInput(it) }
+            else -> value.toString()
+        }
 }

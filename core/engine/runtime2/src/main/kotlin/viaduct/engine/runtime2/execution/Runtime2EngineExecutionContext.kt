@@ -31,7 +31,7 @@ import viaduct.engine.runtime2.model.requireType
 import viaduct.engine.runtime2.schema.SourceSchemaAdapter
 import viaduct.engine.runtime2.schema.ViaductAndGJSchema
 import viaduct.engine.runtime2.schema.mutationSelections
-import viaduct.engine.runtime2.schema.specFragmentFromDocument
+import viaduct.engine.runtime2.schema.subqueryFragmentFromDocument
 import viaduct.errors.UnsetFieldException
 import viaduct.graphql.schema.ViaductSchema
 
@@ -191,7 +191,7 @@ internal class Runtime2ExecutionHandle(
             "Cannot execute selections with type ${selectionSet.type} on schema root type ${rootType.name}"
         }
         val fragment =
-            schemas.specFragmentFromDocument(
+            schemas.subqueryFragmentFromDocument(
                 document = selectionSet.toFragment().parsedDocument,
                 bindings = selectionSet.variables,
             ).fragment

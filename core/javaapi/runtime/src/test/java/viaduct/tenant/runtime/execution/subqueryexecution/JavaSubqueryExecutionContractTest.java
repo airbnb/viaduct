@@ -209,6 +209,24 @@ public class JavaSubqueryExecutionContractTest extends SubqueryExecutionContract
   }
 
   @Resolver
+  public static class GreetResolver extends QueryResolvers.Greet {
+    @Override
+    public CompletableFuture<String> resolve(QueryResolvers.Greet.Context ctx) {
+      return CompletableFuture.completedFuture(
+          "hello " + ctx.getArguments().getName() + ctx.getArguments().getSuffix());
+    }
+  }
+
+  @Resolver
+  public static class GreetWithoutNameResolver extends QueryResolvers.GreetWithoutName {
+    @Override
+    public CompletableFuture<String> resolve(QueryResolvers.GreetWithoutName.Context ctx) {
+      return ctx.query("greet(name: $name, suffix: $suffix)", Map.of("suffix", "!"))
+          .thenApply(Query::getGreetOrThrow);
+    }
+  }
+
+  @Resolver
   public static class ContainerResolver extends QueryResolvers.Container {
     @Override
     public CompletableFuture<Container> resolve(QueryResolvers.Container.Context ctx) {
