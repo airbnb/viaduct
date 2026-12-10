@@ -176,7 +176,7 @@ jobs:
           artifact-name: junit-results-java-${{ matrix.java }}-${{ matrix.os }}
 
 
-  windows-check:
+  windows-core-and-plugins:
     runs-on: windows-latest
     strategy:
       # Push/PR CI's only Windows coverage of core and the Gradle plugins; the nightly runs the root check there separately.
