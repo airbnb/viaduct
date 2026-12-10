@@ -2820,7 +2820,6 @@ interface RequiredSelectionsContract : QueryExecutionContract {
                         objectSelections("fooKey", "value")
                         fn { _, _ ->
                             checkerInvocations.computeIfAbsent("Foo.value") { AtomicInteger() }.incrementAndGet()
-                            viaduct.engine.api.CheckerResult.Success
                         }
                     }
                 }
@@ -2831,7 +2830,6 @@ interface RequiredSelectionsContract : QueryExecutionContract {
                         querySelections("barKey", "string1")
                         fn { _, _ ->
                             checkerInvocations.computeIfAbsent("Bar.value") { AtomicInteger() }.incrementAndGet()
-                            viaduct.engine.api.CheckerResult.Success
                         }
                     }
                 }

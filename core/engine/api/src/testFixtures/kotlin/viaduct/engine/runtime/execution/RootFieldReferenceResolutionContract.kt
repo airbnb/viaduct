@@ -11,7 +11,6 @@ import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import viaduct.engine.api.Caller
-import viaduct.engine.api.CheckerResult
 import viaduct.engine.api.EngineObjectData
 import viaduct.engine.api.mocks.EngineTestModule
 import viaduct.engine.api.mocks.createEngineObjectData
@@ -1372,7 +1371,6 @@ interface RootFieldReferenceResolutionContract : QueryExecutionContract {
                             val objectData = objectDataMap["default"]!!
                             objectData.fetch("id") as? String
                                 ?: throw IllegalArgumentException("No ID present for access check")
-                            CheckerResult.Success
                         }
                     }
                 }
@@ -1419,7 +1417,7 @@ interface RootFieldReferenceResolutionContract : QueryExecutionContract {
                 }
                 type("Widget") {
                     checker {
-                        fn { _, _ -> CheckerResult.Success }
+                        fn { _, _ -> }
                     }
                 }
             }

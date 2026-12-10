@@ -57,7 +57,6 @@ interface ResolverInstrumentationFeatureContract : QueryExecutionContract {
                     objectSelections("key", "string2")
                     fn { _, objectDataMap ->
                         objectDataMap["key"]?.fetch("string2")
-                        viaduct.engine.api.CheckerResult.Success
                     }
                 }
             }
@@ -95,9 +94,7 @@ interface ResolverInstrumentationFeatureContract : QueryExecutionContract {
                             mapOf("gate" to resolveCtx.objectData.fetchAs<Boolean>("gateField"))
                         }
                     }
-                    fn { _, _ ->
-                        viaduct.engine.api.CheckerResult.Success
-                    }
+                    fn { _, _ -> }
                 }
             }
             fieldWithValue("Query" to "string2", "string2")

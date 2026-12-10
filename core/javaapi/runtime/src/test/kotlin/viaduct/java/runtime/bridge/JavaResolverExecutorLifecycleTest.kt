@@ -162,7 +162,7 @@ class JavaResolverExecutorLifecycleTest {
 
                 val failure = assertThrows<Throwable> {
                     invokeResolver(kind, engineContext) { context ->
-                        context.query("value", SubqueryResult::class.java).handle { _, _ -> Unit }
+                        context.query("value", SubqueryResult::class.java).handle<Unit> { _, _ -> }
                     }
                 }
 

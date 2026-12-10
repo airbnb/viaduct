@@ -109,7 +109,7 @@ open class FieldCheckerLifecycleTest : ResolutionDispatcherResource {
             """.trimIndent(),
         )
         val resolutionObserver = object : ResolutionObserver {
-            override val onResolverInvocation: (ResolverInvocationObservation) -> Unit = { _ -> Unit }
+            override val onResolverInvocation: (ResolverInvocationObservation) -> Unit = {}
 
             override val onQueryOERPrepared: (SharedOrchestrationTask<*>, Int?) -> Unit = { task, _ ->
                 orchestrations += task

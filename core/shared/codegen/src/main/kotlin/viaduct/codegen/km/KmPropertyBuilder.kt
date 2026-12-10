@@ -42,19 +42,6 @@ class KmPropertyBuilder(
     private val isVariable: Boolean,
     private val constructorProperty: Boolean,
 ) {
-    private var kotlinMetadataMajorVersion = defaultMetadataMajorVersion
-
-    internal constructor(
-        name: JavaIdName,
-        type: KmType,
-        inputType: KmType,
-        isVariable: Boolean,
-        constructorProperty: Boolean,
-        kotlinMetadataMajorVersion: Int,
-    ) : this(name, type, inputType, isVariable, constructorProperty) {
-        this.kotlinMetadataMajorVersion = kotlinMetadataMajorVersion
-    }
-
     private var defaultValue: String? = null
     private var getterBody: String? = null
     private var getterVisibility: Visibility = Visibility.PUBLIC
@@ -257,6 +244,6 @@ class KmPropertyBuilder(
 
     companion object {
         // Treehouse and OSS compile this generator with different Kotlin language versions.
-        private val defaultMetadataMajorVersion = KmPropertyBuilder::class.java.getAnnotation(Metadata::class.java).metadataVersion[0]
+        private val kotlinMetadataMajorVersion = KmPropertyBuilder::class.java.getAnnotation(Metadata::class.java).metadataVersion[0]
     }
 }
