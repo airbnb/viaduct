@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       java_versions:
-        description: "Java versions (array, e.g. [\"17\",\"21\"]). Defaults to [\"17\",\"21\",\"25\"] for Test and Core Check, and [\"17\",\"21\"] for Build."
+        description: "Java versions (array, e.g. [\"17\",\"21\"]). Defaults to [\"17\",\"21\",\"25\"] for Test and Windows Check, and [\"17\",\"21\"] for Build."
         required: false
         type: string
       os:
@@ -176,14 +176,14 @@ jobs:
           artifact-name: junit-results-java-${{ matrix.java }}-${{ matrix.os }}
 
 
-  core-windows:
+  windows-core-and-plugins:
     runs-on: windows-latest
     strategy:
-      # Push/PR CI's only Windows coverage of core; the nightly runs the root check there separately.
+      # Push/PR CI's only Windows coverage of core and the Gradle plugins; the nightly runs the root check there separately.
       fail-fast: false
       matrix:
         java: ${{ fromJSON(inputs.java_versions || '["17", "21", "25"]') }}
-    name: Core Check (Windows, Java ${{ matrix.java }})
+    name: Windows Check (Java ${{ matrix.java }})
     env:
       GRADLE_OPTS: "-Dorg.gradle.parallel=true -Dorg.gradle.caching=true -Dorg.gradle.daemon=false"
       BUILDSCAN_PUBLISH: "true"
@@ -201,14 +201,20 @@ jobs:
           java-version: ${{ matrix.java }}
 
       - name: Check core
+        id: check-core
         run: ./gradlew -p core check --scan --continue -PtestJavaVersion=${{ matrix.java }}
+        shell: bash
+
+      - name: Check Gradle plugins
+        if: ${{ !cancelled() && steps.check-core.outcome != 'skipped' }}
+        run: ./gradlew -p gradle-plugins check --scan --continue -PtestJavaVersion=${{ matrix.java }}
         shell: bash
 
       - name: Report test results
         if: always()
         uses: ./.github/actions/report-test-results
         with:
-          artifact-name: junit-results-core-windows-java-${{ matrix.java }}
+          artifact-name: junit-results-windows-java-${{ matrix.java }}
 
   verify-publication-classpaths:
     runs-on: ubuntu-latest
