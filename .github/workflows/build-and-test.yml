@@ -201,11 +201,12 @@ jobs:
           java-version: ${{ matrix.java }}
 
       - name: Check core
+        id: check-core
         run: ./gradlew -p core check --scan --continue -PtestJavaVersion=${{ matrix.java }}
         shell: bash
 
       - name: Check Gradle plugins
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.check-core.outcome != 'skipped' }}
         run: ./gradlew -p gradle-plugins check --scan --continue -PtestJavaVersion=${{ matrix.java }}
         shell: bash
 
