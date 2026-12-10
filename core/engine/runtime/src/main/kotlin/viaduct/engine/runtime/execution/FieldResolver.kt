@@ -20,6 +20,9 @@ import graphql.util.FpKit
 import java.util.function.Supplier
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.supervisorScope
@@ -182,8 +185,7 @@ class FieldResolver(
             )
         }
         val dispatchReady = CompletableDeferred<Dispatch<Unit>>()
-        // Keep query cancellation while returning object failures through Value's recovery path.
-        val queryWork = coroutineInterop.scopedAsync(parameters.constants.rootCoroutineContext) {
+        val consumeFields: suspend CoroutineScope.() -> Result<Unit> = {
             runCatching {
                 withThreadLocalCoroutineContext {
                     val dispatch = fetchObjectInternal(objectType, parameters, ledgerReader.await(), executionMode)
@@ -191,6 +193,24 @@ class FieldResolver(
                     dispatch.deep.await()
                 }
             }.onFailure { dispatchReady.completeExceptionally(it) }
+        }
+        val queryContext = parameters.constants.rootCoroutineContext
+        val queryJob = queryContext[Job]
+
+        fun queryCompletedNormally() = queryJob?.isCompleted == true && !queryJob.isCancelled
+
+        // Request-scoped child plans can still have readers after the query finishes.
+        val queryWork = when {
+            !parameters.isChildPlan -> coroutineInterop.scopedAsync(queryContext, block = consumeFields)
+            queryCompletedNormally() -> parameters.asyncOnRootScope(consumeFields)
+            else -> {
+                val plannedWork = coroutineInterop.scopedAsync(queryContext, start = CoroutineStart.LAZY, block = consumeFields)
+                if (!plannedWork.start() && queryCompletedNormally()) {
+                    parameters.asyncOnRootScope(consumeFields)
+                } else {
+                    plannedWork
+                }
+            }
         }
         queryWork.invokeOnCompletion { failure ->
             if (failure != null) dispatchReady.completeExceptionally(failure)
