@@ -13,13 +13,15 @@ import viaduct.engine.runtime2.resolution.framework.awaitMutationPayloadCompleti
 internal class CoroutineTaskDispatcher(
     private val requestScope: CoroutineScope,
 ) : SharedTaskDispatcher<CoroutineOrchestrationTaskBase<*>, CoroutinePublicationOccurrence, CoroutinePublicationOccurrence> {
+    @Suppress("TooGenericExceptionCaught")
     override fun dispatchOrchestration(task: CoroutineOrchestrationTaskBase<*>) {
         task.checkDispatch()
-        if (task.hasActiveWork) {
-            // Installation remains synchronous even when the coroutine dispatcher queues execution.
-            requestScope.launch(start = CoroutineStart.UNDISPATCHED) { task.run() }
-        } else {
+        try {
             task.run()
+        } catch (failure: Throwable) {
+            if (!task.hasActiveWork) throw failure
+            // The failure, a JVM Error included, belongs to the request and not to the caller that dispatched this orchestration.
+            requestScope.launch(start = CoroutineStart.UNDISPATCHED) { throw failure }
         }
     }
 

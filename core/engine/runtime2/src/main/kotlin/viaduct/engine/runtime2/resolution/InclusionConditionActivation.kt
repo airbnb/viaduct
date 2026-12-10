@@ -30,11 +30,13 @@ private class EvaluationNode(
 }
 
 /** Evaluates implicit DNF outcomes with incremental propagation over the compact graph. */
-internal suspend fun InclusionCondition.includeAnyReadyAlternative(binding: suspend (Arguments.Variable) -> Boolean): Boolean =
-    supervisorScope {
-        val prunedCondition = this@includeAnyReadyAlternative.pruneContradictions()
-        if (prunedCondition === InclusionCondition.Always) return@supervisorScope true
-        if (prunedCondition === InclusionCondition.Never) return@supervisorScope false
+internal suspend fun InclusionCondition.includeAnyReadyAlternative(binding: suspend (Arguments.Variable) -> Boolean): Boolean {
+    val prunedCondition = pruneContradictions()
+    // The scope below stops a cancelled task; the constant returns bypass it.
+    currentCoroutineContext().ensureActive()
+    if (prunedCondition === InclusionCondition.Always) return true
+    if (prunedCondition === InclusionCondition.Never) return false
+    return supervisorScope {
         val nodes = java.util.IdentityHashMap<InclusionCondition, EvaluationNode>()
         val parents = java.util.IdentityHashMap<EvaluationNode, MutableList<EvaluationNode>>()
         val evaluations = linkedMapOf<EvaluationNode, Deferred<Result<Boolean>>>()
@@ -167,3 +169,4 @@ internal suspend fun InclusionCondition.includeAnyReadyAlternative(binding: susp
         @Suppress("UNREACHABLE_CODE")
         false
     }
+}

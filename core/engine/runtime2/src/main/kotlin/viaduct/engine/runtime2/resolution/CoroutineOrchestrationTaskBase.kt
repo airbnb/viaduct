@@ -27,7 +27,7 @@ abstract class CoroutineOrchestrationTaskBase<O : SharedOperationContext<*>>(
 
     internal abstract val hasActiveWork: Boolean
 
-    /** Claims dispatch before validation or entering a request-root coroutine. */
+    /** Claims dispatch before validation or running the orchestration body. */
     internal fun checkDispatch() {
         if (!dispatched.compareAndSet(false, true)) {
             throw duplicateDispatchException()
