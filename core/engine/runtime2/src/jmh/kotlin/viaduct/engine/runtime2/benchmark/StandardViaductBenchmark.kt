@@ -48,6 +48,10 @@ open class StandardViaductBenchmark {
     @Param("deferred")
     var cycleChecker: String = "deferred"
 
+    @JvmField
+    @Param("none")
+    var resolverWork: String = "none"
+
     private lateinit var support: StandardViaductBenchmarkSupport
     private var profileRecording: Recording? = null
 
@@ -58,6 +62,7 @@ open class StandardViaductBenchmark {
             selectedEngine,
             nodeCache = BenchmarkNodeCache.parse(nodeCache),
             cycleChecker = BenchmarkCycleChecker.parse(cycleChecker),
+            resolverWork = BenchmarkResolverWork.parse(resolverWork),
         )
     }
 
@@ -70,7 +75,7 @@ open class StandardViaductBenchmark {
         destination.parent?.let(Files::createDirectories)
         Files.deleteIfExists(destination)
         profileRecording = Recording(Configuration.getConfiguration("profile")).apply {
-            name = "standard-viaduct-$engine-$nodeCache-$cycleChecker"
+            name = "standard-viaduct-$engine-$nodeCache-$cycleChecker-$resolverWork"
             setDestination(destination)
             start()
         }

@@ -75,6 +75,7 @@ class StandardViaductBenchmarkSupport(
     callbackCounts: BenchmarkCallbackCounts? = null,
     nodeCache: BenchmarkNodeCache = BenchmarkNodeCache.ENABLED,
     cycleChecker: BenchmarkCycleChecker = BenchmarkCycleChecker.DEFERRED,
+    resolverWork: BenchmarkResolverWork = BenchmarkResolverWork.NONE,
 ) {
     private val corpus = ResolverBenchmarkCorpus.load(BENCHMARK_RESOURCE_PREFIX + "schema.graphqls", BENCHMARK_RESOURCE_PREFIX + "registry.json.gz", loader)
     val querySources = ResolverBenchmarkQueryCorpus.load(BENCHMARK_RESOURCE_PREFIX + "queries.json", loader).querySources
@@ -90,7 +91,7 @@ class StandardViaductBenchmarkSupport(
         }
         val discovery = PrecomputedResolverOutputs()
         val preparedWorld = world(discovery)
-        val adapter = BenchmarkExecutorAdapter(preparedWorld, corpus.registry)
+        val adapter = BenchmarkExecutorAdapter(preparedWorld, corpus.registry, resolverWork)
         val module = adapter.module().let { module -> callbackCounts?.let { module.countCallbacks(it) } ?: module }
         viaduct = StandardViaduct.Builder()
             .withTenantModuleInjectorFactory(MockExecutorCodeInjector(module.mockExecutorRegistry))
@@ -119,11 +120,11 @@ class StandardViaductBenchmarkSupport(
             })
             .build()
         val responses = operations.map { operation -> execute(ExecutionInput.create(operationText = operation)).toSpecification() }
-        validateBenchmarkResponses("$engine nodeCache=$nodeCache cycleChecker=$cycleChecker preparation", responses)
+        validateBenchmarkResponses("$engine nodeCache=$nodeCache cycleChecker=$cycleChecker resolverWork=$resolverWork preparation", responses)
         adapter.freeze()
         documents.freeze()
         println(
-            "StandardViaduct $engine uses Dispatchers.Default: availableProcessors=${Runtime.getRuntime().availableProcessors()}, " +
+            "StandardViaduct $engine resolverWork=$resolverWork uses Dispatchers.Default: availableProcessors=${Runtime.getRuntime().availableProcessors()}, " +
                 "scheduler.core.pool.size=${System.getProperty("kotlinx.coroutines.scheduler.core.pool.size", "default")}, " +
                 "scheduler.max.pool.size=${System.getProperty("kotlinx.coroutines.scheduler.max.pool.size", "default")}",
         )
@@ -139,7 +140,11 @@ class StandardViaductBenchmarkSupport(
     fun executeBatch(consume: (ExecutionResult) -> Unit): Int {
         check(requests.isNotEmpty()) { "Benchmark invocation was not prepared" }
         runBlocking {
-            requests.forEach { request -> consume(viaduct.execute(request, SchemaId.Base)) }
+            requests.forEach { request ->
+                val result = viaduct.execute(request, SchemaId.Base)
+                check(result.errors.isEmpty()) { "Benchmark request failed: ${result.errors}" }
+                consume(result)
+            }
         }
         return requests.size
     }
