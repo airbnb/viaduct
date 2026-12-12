@@ -1,6 +1,6 @@
 @file:Suppress("ForbiddenImport")
 
-package com.example.starwars.service.test
+package com.example.starwars.modules.universe
 
 import com.example.starwars.modules.universe.species.models.SpeciesRepository
 import com.example.starwars.modules.universe.species.resolvers.SpeciesCulturalNotesResolver

@@ -28,5 +28,7 @@ dependencies {
     testImplementation(libs.assertj.core)
 
     testFixturesApi(libs.viaduct.service.api)
+    testFixturesImplementation(libs.viaduct.engine.runtime)
+    testFixturesImplementation(libs.viaduct.engine.wiring)
     testFixturesImplementation(libs.viaduct.tenant.api)
 }

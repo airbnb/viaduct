@@ -8,11 +8,21 @@ plugins {
 
 dependencies {
     api(libs.viaduct.api)
-    implementation(libs.viaduct.runtime)
 
     // Local starwars common module
     implementation(project(":common"))
     implementation(libs.micronaut.inject)
     kapt(libs.micronaut.inject.java)
     kapt(libs.micronaut.inject.kotlin)
+
+    testImplementation(enforcedPlatform(libs.junit.bom))
+    testImplementation(libs.junit.jupiter)
+    testImplementation(libs.kotlinx.coroutines.core)
+    testImplementation(libs.viaduct.test.fixtures)
+    testRuntimeOnly(libs.kotlin.reflect)
+    testRuntimeOnly(libs.junit.platform.launcher)
+}
+
+tasks.withType<Test> {
+    useJUnitPlatform()
 }

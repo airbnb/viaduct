@@ -1,6 +1,6 @@
 @file:Suppress("ForbiddenImport")
 
-package com.example.starwars.service.test
+package com.example.starwars.modules.universe
 
 import com.example.starwars.modules.universe.starships.models.StarshipsRepository
 import com.example.starwars.modules.universe.starships.queries.AllStarshipsQueryResolver

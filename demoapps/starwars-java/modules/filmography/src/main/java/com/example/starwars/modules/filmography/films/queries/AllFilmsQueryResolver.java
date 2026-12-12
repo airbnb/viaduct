@@ -1,7 +1,6 @@
 package com.example.starwars.modules.filmography.films.queries;
 
 import com.example.starwars.filmography.resolverbases.QueryResolvers;
-import com.example.starwars.modules.filmography.films.models.FilmBuilder;
 import com.example.starwars.modules.filmography.films.models.FilmsRepository;
 import io.micronaut.context.annotation.Prototype;
 import jakarta.inject.Inject;
@@ -30,7 +29,8 @@ public final class AllFilmsQueryResolver extends QueryResolvers.AllFilms {
     List<Film> films =
         filmsRepository.getAllFilms().stream()
             .limit(limit)
-            .map(film -> new FilmBuilder(context).build(film))
+            // References to Film nodes, resolved by the Film node resolver.
+            .map(film -> context.ref(context.globalIDFor(Film.Reflection, film.id())))
             .toList();
     return CompletableFuture.completedFuture(films);
   }

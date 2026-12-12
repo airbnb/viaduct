@@ -240,7 +240,7 @@ Because resolution is deferred, the engine can batch and optimize — the target
 
 === "Java"
 
-    The Java `ResolverTestBase` does not implement node or root field references and has no `ReferenceSpy`. Exercise references through the engine or application. The [Java root field reference contract test](https://github.com/airbnb/viaduct/blob/main/core/javaapi/runtime/src/test/java/viaduct/tenant/runtime/execution/rootfieldref/JavaRootFieldRefContractTest.java) covers argument builders, nested namespace references, and fields with no arguments.
+    The Java `ResolverTestBase` does not implement root field references and has no `ReferenceSpy`. Exercise root field references through the engine or application. The [Java root field reference contract test](https://github.com/airbnb/viaduct/blob/main/core/javaapi/runtime/src/test/java/viaduct/tenant/runtime/execution/rootfieldref/JavaRootFieldRefContractTest.java) covers argument builders, nested namespace references, and fields with no arguments.
 
 
 ## Comparison with other context methods

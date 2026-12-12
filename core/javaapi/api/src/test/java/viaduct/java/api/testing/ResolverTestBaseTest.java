@@ -15,6 +15,7 @@ import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import org.junit.jupiter.api.Test;
 import viaduct.engine.api.EngineSchema;
+import viaduct.engine.api.NodeReference;
 import viaduct.java.api.annotations.NodeResolverFor;
 import viaduct.java.api.annotations.Resolver;
 import viaduct.java.api.annotations.ResolverFor;
@@ -24,6 +25,8 @@ import viaduct.java.api.internal.BaseBatchedFieldResolver;
 import viaduct.java.api.internal.BaseBatchedNodeResolver;
 import viaduct.java.api.internal.BaseUnbatchedFieldResolver;
 import viaduct.java.api.internal.BaseUnbatchedNodeResolver;
+import viaduct.java.api.internal.InternalContext;
+import viaduct.java.api.internal.NodeObjectBase;
 import viaduct.java.api.reflect.Type;
 import viaduct.java.api.resolvers.FieldResolverBase;
 import viaduct.java.api.resolvers.FieldValue;
@@ -56,6 +59,8 @@ class ResolverTestBaseTest {
               .mutation(GraphQLObjectType.newObject().name("Mutation").field(field("change")))
               .additionalType(
                   GraphQLObjectType.newObject().name("TestNode").field(field("value")).build())
+              .additionalType(
+                  GraphQLObjectType.newObject().name("RefNode").field(field("value")).build())
               .build());
 
   private static GraphQLFieldDefinition.Builder field(String name) {
@@ -67,6 +72,13 @@ class ResolverTestBaseTest {
   private record TestArgs(String value) implements Arguments {}
 
   private record TestNode(String value) implements NodeObject {}
+
+  private static final class RefNode extends NodeObjectBase {
+    @SuppressWarnings("unused") // called reflectively by ref
+    RefNode(InternalContext context, NodeReference reference) {
+      super(context, reference);
+    }
+  }
 
   private static ResolverTestBase.FieldInputs<TestQuery, TestQuery, TestArgs> batchInputs(
       String object, String query, String argument, String request) {
@@ -112,6 +124,22 @@ class ResolverTestBaseTest {
     @Override
     public CompletableFuture<?> invokeFieldResolver(FieldExecutionContext<?, ?, ?, ?> context) {
       return result;
+    }
+  }
+
+  @ResolverFor(typeName = "Query", fieldName = "async", isSelective = false)
+  private static final class RefResolver<T extends NodeObject>
+      implements FieldResolverBase<T, TestQuery, TestQuery, Arguments.NoArguments, CompositeOutput>,
+          BaseUnbatchedFieldResolver {
+    private final Type<T> type;
+
+    private RefResolver(Type<T> type) {
+      this.type = type;
+    }
+
+    @Override
+    public CompletableFuture<?> invokeFieldResolver(FieldExecutionContext<?, ?, ?, ?> context) {
+      return CompletableFuture.completedFuture(context.ref(context.globalIDFor(type, "n1")));
     }
   }
 
@@ -318,6 +346,26 @@ class ResolverTestBaseTest {
                             test.globalIDFor(Type.ofClass(TestNode.class), "bad")))
                     .join())
         .hasCauseInstanceOf(IllegalStateException.class);
+  }
+
+  @Test
+  void refCreatesUnresolvedNodeReference() {
+    ResolverTestBase test = new ResolverTestBase(SCHEMA);
+    var inputs = new ResolverTestBase.FieldInputs<TestQuery, TestQuery, Arguments.NoArguments>();
+
+    RefNode reference =
+        test.runFieldResolver(new RefResolver<>(Type.ofClass(RefNode.class)), inputs).join();
+
+    var expectedId = test.globalIDFor(Type.ofClass(RefNode.class), "n1");
+    assertThat(reference.getJavaNodeReference().getId())
+        .isEqualTo(test.context().serialize(expectedId));
+    assertThat(reference.getJavaNodeReference().getType().getName()).isEqualTo("RefNode");
+    assertThatThrownBy(
+            () ->
+                test.runFieldResolver(new RefResolver<>(Type.ofClass(TestNode.class)), inputs)
+                    .join())
+        .hasCauseInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("Cannot create a node reference for TestNode");
   }
 
   @Test

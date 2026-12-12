@@ -56,7 +56,7 @@ import viaduct.api.resolver.Variable
  * @see CharacterStatsResolver for VariableProvider example
  * @see CharacterFormattedDescriptionResolver for argument-based alternative
  */
-// tag::resolver_example[36] Example of using @Variable with fromArgument to control field selection
+// tag::resolver_example[29] Example of using @Variable with fromArgument to control field selection
 @Resolver(
     """
     fragment _ on Character {
@@ -74,21 +74,15 @@ class ProfileFieldResolver : CharacterResolvers.CharacterProfile() {
         val character = ctx.getObjectValue()
         val name = character.getNameOrThrow() ?: "Unknown"
 
-        return try {
-            // If includeDetails is true, these fields will be available
-            val birthYear = character.getBirthYearOrThrow()
-            val height = character.getHeightOrThrow()
-            val mass = character.getMassOrThrow()
+        if (!ctx.arguments.includeDetails) {
+            return "Character Profile: $name (basic info only)"
+        }
 
-            buildString {
-                append("Character Profile: $name")
-                birthYear?.let { append(", Born: $it") }
-                height?.let { append(", Height: ${it}cm") }
-                mass?.let { append(", Mass: ${it}kg") }
-            }
-        } catch (e: Exception) {
-            // If includeDetails is false, detailed fields won't be available
-            "Character Profile: $name (basic info only)"
+        return buildString {
+            append("Character Profile: $name")
+            character.getBirthYearOrThrow()?.let { append(", Born: $it") }
+            character.getHeightOrThrow()?.let { append(", Height: ${it}cm") }
+            character.getMassOrThrow()?.let { append(", Mass: ${it}kg") }
         }
     }
 }

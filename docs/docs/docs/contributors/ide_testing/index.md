@@ -198,14 +198,14 @@ This test focuses on the IDE's handling of unit tests, change detection, and re-
 #### Test Suite: QueryResolverUnitTests
 
 - **Step 1:** Open the starwars project (<https://github.com/viaduct-dev/starwars>) in the target IDE.
-- **Step 2:** Run `src/test/kotlin/viaduct/demoapp/starwars/QueryResolverUnitTests.kt`. Verify that all tests pass.
+- **Step 2:** Run `modules/filmography/src/test/kotlin/com/example/starwars/modules/filmography/QueryResolverUnitTests.kt`. Verify that all tests pass.
 - **Step 3:** Break this test by removing the `name` field from `modules/starwars/src/main/viaduct/schema/Character.graphqls` (delete the line: `name: String`).
 - **Step 4:** Use the IDE's "Rebuild Project" or equivalent command to trigger code generation.
 - **Step 5:** Run the test again. The `allCharacters respects limit and maps fields` test should fail because it calls `result.getName()` which will no longer exist after code generation.
 
 #### Test Suite: FilmResolverUnitTests
 
-- **Step 1:** Run `src/test/kotlin/viaduct/demoapp/starwars/FilmResolverUnitTests.kt`. Verify that all tests pass.
+- **Step 1:** Run `modules/filmography/src/test/kotlin/com/example/starwars/modules/filmography/FilmResolverUnitTests.kt`. Verify that all tests pass.
 - **Step 2:** Break this test by removing the `title` field from `modules/starwars/src/main/viaduct/schema/Film.graphqls` (delete the line containing `title: String`).
 - **Step 3:** Use the IDE's "Rebuild Project" or equivalent command to trigger code generation.
 - **Step 4:** Run the test again. The `FilmDisplayTitleResolver returns title` and other title-related tests should fail because they call methods like `getTitle()` which will no longer exist after code generation.

@@ -1,6 +1,7 @@
 package viaduct.java.api.testing;
 
 import graphql.schema.GraphQLInputObjectType;
+import graphql.schema.GraphQLObjectType;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -11,7 +12,10 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 import viaduct.api.internal.InputTypeFactory;
+import viaduct.engine.SchemaFactory;
 import viaduct.engine.api.EngineSchema;
+import viaduct.engine.api.NodeReference;
+import viaduct.engine.runtime.execution.DefaultCoroutineInterop;
 import viaduct.java.api.annotations.NodeResolverFor;
 import viaduct.java.api.annotations.Resolver;
 import viaduct.java.api.annotations.ResolverFor;
@@ -45,6 +49,11 @@ public final class ResolverTestBase {
   private final EngineSchema schema;
   private final GlobalIDCodec codec;
   private final Map<String, Type<?>> nodeTypes = new ConcurrentHashMap<>();
+
+  /** Uses the application's central schema, loaded from classpath resources. */
+  public ResolverTestBase() {
+    this(new SchemaFactory(DefaultCoroutineInterop.INSTANCE).fromResources(null, null));
+  }
 
   public ResolverTestBase(EngineSchema schema) {
     this(schema, GlobalIDCodecDefault.INSTANCE);
@@ -413,6 +422,18 @@ public final class ResolverTestBase {
     }
   }
 
+  private record TestNodeReference(String id, GraphQLObjectType type) implements NodeReference {
+    @Override
+    public String getId() {
+      return id;
+    }
+
+    @Override
+    public GraphQLObjectType getType() {
+      return type;
+    }
+  }
+
   private final class TestContext
       implements FieldExecutionContext<GraphQLObject, Query, Arguments, CompositeOutput>,
           NodeExecutionContext<NodeObject>,
@@ -524,9 +545,20 @@ public final class ResolverTestBase {
       return globalIDFor(type, decoded.getLocalID());
     }
 
+    @SuppressWarnings("unchecked")
     @Override
     public <T extends NodeCompositeOutput> T ref(GlobalID<T> id) {
-      throw new UnsupportedOperationException("Node references require feature-app execution");
+      String typeName = id.getType().getName();
+      GraphQLObjectType type = schema.getSchema().getObjectType(typeName);
+      try {
+        var constructor =
+            ((Class<T>) id.getType().getJavaClass())
+                .getDeclaredConstructor(InternalContext.class, NodeReference.class);
+        constructor.setAccessible(true);
+        return constructor.newInstance(this, new TestNodeReference(serialize(id), type));
+      } catch (ReflectiveOperationException e) {
+        throw new IllegalArgumentException("Cannot create a node reference for " + typeName, e);
+      }
     }
 
     @Override
