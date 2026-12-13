@@ -498,9 +498,9 @@ interface RootFieldReferenceResolutionContract : QueryExecutionContract {
     }
 
     @Test
-    fun `equivalent factory references share execution while distinct arguments resolve independently`() {
-        val factoryCalls = AtomicInteger()
+    fun `equal and distinct factory reference arguments resolve independently`() = runEqualAndDistinctFactoryReferences()
 
+    fun runEqualAndDistinctFactoryReferences(factoryCalls: AtomicInteger = AtomicInteger()) {
         runQueryTest(
             EngineTestModule(
                 """
@@ -555,8 +555,6 @@ interface RootFieldReferenceResolutionContract : QueryExecutionContract {
             runQuery("{ colors { name } }")
                 .assertJson("""{"data": {"colors": [{"name": "Red"}, {"name": "Red"}, {"name": "Blue"}]}}""")
         }
-
-        assertEquals(2, factoryCalls.get())
     }
 
     @Test

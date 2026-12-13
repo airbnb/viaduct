@@ -89,12 +89,9 @@ class Engine2AlternatePairingTest {
 
     @Test
     fun `collects marks from a class and its nested classes`() {
-        val marks = collectAlternateMarks(Engine2FieldPolicyCheckContractTest::class.java)
-        assertEquals(listOf("field should fail even if node passes"), marks.disabledAlt)
-        assertEquals(
-            listOf(AlternateRef("ALTERNATIVE field should fail even if node passes", "field should fail even if node passes")),
-            marks.alternates
-        )
+        val marks = collectAlternateMarks(NestedPairFixture::class.java)
+        assertEquals(listOf("original"), marks.disabledAlt)
+        assertEquals(listOf(AlternateRef("alternate", "original")), marks.alternates)
     }
 
     private class RenamedOriginalFixture {

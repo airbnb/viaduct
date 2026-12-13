@@ -2,6 +2,7 @@ package viaduct.engine.runtime.execution
 
 import java.util.concurrent.atomic.AtomicInteger
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
 import viaduct.engine.EngineConfiguration
@@ -76,5 +77,14 @@ class RootFieldReferenceResolutionContractTest : RootFieldReferenceResolutionCon
                 .assertJson("{data: {amenities: {groups: [{notes: {source: 'Safety note'}}]}}}")
             assertEquals(1, factoryCalls.get())
         }
+    }
+
+    @Test
+    fun `equivalent factory references share execution while distinct arguments resolve independently`() {
+        val factoryCalls = AtomicInteger()
+
+        runEqualAndDistinctFactoryReferences(factoryCalls = factoryCalls)
+
+        assertEquals(2, factoryCalls.get())
     }
 }

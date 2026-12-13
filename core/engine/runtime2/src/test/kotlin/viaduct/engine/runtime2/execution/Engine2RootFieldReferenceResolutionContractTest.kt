@@ -9,7 +9,6 @@ import viaduct.engine.api.mocks.EngineTestModule
 import viaduct.engine.api.mocks.MockFieldBatchResolverExecutor
 import viaduct.engine.api.mocks.createEngineObjectData
 import viaduct.engine.api.mocks.fetchAs
-import viaduct.engine.api.mocks.getAs
 import viaduct.engine.runtime.execution.RootFieldReferenceResolutionContract
 import viaduct.engine.runtime.execution.query
 import viaduct.engine.runtime2.execution.testing.runRuntime2FeatureTest
@@ -127,11 +126,6 @@ class Engine2RootFieldReferenceResolutionContractTest : RootFieldReferenceResolu
         super<RootFieldReferenceResolutionContract>.`namespace access check failure prevents factory field execution`()
     }
 
-    @Engine2Disabled(Engine2DisabledKind.ALT, "RefDedup")
-    override fun `equivalent factory references share execution while distinct arguments resolve independently`() {
-        super<RootFieldReferenceResolutionContract>.`equivalent factory references share execution while distinct arguments resolve independently`()
-    }
-
     @Engine2Disabled(Engine2DisabledKind.TODO, "NodeLower: A node executor reference to an inline Node result repeats Query.node resolution")
     override fun `node resolver returns a root field reference`() {
         super<RootFieldReferenceResolutionContract>.`node resolver returns a root field reference`()
@@ -204,64 +198,11 @@ class Engine2RootFieldReferenceResolutionContractTest : RootFieldReferenceResolu
         assertEquals(1, localizedStringCalls.get())
     }
 
-    @Engine2Alternate(original = "equivalent factory references share execution while distinct arguments resolve independently")
-    fun `ALTERNATIVE equivalent factory references share execution while distinct arguments resolve independently`() {
+    @Test
+    fun `each factory reference executes once`() {
         val factoryCalls = AtomicInteger()
 
-        runQueryTest(
-            EngineTestModule(
-                """
-            type Color {
-                name: String
-            }
-            type ColorFactory @namespaceType {
-                create(name: String!): Color @resolver
-            }
-            extend type Query {
-                colorFactory: ColorFactory
-                colors: [Color] @resolver
-            }
-        """
-            ) {
-                field("ColorFactory" to "create") {
-                    resolver {
-                        fn { args, _, _, _, _ ->
-                            factoryCalls.incrementAndGet()
-                            createEngineObjectData(
-                                schema.schema.getObjectType("Color"),
-                                mapOf("name" to args.getAs<String>("name"))
-                            )
-                        }
-                    }
-                }
-                field("Query" to "colors") {
-                    resolver {
-                        fn { _, _, _, _, ctx ->
-                            listOf(
-                                ctx.createRootFieldReference(
-                                    rootFieldPath = listOf("colorFactory", "create"),
-                                    type = schema.schema.getObjectType("Color"),
-                                    args = mapOf("name" to "Red"),
-                                ),
-                                ctx.createRootFieldReference(
-                                    rootFieldPath = listOf("colorFactory", "create"),
-                                    type = schema.schema.getObjectType("Color"),
-                                    args = mapOf("name" to "Red"),
-                                ),
-                                ctx.createRootFieldReference(
-                                    rootFieldPath = listOf("colorFactory", "create"),
-                                    type = schema.schema.getObjectType("Color"),
-                                    args = mapOf("name" to "Blue"),
-                                ),
-                            )
-                        }
-                    }
-                }
-            }
-        ) { runQuery ->
-            runQuery("{ colors { name } }")
-                .assertJson("""{"data": {"colors": [{"name": "Red"}, {"name": "Red"}, {"name": "Blue"}]}}""")
-        }
+        runEqualAndDistinctFactoryReferences(factoryCalls = factoryCalls)
 
         assertEquals(3, factoryCalls.get())
     }
