@@ -188,12 +188,6 @@ class SelectiveFieldExecutionContractTest : SelectiveFieldExecutionContract, Eng
     )
     override fun `surplus coverage uses values from the first covering result`() {}
 
-    @Engine2Disabled(
-        Engine2DisabledKind.ALT,
-        "Expects a second selective-source materialization for nested RSS coverage; runtime2 closes that demand before one application"
-    )
-    override fun `missing nested rss coverage rematerializes selective source`() {}
-
     @Engine2Disabled(Engine2DisabledKind.TODO, "Batching")
     override fun `recursive selective batching field supplies its own rss`() {}
 
@@ -517,47 +511,11 @@ class SelectiveFieldExecutionContractTest : SelectiveFieldExecutionContract, Eng
             assertEquals(1, fooCalls.get())
         }
 
-        @Engine2Alternate(original = "missing nested rss coverage rematerializes selective source")
-        fun `ALTERNATIVE missing nested rss coverage rematerializes selective source`() {
+        @Test
+        fun `nested rss coverage is supplied in one selective source call`() {
             val fooCalls = AtomicInteger()
 
-            MockTenantModuleBootstrapper(
-                """
-                    extend type Query { foo:Foo }
-                    type Foo { x:Int, bar:Bar }
-                    type Bar { y: Int }
-                """.trimIndent()
-            ) {
-                field("Query" to "foo") {
-                    resolverExecutor {
-                        MockFieldUnbatchedResolverExecutor(
-                            isSelective = true,
-                            resolverId = resolverId,
-                            unbatchedResolveFn = { _, _, _, sels, _ ->
-                                fooCalls.incrementAndGet()
-                                val barData = if (sels!!.containsField("Foo", "bar")) {
-                                    mapOf<String, Any?>("y" to 2)
-                                } else {
-                                    emptyMap()
-                                }
-                                createEngineObjectData("Foo", mapOf("bar" to barData))
-                            }
-                        )
-                    }
-                }
-
-                field("Foo" to "x") {
-                    resolver {
-                        objectSelections("bar { y }")
-                        fn { _, obj, _, _, _ ->
-                            obj.fetchAs<EngineObjectData>("bar").fetchAs<Int>("y") * 3
-                        }
-                    }
-                }
-            }.runRuntime2FeatureTest {
-                runQueryWithTimeout("{ foo { x } }")
-                    .assertJson("{data: {foo: {x: 6}}}")
-            }
+            runNestedRssCoverageOfSelectiveSource(fooCalls = fooCalls)
 
             assertEquals(1, fooCalls.get())
         }

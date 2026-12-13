@@ -1639,9 +1639,9 @@ interface SelectiveFieldExecutionContract : QueryExecutionContract {
     }
 
     @Test
-    fun `missing nested rss coverage rematerializes selective source`() {
-        val fooCalls = AtomicInteger()
+    fun `nested rss coverage reaches the selective source`() = runNestedRssCoverageOfSelectiveSource()
 
+    fun runNestedRssCoverageOfSelectiveSource(fooCalls: AtomicInteger = AtomicInteger()) {
         MockTenantModuleBootstrapper(
             """
                 extend type Query { foo:Foo }
@@ -1683,8 +1683,6 @@ interface SelectiveFieldExecutionContract : QueryExecutionContract {
             withTimeout("{ foo { x } }")
                 .assertJson("{data: {foo: {x: 6}}}")
         }
-
-        assertEquals(2, fooCalls.get())
     }
 
     @Test

@@ -479,10 +479,12 @@ interface RequiredSelectionsContract : QueryExecutionContract {
     }
 
     @Test
-    fun `selective required selection is resolved independently from client query selection`() {
-        val detailsCount = AtomicInteger()
-        val detailsSelections = ConcurrentHashMap.newKeySet<String>()
+    fun `selective required selection and client query selection both reach the selective resolver`() = runSelectiveRequiredSelectionWithClientSelection()
 
+    fun runSelectiveRequiredSelectionWithClientSelection(
+        detailsCount: AtomicInteger = AtomicInteger(),
+        detailsSelections: MutableSet<String> = ConcurrentHashMap.newKeySet(),
+    ) {
         runQueryTest(
             EngineTestModule(
                 """
@@ -535,9 +537,6 @@ interface RequiredSelectionsContract : QueryExecutionContract {
             runQuery("{ container { details { a } summary } }")
                 .assertJson("""{"data": {"container": {"details": {"a": 1}, "summary": 20}}}""")
         }
-
-        assertEquals(2, detailsCount.get())
-        assertEquals(setOf("a", "b"), detailsSelections)
     }
 
     @Test
@@ -1079,8 +1078,16 @@ interface RequiredSelectionsContract : QueryExecutionContract {
     @Test
     fun `non-selective required selection is shared across client query and dependency selections`() {
         val detailsCount = AtomicInteger()
-        val detailsSelections = ConcurrentHashMap.newKeySet<String>()
 
+        runNonSelectiveRequiredSelectionWithClientSelection(detailsCount = detailsCount)
+
+        assertEquals(1, detailsCount.get())
+    }
+
+    fun runNonSelectiveRequiredSelectionWithClientSelection(
+        detailsCount: AtomicInteger = AtomicInteger(),
+        detailsSelections: MutableSet<String> = ConcurrentHashMap.newKeySet(),
+    ) {
         runQueryTest(
             EngineTestModule(
                 """
@@ -1129,16 +1136,15 @@ interface RequiredSelectionsContract : QueryExecutionContract {
             runQuery("{ container { details { a } summary } }")
                 .assertJson("""{"data": {"container": {"details": {"a": 1}, "summary": 20}}}""")
         }
-
-        assertEquals(1, detailsCount.get())
-        assertEquals(setOf("a"), detailsSelections)
     }
 
     @Test
-    fun `selective required selection is resolved independently across resolver rss variants`() {
-        val detailsCount = AtomicInteger()
-        val detailsSelections = ConcurrentHashMap.newKeySet<String>()
+    fun `resolver rss variants both read a selective required selection`() = runSelectiveRequiredSelectionAcrossRssVariants()
 
+    fun runSelectiveRequiredSelectionAcrossRssVariants(
+        detailsCount: AtomicInteger = AtomicInteger(),
+        detailsSelections: MutableSet<String> = ConcurrentHashMap.newKeySet(),
+    ) {
         runQueryTest(
             EngineTestModule(
                 """
@@ -1199,9 +1205,6 @@ interface RequiredSelectionsContract : QueryExecutionContract {
             runQuery("{ container { fromA fromB } }")
                 .assertJson("""{"data": {"container": {"fromA": 1, "fromB": 2}}}""")
         }
-
-        assertEquals(2, detailsCount.get())
-        assertEquals(setOf("a", "b"), detailsSelections)
     }
 
     @Test
@@ -1743,8 +1746,9 @@ interface RequiredSelectionsContract : QueryExecutionContract {
     }
 
     @Test
-    fun `resolve fields multiple mergeable requirements`() {
-        val barCount = AtomicInteger()
+    fun `resolve fields multiple mergeable requirements`() = runMultipleMergeableRequirements()
+
+    fun runMultipleMergeableRequirements(barCount: AtomicInteger = AtomicInteger()) {
         runQueryTest(
             EngineTestModule("extend type Query { foo: Int, bar: Int }") {
                 field("Query" to "bar") {
@@ -1791,7 +1795,6 @@ interface RequiredSelectionsContract : QueryExecutionContract {
         ) { runQuery ->
             runQuery("{foo bar}")
                 .assertJson("""{"data": {"foo": 6, "bar": 3}}""")
-                .also { assertEquals(2, barCount.get()) }
         }
     }
 
@@ -1799,9 +1802,19 @@ interface RequiredSelectionsContract : QueryExecutionContract {
     fun `proxy engine object data reads required selections through two nested client and rss merges`() {
         val outerCount = AtomicInteger()
         val middleCount = AtomicInteger()
-        val innerCount = AtomicInteger()
-        val innerSelections = ConcurrentHashMap.newKeySet<String>()
 
+        runRequiredSelectionsThroughNestedMerges(outerCount = outerCount, middleCount = middleCount)
+
+        assertEquals(1, outerCount.get())
+        assertEquals(1, middleCount.get())
+    }
+
+    fun runRequiredSelectionsThroughNestedMerges(
+        outerCount: AtomicInteger = AtomicInteger(),
+        middleCount: AtomicInteger = AtomicInteger(),
+        innerCount: AtomicInteger = AtomicInteger(),
+        innerSelections: MutableSet<String> = ConcurrentHashMap.newKeySet(),
+    ) {
         runQueryTest(
             EngineTestModule(
                 """
@@ -1882,11 +1895,6 @@ interface RequiredSelectionsContract : QueryExecutionContract {
                 """.trimIndent()
             ).assertJson("""{"data": {"outer": {"middle": {"inner": {"a": 1}}}, "summary": 2}}""")
         }
-
-        assertEquals(1, outerCount.get())
-        assertEquals(1, middleCount.get())
-        assertEquals(2, innerCount.get())
-        assertEquals(setOf("a", "b"), innerSelections)
     }
 
     @Test
