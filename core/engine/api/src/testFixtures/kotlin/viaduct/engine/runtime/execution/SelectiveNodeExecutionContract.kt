@@ -1817,9 +1817,9 @@ interface SelectiveNodeExecutionContract : QueryExecutionContract {
     }
 
     @Test
-    fun `missing nested rss rematerializes node source`() {
-        val fooCalls = AtomicInteger()
+    fun `nested rss coverage reaches the selective node source`() = runNestedRssCoverageOfSelectiveNode()
 
+    fun runNestedRssCoverageOfSelectiveNode(fooCalls: AtomicInteger = AtomicInteger()) {
         MockTenantModuleBootstrapper(
             """
                 extend type Query { foo: Foo }
@@ -1863,8 +1863,6 @@ interface SelectiveNodeExecutionContract : QueryExecutionContract {
             withTimeout("{ foo { bar { y } } }")
                 .assertJson("{data: {foo: {bar: {y: 6}}}}")
         }
-
-        assertEquals(2, fooCalls.get())
     }
 
     @Test
@@ -2765,9 +2763,9 @@ interface SelectiveNodeExecutionContract : QueryExecutionContract {
     }
 
     @Test
-    fun `node resolver can query during refetch`() {
-        val nodeCalls = AtomicInteger()
+    fun `selective node resolver can run a subquery`() = runSelectiveNodeResolverSubquery()
 
+    fun runSelectiveNodeResolverSubquery(nodeCalls: AtomicInteger = AtomicInteger()) {
         MockTenantModuleBootstrapper(
             """
                 extend type Query { a: Int, foo: Foo }
@@ -2807,8 +2805,6 @@ interface SelectiveNodeExecutionContract : QueryExecutionContract {
             withTimeout("{ foo { x } }")
                 .assertJson("{data: {foo: {x: 6}}}")
         }
-
-        assertEquals(2, nodeCalls.get())
     }
 
     @Test

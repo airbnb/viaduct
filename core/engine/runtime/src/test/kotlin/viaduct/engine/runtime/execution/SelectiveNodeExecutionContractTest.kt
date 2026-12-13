@@ -133,6 +133,24 @@ class SelectiveNodeExecutionContractTest : SelectiveNodeExecutionContract, Engin
         }
     }
 
+    @Test
+    fun `missing nested rss rematerializes node source`() {
+        val fooCalls = AtomicInteger()
+
+        runNestedRssCoverageOfSelectiveNode(fooCalls = fooCalls)
+
+        assertEquals(2, fooCalls.get())
+    }
+
+    @Test
+    fun `node resolver can query during refetch`() {
+        val nodeCalls = AtomicInteger()
+
+        runSelectiveNodeResolverSubquery(nodeCalls = nodeCalls)
+
+        assertEquals(2, nodeCalls.get())
+    }
+
     @Nested
     inner class ErrorTests {
         @ParameterizedTest

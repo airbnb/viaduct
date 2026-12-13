@@ -22,7 +22,6 @@ import viaduct.engine.api.mocks.getAs
 import viaduct.engine.api.select.SelectionsParser
 import viaduct.engine.api.spi.VariableFromFieldDefinitions
 import viaduct.engine.runtime.execution.SelectiveNodeExecutionContract
-import viaduct.engine.runtime.execution.query
 import viaduct.engine.runtime2.execution.testing.runRuntime2FeatureTest
 import viaduct.engine.runtime2.model.EngineErrorData
 import viaduct.graphql.test.assertMatches
@@ -139,12 +138,6 @@ class SelectiveNodeExecutionContractTest : SelectiveNodeExecutionContract, Engin
     )
     override fun `node selected in rss is not shadowed by skipped fragment in another rss`() {}
 
-    @Engine2Disabled(
-        Engine2DisabledKind.ALT,
-        "Production refetches after discovering nested RSS demand; runtime2 supplies the complete nested demand in one node call"
-    )
-    override fun `missing nested rss rematerializes node source`() {}
-
     @Engine2Disabled(Engine2DisabledKind.ALT, "Production selects values from successive cache-covering results; runtime2 publishes one stable producer result")
     override fun `surplus coverage uses values from the first covering result`() {}
 
@@ -231,9 +224,6 @@ class SelectiveNodeExecutionContractTest : SelectiveNodeExecutionContract, Engin
 
     @Engine2Disabled(Engine2DisabledKind.TODO, "Batching")
     override fun `whole batch exception is reported for every selector`() {}
-
-    @Engine2Disabled(Engine2DisabledKind.ALT, "Resolution invokes one closed selective-node producer rather than production refetch")
-    override fun `node resolver can query during refetch`() {}
 
     @Engine2Disabled(Engine2DisabledKind.TODO, "Directive: Canonical demand conversion does not preserve custom resolver-directive spelling")
     override fun `rss preserves resolver directives`() {}
@@ -613,53 +603,11 @@ class SelectiveNodeExecutionContractTest : SelectiveNodeExecutionContract, Engin
 
     @Nested
     inner class CoverageTests {
-        @Engine2Alternate(original = "missing nested rss rematerializes node source")
-        fun `ALTERNATIVE missing nested rss rematerializes node source`() {
+        @Test
+        fun `nested rss coverage is supplied in one selective node call`() {
             val fooCalls = AtomicInteger()
 
-            MockTenantModuleBootstrapper(
-                """
-                    extend type Query { foo: Foo }
-                    type Foo implements Node { id: ID!, bar: Bar }
-                    type Bar { x: Int, y: Int }
-                """.trimIndent()
-            ) {
-                field("Query" to "foo") {
-                    valueFromContext { it.createNodeReference("foo", objectType("Foo")) }
-                }
-
-                field("Bar" to "y") {
-                    resolver {
-                        objectSelections("x")
-                        fn { _, obj, _, _, _ -> obj.fetchAs<Int>("x") * 3 }
-                    }
-                }
-
-                type("Foo") {
-                    nodeUnbatchedExecutor(selective = true) { _, sels, _ ->
-                        fooCalls.incrementAndGet()
-                        val barSelections =
-                            sels!!.selectionSetForField("Foo", "bar")
-                        createEngineObjectData(
-                            objectType,
-                            mapOf(
-                                "bar" to
-                                    createEngineObjectData(
-                                        "Bar",
-                                        buildMap {
-                                            if (barSelections.containsField("Bar", "x")) {
-                                                put("x", 2)
-                                            }
-                                        },
-                                    )
-                            ),
-                        )
-                    }
-                }
-            }.runRuntime2FeatureTest {
-                runQueryWithTimeout("{ foo { bar { y } } }")
-                    .assertJson("{data: {foo: {bar: {y: 6}}}}")
-            }
+            runNestedRssCoverageOfSelectiveNode(fooCalls = fooCalls)
 
             assertEquals(1, fooCalls.get())
         }
@@ -1575,49 +1523,11 @@ class SelectiveNodeExecutionContractTest : SelectiveNodeExecutionContract, Engin
 
     @Nested
     inner class SubqueryTests {
-        @Engine2Alternate(original = "node resolver can query during refetch")
-        fun `ALTERNATIVE node resolver can query during refetch`() {
+        @Test
+        fun `selective node resolver with a subquery runs once`() {
             val nodeCalls = AtomicInteger()
 
-            MockTenantModuleBootstrapper(
-                """
-                    extend type Query { a: Int, foo: Foo }
-                    type Foo implements Node { id: ID!, x: Int, y: Int }
-                """.trimIndent()
-            ) {
-                fieldWithValue("Query" to "a", 2)
-
-                field("Query" to "foo") {
-                    valueFromContext { it.createNodeReference("foo", objectType("Foo")) }
-                }
-
-                field("Foo" to "x") {
-                    resolver {
-                        objectSelections("y")
-                        fn { _, obj, _, _, _ -> obj.fetchAs<Int>("y") * 3 }
-                    }
-                }
-
-                type("Foo") {
-                    nodeUnbatchedExecutor(selective = true) { _, sels, ctx ->
-                        nodeCalls.incrementAndGet()
-                        val querySelections = ctx.engineSelectionSetFactory
-                            .engineSelectionSet("Query", "a", emptyMap())
-                        val a = ctx.query(querySelections).fetchAs<Int>("a")
-                        createEngineObjectData(
-                            objectType,
-                            buildMap {
-                                if (sels!!.containsField("Foo", "y")) {
-                                    put("y", a)
-                                }
-                            },
-                        )
-                    }
-                }
-            }.runRuntime2FeatureTest {
-                runQueryWithTimeout("{ foo { x } }")
-                    .assertJson("{data: {foo: {x: 6}}}")
-            }
+            runSelectiveNodeResolverSubquery(nodeCalls = nodeCalls)
 
             assertEquals(1, nodeCalls.get())
         }
