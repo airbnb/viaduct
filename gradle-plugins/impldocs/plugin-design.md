@@ -14,21 +14,17 @@ For build-script changes, see [Migrating an Existing Build](../../docs/docs/docs
 
 ## Enabling tenant APIs
 
-Declare settings plugins on the settings script's classpath, then enable each capability inside its application declaration:
+Apply the Viaduct settings plugin, then enable each capability inside its application declaration. The Kotlin and Java language plugins ship with the settings plugin, so they need no declaration of their own. An extension plugin published as a separate artifact must be declared in the settings `plugins` block with `apply false`, which puts it on the settings classpath:
 
 ```kotlin
 pluginManagement {
     val viaductVersion: String by settings
     plugins {
         id("com.airbnb.viaduct.settings-gradle-plugin") version viaductVersion
-        id("com.airbnb.viaduct.kotlinapi") version viaductVersion
-        id("com.airbnb.viaduct.javaapi") version viaductVersion
     }
 }
 plugins {
     id("com.airbnb.viaduct.settings-gradle-plugin")
-    id("com.airbnb.viaduct.kotlinapi") apply false
-    id("com.airbnb.viaduct.javaapi") apply false
 }
 includeViaductApplication {
     usePlugin("com.airbnb.viaduct.kotlinapi")
