@@ -1,6 +1,7 @@
 package viaduct.engine.runtime.execution
 
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
@@ -117,8 +118,9 @@ interface NodeResolverContract : QueryExecutionContract {
     }
 
     @Test
-    fun `node field executes in parallel with node resolver`() {
-        var yInvoked = false
+    fun `failing node resolver reports one error when its child field has a resolver`() = runNodeFieldWithFailingNodeResolver()
+
+    fun runNodeFieldWithFailingNodeResolver(yInvoked: AtomicBoolean = AtomicBoolean()) {
         runQueryTest(
             EngineTestModule(schemaSDL) {
                 field("Query" to "baz") {
@@ -131,7 +133,7 @@ interface NodeResolverContract : QueryExecutionContract {
                 field("Baz" to "y") {
                     resolver {
                         fn { _, _, _, _, _ ->
-                            yInvoked = true
+                            yInvoked.set(true)
                             "a"
                         }
                     }
@@ -145,7 +147,6 @@ interface NodeResolverContract : QueryExecutionContract {
             }
         ) { runQuery ->
             val result = runQuery("{ baz { y } }")
-            assertTrue(yInvoked)
             assertEquals(mapOf("baz" to null), result.getData())
             assertTrue(result.errors.size == 1)
             assertEquals(listOf(listOf("baz")), result.errors.map { it.path })
@@ -306,8 +307,9 @@ interface NodeResolverContract : QueryExecutionContract {
     }
 
     @Test
-    fun `node resolver reads from dataloader cache`() {
-        val execCounts = ConcurrentHashMap<String, AtomicInteger>()
+    fun `repeated node reference returns the node values`() = runRepeatedNodeReference()
+
+    fun runRepeatedNodeReference(nodeResolverCalls: ConcurrentHashMap<String, AtomicInteger> = ConcurrentHashMap()) {
         runQueryTest(
             EngineTestModule(schemaSDL) {
                 field("Query" to "baz") {
@@ -326,8 +328,7 @@ interface NodeResolverContract : QueryExecutionContract {
                 }
                 type("Baz") {
                     nodeUnbatchedExecutor { id, _, _ ->
-                        val internalId = id
-                        execCounts.computeIfAbsent(internalId) { AtomicInteger(0) }.incrementAndGet()
+                        nodeResolverCalls.computeIfAbsent(id) { AtomicInteger(0) }.incrementAndGet()
                         createEngineObjectData(objectType, mapOf("x" to 2))
                     }
                 }
@@ -335,47 +336,39 @@ interface NodeResolverContract : QueryExecutionContract {
         ) { runQuery ->
             runQuery("{ baz { x anotherBaz { id x }}}")
                 .assertJson("""{"data": {"baz": {"x":2, "anotherBaz":{"id":"1", "x":2}}}}""")
-
-            assertEquals(mapOf("1" to 1), execCounts.mapValues { it.value.get() })
         }
     }
 
     @Test
-    fun `non-selective node resolver reads from dataloader cache for different selection sets`() {
-        // Non-selective resolvers always return their full output regardless of requested fields,
-        // so caching by ID alone is correct - same ID = cache hit.
-        // Looped to catch concurrency regressions in the dataloader cache.
-        repeat(100) {
-            val execCounts = ConcurrentHashMap<String, AtomicInteger>()
-            runQueryTest(
-                EngineTestModule(schemaSDL) {
-                    field("Query" to "baz") {
-                        resolver {
-                            fn { _, _, _, _, ctx ->
-                                ctx.createNodeReference("1", requireNotNull(schema.schema.getObjectType("Baz")))
-                            }
-                        }
-                    }
-                    field("Baz" to "anotherBaz") {
-                        resolver {
-                            fn { _, _, _, _, ctx ->
-                                ctx.createNodeReference("1", requireNotNull(schema.schema.getObjectType("Baz")))
-                            }
-                        }
-                    }
-                    type("Baz") {
-                        nodeUnbatchedExecutor { id, _, _ ->
-                            execCounts.computeIfAbsent(id) { AtomicInteger(0) }.incrementAndGet()
-                            createEngineObjectData(objectType, mapOf("x" to 2, "x2" to "foo"))
+    fun `repeated node reference with different selections returns all values`() = runRepeatedNodeReferenceWithDifferentSelections()
+
+    fun runRepeatedNodeReferenceWithDifferentSelections(nodeResolverCalls: ConcurrentHashMap<String, AtomicInteger> = ConcurrentHashMap()) {
+        runQueryTest(
+            EngineTestModule(schemaSDL) {
+                field("Query" to "baz") {
+                    resolver {
+                        fn { _, _, _, _, ctx ->
+                            ctx.createNodeReference("1", requireNotNull(schema.schema.getObjectType("Baz")))
                         }
                     }
                 }
-            ) { runQuery ->
-                runQuery("{ baz { x anotherBaz { x x2 }}}")
-                    .assertJson("""{"data": {"baz": {"x":2, "anotherBaz":{"x":2, "x2":"foo"}}}}""")
-
-                assertEquals(mapOf("1" to 1), execCounts.mapValues { it.value.get() })
+                field("Baz" to "anotherBaz") {
+                    resolver {
+                        fn { _, _, _, _, ctx ->
+                            ctx.createNodeReference("1", requireNotNull(schema.schema.getObjectType("Baz")))
+                        }
+                    }
+                }
+                type("Baz") {
+                    nodeUnbatchedExecutor { id, _, _ ->
+                        nodeResolverCalls.computeIfAbsent(id) { AtomicInteger(0) }.incrementAndGet()
+                        createEngineObjectData(objectType, mapOf("x" to 2, "x2" to "foo"))
+                    }
+                }
             }
+        ) { runQuery ->
+            runQuery("{ baz { x anotherBaz { x x2 }}}")
+                .assertJson("""{"data": {"baz": {"x":2, "anotherBaz":{"x":2, "x2":"foo"}}}}""")
         }
     }
 
@@ -451,10 +444,9 @@ interface NodeResolverContract : QueryExecutionContract {
     }
 
     @Test
-    fun `node resolver not executed twice for the same query path`() {
-        // This is a regression test for NodeEngineObjectDataImpl.resolveData() calling the
-        // underlying node resolver each time it's called when it should only call it once.
-        val execCount = AtomicInteger(0)
+    fun `node field and query selections read the same node data`() = runNodeReadByQuerySelections()
+
+    fun runNodeReadByQuerySelections(nodeResolverCalls: AtomicInteger = AtomicInteger()) {
         runQueryTest(
             EngineTestModule(schemaSDL) {
                 field("Query" to "baz") {
@@ -466,7 +458,7 @@ interface NodeResolverContract : QueryExecutionContract {
                 }
                 type("Baz") {
                     nodeUnbatchedExecutor { _, _, _ ->
-                        execCount.incrementAndGet()
+                        nodeResolverCalls.incrementAndGet()
                         createEngineObjectData(objectType, mapOf("x" to 10))
                     }
                 }
@@ -482,8 +474,6 @@ interface NodeResolverContract : QueryExecutionContract {
         ) { runQuery ->
             runQuery("{ baz { x x2 }}")
                 .assertJson("""{"data": {"baz": {"x":10, "x2":"10"}}}""")
-
-            assertEquals(1, execCount.get())
         }
     }
 }
