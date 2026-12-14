@@ -85,6 +85,24 @@ class QueryRunner(
         timeoutMillis: Long = 1_000,
     ): ExecutionResult = executeWithin(query, variables, timeoutMillis)
 
+    /** Runs [query] once per request context, all at the same time, and returns the results in the same order. */
+    fun runConcurrently(
+        query: String,
+        requestContexts: List<Any>,
+        timeoutMillis: Long = 2_000,
+    ): List<ExecutionResult> =
+        runBlocking {
+            withTimeout(timeoutMillis) {
+                requestContexts
+                    .map { requestContext ->
+                        DefaultCoroutineInterop.enterThreadLocalCoroutineContext(coroutineContext) {
+                            engine.execute(ExecutionInput(operationText = query, requestContext = requestContext), incrementalExecution = false)
+                        }
+                    }
+                    .map { it.await() }
+            }
+        }
+
     fun runIncremental(
         query: String,
         variables: Map<String, Any?> = emptyMap(),

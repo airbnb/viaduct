@@ -19,12 +19,22 @@ import viaduct.engine.api.instrumentation.resolver.ResolverInstrumentationContex
 import viaduct.engine.api.spi.NodeResolverExecutor
 import viaduct.engine.runtime.select.covers
 
+/** How a loader for a selective node resolver reuses one lookup for another. */
+enum class SelectiveNodeReuse {
+    /** A lookup is served by any earlier lookup whose selections cover it. */
+    COVERING,
+
+    /** A lookup is served only by one whose selections are equal, so callers pass selections with value equality. */
+    EXACT,
+}
+
 /**
  * The engine's dispatch strategy decides whether to collect calls into batches or dispatch immediately.
  * Results are cached within this loader unless caching is disabled.
  */
 class NodeDataLoader(
     private val resolver: NodeResolverExecutor,
+    private val selectiveReuse: SelectiveNodeReuse,
     private val cachingEnabled: Boolean = true,
     private val dispatchStrategy: ResolverDispatchStrategy = RuntimeDispatchStrategy,
 ) : DataLoader<NodeResolverExecutor.Selector, Result<EngineObjectData>, NodeResolverExecutor.Selector>() {
@@ -56,14 +66,14 @@ class NodeDataLoader(
         }
 
     override val cacheKeyMatchFn: CacheKeyMatchFn<NodeResolverExecutor.Selector>? get() =
-        if (resolver.isSelective) {
+        if (resolver.isSelective && selectiveReuse == SelectiveNodeReuse.COVERING) {
             { newKey, cachedKey -> cachedKey.covers(newKey) }
         } else {
             null
         }
 
     override val cacheKeyMatchCandidateFn: CacheKeyMatchCandidateFn<NodeResolverExecutor.Selector>? get() =
-        if (resolver.isSelective) {
+        if (resolver.isSelective && selectiveReuse == SelectiveNodeReuse.COVERING) {
             { selector -> selector.id }
         } else {
             null
@@ -71,8 +81,7 @@ class NodeDataLoader(
 }
 
 /**
- * Returns true if the receiver's selection set covers [other]'s, such that its value can be used
- * instead of executing the resolver with the [other] selector.
+ * Returns true if the selectors have the same node ID and the receiver's selection set covers [other]'s.
  */
 internal fun NodeResolverExecutor.Selector.covers(other: NodeResolverExecutor.Selector): Boolean {
     if (other.id != this.id) return false

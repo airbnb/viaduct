@@ -14,6 +14,7 @@ import viaduct.engine.api.NodeReference
 import viaduct.engine.api.RequiredSelectionSet
 import viaduct.engine.api.ResolutionPolicy
 import viaduct.engine.api.ResolveSelectionSetOptions
+import viaduct.engine.api.ResolverMetadata
 import viaduct.engine.api.RootFieldReference
 import viaduct.engine.api.spi.FieldResolverExecutor
 import viaduct.engine.api.spi.NodeResolverExecutor
@@ -46,7 +47,7 @@ internal class Runtime2EngineExecutionContext(
     override fun forBatch(invocationContexts: Map<Any, EngineExecutionContext>): EngineExecutionContext = Runtime2BatchExecutionContext(this, invocationContexts)
 
     override val executionHandle: EngineExecutionContext.ExecutionHandle by lazy {
-        Runtime2ExecutionHandle(delegate.engine, schemas, resolutionContext)
+        Runtime2ExecutionHandle(delegate.engine, schemas, resolutionContext, delegate as? Runtime2NodeLoaderContext)
     }
 
     override fun fieldDataLoader(resolver: FieldResolverExecutor): FieldDataLoader =
@@ -55,9 +56,14 @@ internal class Runtime2EngineExecutionContext(
         }.fieldDataLoader(resolver)
 
     override fun nodeDataLoader(resolver: NodeResolverExecutor): NodeDataLoader =
-        requireNotNull(delegate as? DispatcherExecutionContext) {
-            "Dispatcher invocation requires a DispatcherExecutionContext"
-        }.nodeDataLoader(resolver)
+        requireNotNull(delegate as? Runtime2NodeLoaderContext) {
+            "Node dispatch requires a Runtime2NodeLoaderContext"
+        }.nodeDataLoader(resolver, resolutionContext)
+
+    fun sharesNodeLookups(
+        isBatching: Boolean,
+        metadata: ResolverMetadata
+    ): Boolean = (delegate as? Runtime2NodeLoaderContext)?.sharesNodeLookups(isBatching, metadata, resolutionContext) == true
 
     override suspend fun resolveSelectionSet(
         selectionSet: EngineSelectionSet,
@@ -176,6 +182,7 @@ internal class Runtime2ExecutionHandle(
     val engine: Engine,
     private val schemas: ViaductAndGJSchema,
     private val resolutionContext: ResolutionExecutionContext,
+    private val nodeLoaderContext: Runtime2NodeLoaderContext?,
 ) : EngineExecutionContext.ExecutionHandle {
     suspend fun resolveSelectionSet(
         selectionSet: EngineSelectionSet,
@@ -198,10 +205,16 @@ internal class Runtime2ExecutionHandle(
         val selections = fragment.materializeSelections
         return when (options.operationType) {
             Engine.OperationType.QUERY -> resolutionContext.resolveSelectionSet(selections)
-            Engine.OperationType.MUTATION -> resolutionContext.resolveMutationSelectionSet(
-                selections,
-                selections.mutationSelections(schemas.loweredSchema, rootType),
-            )
+            Engine.OperationType.MUTATION -> {
+                try {
+                    resolutionContext.resolveMutationSelectionSet(
+                        selections,
+                        selections.mutationSelections(schemas.loweredSchema, rootType),
+                    )
+                } finally {
+                    nodeLoaderContext?.discardNodeLoaders()
+                }
+            }
         }
     }
 }

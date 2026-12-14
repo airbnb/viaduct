@@ -102,6 +102,8 @@ internal class FieldCheckerTask(
 
     override val engineExecutionContext get() = operation.engineExecutionContext
 
+    override val executionScope get() = operation
+
     override suspend fun interopAncestors() = publication.oerOccurrence.interopAncestors(operation)
 
     companion object {
@@ -247,8 +249,11 @@ internal class FieldCheckerTask(
     }
 
     override suspend fun resolveSelectionSet(selections: MaterializeSelectionForest): EngineObjectData.Sync {
-        val childOperation = operation.forChildScope(scope)
-        val result = childOperation.startResolve(Demand.unchecked(selections.constructionSelections()), creator = this)
+        val (childOperation, result) = operation.startChildQuery(
+            Demand.unchecked(selections.constructionSelections()),
+            scope,
+            this,
+        )
         return result.materializeResult(childOperation, selections, reader, childOperation.cycleChecker, checked = false)
     }
 }

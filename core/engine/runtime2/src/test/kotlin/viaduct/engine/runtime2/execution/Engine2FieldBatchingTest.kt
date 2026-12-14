@@ -490,50 +490,56 @@ class Engine2FieldBatchingTest {
     }
 
     @Test
-    fun `payload batch child stays active at the next mutation and is cancelled when the request ends`() {
-        var storedVersion = 0
-        var launchedJob: Job? = null
-        val firstBatchKeys = CompletableDeferred<List<Int>>()
-        val launchedJobRunningAtSecondWrite = CompletableDeferred<Boolean>()
-        val module = versionedItemMutations(
-            keys = listOf(1, 2),
+    fun `the next mutation can start while the previous payload batch's child job is running`() {
+        val secondUpdateVersion = 13
+        var itemVersion = 4
+        val firstPayloadBatchKeys = CompletableDeferred<List<Int>>()
+        var payloadChild: Job? = null
+        val childWasRunningAtSecondUpdate = CompletableDeferred<Boolean>()
+
+        val mutations = versionedItemMutations(
+            keys = listOf(41, 82),
             writeVersion = { version ->
-                storedVersion = version
-                if (version == 2) launchedJobRunningAtSecondWrite.complete(launchedJob?.isActive == true)
+                itemVersion = version
+                if (version == secondUpdateVersion) {
+                    childWasRunningAtSecondUpdate.complete(payloadChild?.isActive == true)
+                }
             },
             readBatchVersion = { keys ->
-                if (storedVersion == 1) {
-                    firstBatchKeys.complete(keys)
-                    launchedJob = CoroutineScope(currentCoroutineContext()).launch { awaitCancellation() }
+                if (firstPayloadBatchKeys.complete(keys)) {
+                    payloadChild = CoroutineScope(currentCoroutineContext()).launch { awaitCancellation() }
                 }
-                storedVersion
+                itemVersion
             },
         )
 
-        module.withBatchedEngine { service ->
-            val result = async {
-                service.executeQuery(
-                    """mutation {
-                        first: update(version: 1) { version }
-                        second: update(version: 2) { version }
-                    }""",
+        mutations.withBatchedEngine { viaduct ->
+            val response = async {
+                viaduct.executeQuery(
+                    """
+                    mutation {
+                      first: update(version: 7) { version }
+                      second: update(version: $secondUpdateVersion) { version }
+                    }
+                    """.trimIndent(),
                 )
             }
-            try {
-                assertTrue(launchedJobRunningAtSecondWrite.await())
-                assertEquals(setOf(1, 2), firstBatchKeys.await().toSet())
 
-                result.await().assertJson(
+            try {
+                assertTrue(childWasRunningAtSecondUpdate.await(), "The second write should happen before the child finishes")
+                assertEquals(setOf(41, 82), firstPayloadBatchKeys.await().toSet())
+
+                response.await().assertJson(
                     """{data: {
-                        first: [{version: 1}, {version: 1}],
-                        second: [{version: 2}, {version: 2}]
+                      first: [{version: 7}, {version: 7}],
+                      second: [{version: 13}, {version: 13}]
                     }}""",
                 )
-                val job = checkNotNull(launchedJob)
-                job.join()
-                assertTrue(job.isCancelled, "Request completion must cancel the job launched by the batch")
+                val child = checkNotNull(payloadChild)
+                child.join()
+                assertTrue(child.isCancelled, "Request completion must cancel the job launched by the batch")
             } finally {
-                launchedJob?.cancel()
+                payloadChild?.cancel()
             }
         }
     }
@@ -662,59 +668,63 @@ class Engine2FieldBatchingTest {
             }
         }
     }
-
-    private suspend fun StandardViaduct.executeIncrementally(query: String): IncrementalExecutionResult {
-        val graphQL = (engineRegistry.getEngine(SchemaId.Base, EngineKind.ENGINE2) as EngineGraphQLJavaCompat).getGraphQL()
-        val input = graphql.ExecutionInput.newExecutionInput().query(query)
-        GraphQL.unusualConfiguration(input).incrementalSupport()
-            .enableIncrementalSupport(true).enableEarlyIncrementalFieldExecution(true)
-        return assertInstanceOf(
-            IncrementalExecutionResult::class.java,
-            DefaultCoroutineInterop.enterThreadLocalCoroutineContext(currentCoroutineContext()) {
-                graphQL.executeAsync(input.build()).await()
-            }.await(),
-        )
-    }
-
-    private class PayloadSubscription(
-        val next: Deferred<DelayedIncrementalPartialResult>,
-        val completed: Deferred<Unit>,
-        private val subscription: Subscription,
-    ) {
-        fun cancel() = subscription.cancel()
-    }
-
-    private suspend fun IncrementalExecutionResult.subscribeToNextPayload(): PayloadSubscription {
-        val subscribed = CompletableDeferred<Subscription>()
-        val next = CompletableDeferred<DelayedIncrementalPartialResult>()
-        val completed = CompletableDeferred<Unit>()
-        incrementalItemPublisher.subscribe(object : Subscriber<DelayedIncrementalPartialResult> {
-            override fun onSubscribe(subscription: Subscription) {
-                subscribed.complete(subscription)
-                subscription.request(Long.MAX_VALUE)
-            }
-
-            override fun onNext(item: DelayedIncrementalPartialResult) {
-                next.complete(item)
-            }
-
-            override fun onError(cause: Throwable) {
-                next.completeExceptionally(cause)
-                completed.completeExceptionally(cause)
-            }
-
-            override fun onComplete() {
-                completed.complete(Unit)
-            }
-        })
-        return PayloadSubscription(next, completed, subscribed.await())
-    }
 }
 
-internal fun EngineTestModule.withBatchedEngine(block: suspend CoroutineScope.(StandardViaduct) -> Unit) = withEngine(batchingEnabled = true, block)
+internal suspend fun StandardViaduct.executeIncrementally(query: String): IncrementalExecutionResult {
+    val graphQL = (engineRegistry.getEngine(SchemaId.Base, EngineKind.ENGINE2) as EngineGraphQLJavaCompat).getGraphQL()
+    val input = graphql.ExecutionInput.newExecutionInput().query(query)
+    GraphQL.unusualConfiguration(input).incrementalSupport()
+        .enableIncrementalSupport(true).enableEarlyIncrementalFieldExecution(true)
+    return assertInstanceOf(
+        IncrementalExecutionResult::class.java,
+        DefaultCoroutineInterop.enterThreadLocalCoroutineContext(currentCoroutineContext()) {
+            graphQL.executeAsync(input.build()).await()
+        }.await(),
+    )
+}
+
+internal class PayloadSubscription(
+    val next: Deferred<DelayedIncrementalPartialResult>,
+    val completed: Deferred<Unit>,
+    private val subscription: Subscription,
+) {
+    fun cancel() = subscription.cancel()
+}
+
+internal suspend fun IncrementalExecutionResult.subscribeToNextPayload(): PayloadSubscription {
+    val subscribed = CompletableDeferred<Subscription>()
+    val next = CompletableDeferred<DelayedIncrementalPartialResult>()
+    val completed = CompletableDeferred<Unit>()
+    incrementalItemPublisher.subscribe(object : Subscriber<DelayedIncrementalPartialResult> {
+        override fun onSubscribe(subscription: Subscription) {
+            subscribed.complete(subscription)
+            subscription.request(Long.MAX_VALUE)
+        }
+
+        override fun onNext(item: DelayedIncrementalPartialResult) {
+            next.complete(item)
+        }
+
+        override fun onError(cause: Throwable) {
+            next.completeExceptionally(cause)
+            completed.completeExceptionally(cause)
+        }
+
+        override fun onComplete() {
+            completed.complete(Unit)
+        }
+    })
+    return PayloadSubscription(next, completed, subscribed.await())
+}
+
+internal fun EngineTestModule.withBatchedEngine(
+    configure: StandardViaduct.Builder.() -> Unit = {},
+    block: suspend CoroutineScope.(StandardViaduct) -> Unit,
+) = withEngine(batchingEnabled = true, configure = configure, block = block)
 
 private fun EngineTestModule.withEngine(
     batchingEnabled: Boolean,
+    configure: StandardViaduct.Builder.() -> Unit = {},
     block: suspend CoroutineScope.(StandardViaduct) -> Unit,
 ) {
     Executors.newSingleThreadExecutor().asCoroutineDispatcher().use { dispatcher ->
@@ -732,6 +742,7 @@ private fun EngineTestModule.withEngine(
             .withFlagManager(object : FlagManager {
                 override fun isEnabled(flag: FlagManager.Flag): Boolean = flag == FlagManager.Flags.ENGINE2_ENABLED || (batchingEnabled && flag == FlagManager.Flags.ENGINE2_BATCHING)
             })
+            .apply(configure)
             .build()
         runBlocking {
             withTimeout(5_000) { block(service) }

@@ -523,6 +523,7 @@ class FieldResolverInstrumentationTest {
             val nodeRes = object : NodeResolverDispatcher {
                 override val resolverMetadata = ResolverMetadata.forMock(resolverName)
                 override val isSelective = false
+                override val isBatching = false
 
                 override suspend fun resolve(
                     id: String,

@@ -125,6 +125,8 @@ internal class FieldResolverTask(
     ResolutionExecutionContext {
     override val engineExecutionContext get() = publication.operation.engineExecutionContext
 
+    override val executionScope get() = publication.operation
+
     override suspend fun interopAncestors(): List<InteropAncestor> = publication.oerOccurrence.interopAncestors(publication.operation)
 
     private val resolutionLogic = FieldResolutionLogic(this)
@@ -302,8 +304,11 @@ internal class FieldResolverTask(
      * result cells; [materializeResult] projects their values for the caller and can await them.
      */
     override suspend fun resolveSelectionSet(selections: MaterializeSelectionForest): EngineObjectData.Sync {
-        val childOperation = publication.operation.forChildScope(fieldTaskScope)
-        val result = childOperation.startResolve(selections.constructionSelections(), creator = this)
+        val (childOperation, result) = publication.operation.startChildQuery(
+            Demand.checked(selections.constructionSelections()),
+            fieldTaskScope,
+            this,
+        )
         return result.materializeResult(
             operation = childOperation,
             selections = selections,
@@ -321,7 +326,7 @@ internal class FieldResolverTask(
             try {
                 Result.success(
                     coroutineScope {
-                        publication.operation.forChildScope(this).startResolve(mutations, creator = this@FieldResolverTask)
+                        publication.operation.forChildScope(this, inOrderedMutation = true).startResolve(mutations, creator = this@FieldResolverTask)
                     },
                 )
             } catch (cause: Exception) {

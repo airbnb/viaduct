@@ -272,55 +272,95 @@ class NestedTraversalSchedulingTest {
         }
 
     @Test
-    fun `next mutation starts while a job the previous payload batch resolver launched is still running`() {
-        lateinit var launchedJob: Job
-        val firstBatchSize = CompletableDeferred<Int>()
-        val finishLaunchedJob = CompletableDeferred<Unit>()
-        val launchedJobRunningAtSecondMutation = CompletableDeferred<Boolean>()
-        val module = EngineTestModule(
+    fun `the next mutation can start while the previous payload batch's child job is running`() {
+        val labels = mapOf("compass" to "Brass", "lantern" to "Amber")
+        val secondUpdateVersion = 13
+        val firstPayloadBatchIds = CompletableDeferred<List<String>>()
+        val payloadChild = CompletableDeferred<Job>()
+        val allowPayloadChildToFinish = CompletableDeferred<Unit>()
+        val childWasRunningAtSecondUpdate = CompletableDeferred<Boolean>()
+
+        withEngine1BatchedMutationPayloads(
+            itemIds = listOf("compass", "lantern"),
+            onUpdate = { version ->
+                if (version == secondUpdateVersion) {
+                    val childIsRunning = payloadChild.isCompleted && payloadChild.getCompleted().isActive
+                    childWasRunningAtSecondUpdate.complete(childIsRunning)
+                }
+            },
+            resolvePayloadLabels = { itemIds ->
+                if (firstPayloadBatchIds.complete(itemIds)) {
+                    val child = CoroutineScope(currentCoroutineContext()).launch {
+                        allowPayloadChildToFinish.await()
+                    }
+                    payloadChild.complete(child)
+                }
+                itemIds.map { labels.getValue(it) }
+            },
+        ) { viaduct ->
+            val response = async {
+                viaduct.execute(
+                    ExecutionInput.create(
+                        """
+                        mutation {
+                          first: update(version: 7) { label }
+                          second: update(version: $secondUpdateVersion) { label }
+                        }
+                        """.trimIndent(),
+                    ),
+                    SchemaId.Base,
+                )
+            }
+
+            try {
+                assertEquals(setOf("compass", "lantern"), firstPayloadBatchIds.await().toSet())
+                assertTrue(childWasRunningAtSecondUpdate.await(), "The second update should start before the child finishes")
+            } finally {
+                allowPayloadChildToFinish.complete(Unit)
+            }
+
+            response.await().assertJson(
+                """{data: {
+                  first: [{label: "Brass"}, {label: "Amber"}],
+                  second: [{label: "Brass"}, {label: "Amber"}]
+                }}""",
+            )
+        }
+    }
+
+    private fun withEngine1BatchedMutationPayloads(
+        itemIds: List<String>,
+        onUpdate: (Int) -> Unit,
+        resolvePayloadLabels: suspend (List<String>) -> List<String>,
+        test: suspend CoroutineScope.(StandardViaduct) -> Unit,
+    ) {
+        val mutations = EngineTestModule(
             """
             extend type Mutation { update(version: Int!): [Item!]! @resolver }
-            type Item { key: Int!, version: Int @resolver }
+            type Item { id: String!, label: String @resolver }
             """.trimIndent(),
         ) {
             fieldWithValue("Query" to "_", null)
             field("Mutation" to "update") {
                 resolver {
-                    fn { arguments, _, _, _, _ ->
-                        if (arguments["version"] == 2) launchedJobRunningAtSecondMutation.complete(launchedJob.isActive)
-                        listOf(1, 2).map { key -> createEngineObjectData("Item", mapOf("key" to key)) }
+                    fn { args, _, _, _, _ ->
+                        onUpdate(args.getValue("version") as Int)
+                        itemIds.map { id -> createEngineObjectData("Item", mapOf("id" to id)) }
                     }
                 }
             }
-            field("Item" to "version") {
+            field("Item" to "label") {
                 resolver {
-                    objectSelections("key")
+                    objectSelections("id")
                     fn { selectors, _ ->
-                        if (firstBatchSize.complete(selectors.size)) {
-                            launchedJob = CoroutineScope(currentCoroutineContext()).launch { finishLaunchedJob.await() }
-                        }
-                        selectors.associateWith { Result.success(7) }
+                        val labels = resolvePayloadLabels(selectors.map { it.syncObjectValueGetter().get("id") as String })
+                        selectors.zip(labels).associate { (selector, label) -> selector to Result.success(label) }
                     }
                 }
             }
         }
-
         runExecutionTest<Unit> {
-            withTimeout(10_000) {
-                val result = async {
-                    module.engine1Viaduct().execute(
-                        ExecutionInput.create("mutation { first: update(version: 1) { version } second: update(version: 2) { version } }"),
-                        SchemaId.Base,
-                    )
-                }
-                try {
-                    assertTrue(launchedJobRunningAtSecondMutation.await())
-                } finally {
-                    finishLaunchedJob.complete(Unit)
-                }
-                assertEquals(2, firstBatchSize.await())
-                result.await().assertJson("{data: {first: [{version: 7}, {version: 7}], second: [{version: 7}, {version: 7}]}}")
-            }
+            withTimeout(10_000) { test(mutations.engine1Viaduct()) }
         }
     }
 

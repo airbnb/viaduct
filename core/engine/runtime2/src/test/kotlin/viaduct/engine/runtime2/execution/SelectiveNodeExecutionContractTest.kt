@@ -3,6 +3,7 @@ package viaduct.engine.runtime2.execution
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicInteger
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
@@ -26,7 +27,7 @@ import viaduct.engine.runtime2.execution.testing.runRuntime2FeatureTest
 import viaduct.engine.runtime2.model.EngineErrorData
 import viaduct.graphql.test.assertMatches
 
-class SelectiveNodeExecutionContractTest : SelectiveNodeExecutionContract, Engine2QueryExecutionContract {
+open class SelectiveNodeExecutionContractTest : SelectiveNodeExecutionContract, Engine2QueryExecutionContract {
     @Test
     fun `selective node resolvers receive each input's requested fields and dependencies`() {
         val receivedNodeOwnedSelections = ConcurrentLinkedQueue<Pair<String, Set<String>>>()
@@ -222,8 +223,11 @@ class SelectiveNodeExecutionContractTest : SelectiveNodeExecutionContract, Engin
     @Engine2Disabled(Engine2DisabledKind.NA, "Production node-fetch instrumentation is outside the runtime2 resolver-correctness boundary")
     override fun `node refetch failure completes instrumentation with error`() {}
 
-    @Engine2Disabled(Engine2DisabledKind.TODO, "Batching")
-    override fun `whole batch exception is reported for every selector`() {}
+    @Test
+    override fun `whole batch exception is reported for every selector`() {
+        assumeTrue(batchingEnabled, "With ENGINE2_BATCHING off, Runtime2 resolves each node in its own call")
+        super<SelectiveNodeExecutionContract>.`whole batch exception is reported for every selector`()
+    }
 
     @Engine2Disabled(Engine2DisabledKind.TODO, "Directive: Canonical demand conversion does not preserve custom resolver-directive spelling")
     override fun `rss preserves resolver directives`() {}
@@ -1572,4 +1576,8 @@ class SelectiveNodeExecutionContractTest : SelectiveNodeExecutionContract, Engin
             assertEquals(1, nodeCalls.get())
         }
     }
+}
+
+class Engine2BatchingSelectiveNodeExecutionContractTest : SelectiveNodeExecutionContractTest() {
+    override val batchingEnabled = true
 }

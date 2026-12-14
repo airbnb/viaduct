@@ -349,7 +349,7 @@ class NodeDataLoaderTest {
                 resolveCount++
                 createEngineObjectData(schema.schema.getObjectType("Test"), emptyMap())
             }
-            val loader = NodeDataLoader(resolver)
+            val loader = NodeDataLoader(resolver, SelectiveNodeReuse.COVERING)
             val context = mockk<EngineExecutionContext>()
 
             loader.loadByKey(selector("foo { a b }"), context)
@@ -369,7 +369,7 @@ class NodeDataLoaderTest {
                 resolveCount++
                 createEngineObjectData(schema.schema.getObjectType("Test"), emptyMap())
             }
-            val loader = NodeDataLoader(resolver)
+            val loader = NodeDataLoader(resolver, SelectiveNodeReuse.COVERING)
             val context = mockk<EngineExecutionContext>()
 
             loader.loadByKey(selector("foo { a }"), context).getOrThrow()
@@ -390,7 +390,7 @@ class NodeDataLoaderTest {
                 resolvedIds += id
                 createEngineObjectData(schema.schema.getObjectType("Test"), mapOf("id" to id))
             }
-            val loader = NodeDataLoader(resolver)
+            val loader = NodeDataLoader(resolver, SelectiveNodeReuse.COVERING)
             val context = mockk<EngineExecutionContext>()
 
             val first = loader.loadByKey(selector("foo { a b }", id1), context).getOrThrow()
@@ -399,6 +399,27 @@ class NodeDataLoaderTest {
             assertSame(first, loader.loadByKey(selector("foo { a }", id1), context).getOrThrow())
             assertSame(second, loader.loadByKey(selector("foo { a }", id2), context).getOrThrow())
             assertEquals(listOf(id1, id2), resolvedIds)
+        }
+
+    @Test
+    fun `exact reuse serves only lookups with equal selections`() =
+        runTest {
+            var resolveCount = 0
+            val resolver = MockNodeUnbatchedResolverExecutor(
+                typeName = "Test",
+                isSelective = true,
+            ) { _, _, _ ->
+                resolveCount++
+                createEngineObjectData(schema.schema.getObjectType("Test"), emptyMap())
+            }
+            val loader = NodeDataLoader(resolver, SelectiveNodeReuse.EXACT)
+            val context = mockk<EngineExecutionContext>()
+
+            loader.loadByKey(selector("foo { a b }"), context).getOrThrow()
+            loader.loadByKey(selector("foo { a }"), context).getOrThrow()
+            loader.loadByKey(selector("foo { a }"), context).getOrThrow()
+
+            assertEquals(2, resolveCount)
         }
 
     private fun selector(

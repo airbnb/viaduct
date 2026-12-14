@@ -20,7 +20,7 @@ import viaduct.engine.api.spi.NodeResolverExecutor
 class NodeResolverDispatcherImpl(
     private val resolver: NodeResolverExecutor
 ) : NodeResolverDispatcher {
-    internal val isBatching: Boolean = resolver.isBatching
+    override val isBatching: Boolean = resolver.isBatching
 
     override val resolverMetadata: ResolverMetadata = resolver.metadata
 

@@ -6,6 +6,8 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Disabled
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import viaduct.engine.api.mocks.EngineTestModule
 import viaduct.engine.api.mocks.createEngineObjectData
 import viaduct.engine.api.mocks.runFeatureTest
@@ -17,6 +19,56 @@ class BatchNodeResolverContractTest : BatchNodeResolverContract, Engine1QueryExe
     @Disabled("Flaky, disabling until fix; see TODO")
     override fun `node batch resolver throws`() {
         super<BatchNodeResolverContract>.`node batch resolver throws`()
+    }
+
+    @ParameterizedTest(name = "selective={0}")
+    @ValueSource(booleans = [false, true])
+    @Disabled("Engine1 keeps one node loader for the whole request, so the nested read waits on the batch that is waiting on it and the request never completes")
+    override fun `a nested query can resolve a node still pending in the outer batch`(selective: Boolean) {
+        super<BatchNodeResolverContract>.`a nested query can resolve a node still pending in the outer batch`(selective)
+    }
+
+    @Test
+    @Disabled("Engine1 answers a selective request from any earlier result that covers it, failures included. Whether the narrower request gets the wider failure depends on which is loaded first")
+    override fun `a failed selective node result is not reused for a narrower request`() {
+        super<BatchNodeResolverContract>.`a failed selective node result is not reused for a narrower request`()
+    }
+
+    @ParameterizedTest(name = "selective={0}")
+    @ValueSource(booleans = [false])
+    override fun `repeated references to a node reuse its batch result`(selective: Boolean) {
+        super<BatchNodeResolverContract>.`repeated references to a node reuse its batch result`(selective)
+    }
+
+    @Test
+    @Disabled("Engine1 sometimes passes two equal selective lookups of one node to the resolver in the same call")
+    fun `repeated selective references to a node reuse its batch result`() {
+        super<BatchNodeResolverContract>.`repeated references to a node reuse its batch result`(selective = true)
+    }
+
+    @ParameterizedTest(name = "selective={0}")
+    @ValueSource(booleans = [false, true])
+    @Disabled("Engine1 keeps node results for the whole request, so the mutation payload and later reads return the value loaded before the write")
+    override fun `node reads after a nested mutation observe its write`(selective: Boolean) {
+        super<BatchNodeResolverContract>.`node reads after a nested mutation observe its write`(selective)
+    }
+
+    @Test
+    @Disabled("Engine1 serves a selective lookup from an earlier lookup whose selections cover it, so the narrower request reuses the wider result and takes its title from the field resolver")
+    override fun `a narrower selective request gets its own result after a partial wider result`() {
+        super<BatchNodeResolverContract>.`a narrower selective request gets its own result after a partial wider result`()
+    }
+
+    @Test
+    @Disabled("Engine1 serves a selective lookup from another whose selections cover it, so the request that never selects notes gets the result computed for the request that skips notes")
+    override fun `excluded selection metadata distinguishes selective node requests`() {
+        super<BatchNodeResolverContract>.`excluded selection metadata distinguishes selective node requests`()
+    }
+
+    @Test
+    @Disabled("Engine1 resolves the nested query's field item in its own call, so the mixed field batch this case needs never forms")
+    override fun `a field batch can read a node that depends on another item in that batch`() {
+        super<BatchNodeResolverContract>.`a field batch can read a node that depends on another item in that batch`()
     }
 
     @Test

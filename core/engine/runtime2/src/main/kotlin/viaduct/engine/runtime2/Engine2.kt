@@ -34,6 +34,7 @@ import viaduct.engine.api.NodeReference
 import viaduct.engine.api.RequiredSelectionSet
 import viaduct.engine.api.ResolveRootFieldReferenceOptions
 import viaduct.engine.api.ResolveSelectionSetOptions
+import viaduct.engine.api.ResolverMetadata
 import viaduct.engine.api.ResolverType
 import viaduct.engine.api.RootFieldReference
 import viaduct.engine.api.instrumentation.resolver.ViaductResolverInstrumentation
@@ -45,6 +46,7 @@ import viaduct.engine.runtime.DispatcherExecutionContext
 import viaduct.engine.runtime.DispatcherRegistry
 import viaduct.engine.runtime.FieldDataLoader
 import viaduct.engine.runtime.NodeDataLoader
+import viaduct.engine.runtime.SelectiveNodeReuse
 import viaduct.engine.runtime.context.CompositeLocalContext
 import viaduct.engine.runtime.execution.DefaultCoroutineInterop
 import viaduct.engine.runtime.execution.WrappedCoroutineExecutionStrategy
@@ -60,12 +62,15 @@ import viaduct.engine.runtime2.execution.Runtime2CallerCancellationKey
 import viaduct.engine.runtime2.execution.Runtime2DispatchStrategy
 import viaduct.engine.runtime2.execution.Runtime2ExecutionHandle
 import viaduct.engine.runtime2.execution.Runtime2ExecutionStrategy
+import viaduct.engine.runtime2.execution.Runtime2NodeLoaderContext
+import viaduct.engine.runtime2.execution.Runtime2NodeLoaders
 import viaduct.engine.runtime2.execution.Runtime2WiringFactory
 import viaduct.engine.runtime2.execution.completeResolvedData
 import viaduct.engine.runtime2.execution.instrumentForRuntime2
 import viaduct.engine.runtime2.execution.runtime2NodeReferenceOf
 import viaduct.engine.runtime2.execution.runtime2RootFieldReferenceOf
 import viaduct.engine.runtime2.model.registry.Assumptions
+import viaduct.engine.runtime2.model.registry.ResolutionExecutionContext
 import viaduct.engine.runtime2.schema.ViaductAndGJSchema
 import viaduct.service.api.spi.FlagManager
 import viaduct.service.api.spi.GlobalIDCodec
@@ -176,7 +181,8 @@ class Engine2(
                 ?.takeIf { it.engine === this }
             ?: RequestEngineExecutionContext(legacyRequestContext)
         val fieldLoaders = ConcurrentHashMap<FieldResolverExecutor, FieldDataLoader>()
-        return object : DispatcherExecutionContext by request, Engine2ExecutionContext {
+        val nodeLoaders = if (batchingEnabled) Runtime2NodeLoaders() else null
+        return object : DispatcherExecutionContext by request, Engine2ExecutionContext, Runtime2NodeLoaderContext {
             override val graphQLExecutionContext = invocation
             override val fieldScope = object : EngineExecutionContext.FieldExecutionScope by request.fieldScope {
                 override val fragments = invocation.fragmentsByName
@@ -189,6 +195,21 @@ class Engine2(
                 } else {
                     request.fieldDataLoader(resolver)
                 }
+
+            override fun nodeDataLoader(
+                resolver: NodeResolverExecutor,
+                invocation: ResolutionExecutionContext,
+            ): NodeDataLoader = nodeLoaders?.loaderFor(resolver, invocation) ?: request.nodeDataLoader(resolver)
+
+            override fun sharesNodeLookups(
+                isBatching: Boolean,
+                metadata: ResolverMetadata,
+                invocation: ResolutionExecutionContext,
+            ): Boolean = nodeLoaders?.shares(isBatching, metadata, invocation) == true
+
+            override fun discardNodeLoaders() {
+                nodeLoaders?.discard()
+            }
         }
     }
 
@@ -296,7 +317,7 @@ class Engine2(
         override fun fieldDataLoader(resolver: FieldResolverExecutor): FieldDataLoader = FieldDataLoader(resolver, dispatchStrategy = Runtime2DispatchStrategy)
 
         /** Nodes retain immediate dispatch with a fresh loader per invocation. */
-        override fun nodeDataLoader(resolver: NodeResolverExecutor): NodeDataLoader = NodeDataLoader(resolver, dispatchStrategy = Runtime2DispatchStrategy)
+        override fun nodeDataLoader(resolver: NodeResolverExecutor): NodeDataLoader = NodeDataLoader(resolver, SelectiveNodeReuse.COVERING, dispatchStrategy = Runtime2DispatchStrategy)
     }
 }
 

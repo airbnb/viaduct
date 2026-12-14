@@ -37,7 +37,8 @@ internal fun alternatePairingViolations(marks: AlternateMarks): List<String> {
 }
 
 internal fun collectAlternateMarks(root: Class<*>): AlternateMarks {
-    val methods = generateSequence(listOf(root)) { level -> level.flatMap { it.declaredClasses.toList() }.ifEmpty { null } }
+    // A runner subclass inherits its superclass's nested test classes.
+    val methods = generateSequence(generateSequence(root) { it.superclass }.toList()) { level -> level.flatMap { it.declaredClasses.toList() }.ifEmpty { null } }
         .flatten()
         .flatMap { generateSequence(it) { c -> c.superclass } }
         .distinct()

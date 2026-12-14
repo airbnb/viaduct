@@ -18,15 +18,22 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
+import viaduct.engine.api.CheckerResult
+import viaduct.engine.api.EngineExecutionContext
 import viaduct.engine.api.EngineObjectData
 import viaduct.engine.api.mocks.EngineTestModule
 import viaduct.engine.api.mocks.MockCheckerExecutorFactory
 import viaduct.engine.api.mocks.MockExecutorCodeInjector
+import viaduct.engine.api.mocks.createEngineObjectData
 import viaduct.engine.api.mocks.fetchAs
+import viaduct.engine.api.spi.CheckerExecutor
 import viaduct.engine.api.spi.CoroutineInterop
 import viaduct.engine.runtime.execution.AccessCheckExecutionContract
 import viaduct.engine.runtime.execution.DefaultCoroutineInterop
 import viaduct.engine.runtime.execution.mutation
+import viaduct.engine.runtime.execution.query
 import viaduct.engine.runtime2.execution.testing.runRuntime2FeatureTest
 import viaduct.service.api.ExecutionInput
 import viaduct.service.api.SchemaId
@@ -36,6 +43,34 @@ import viaduct.service.runtime.StandardViaduct
 
 @ExperimentalCoroutinesApi
 class Engine2AccessCheckExecutionContractTest : AccessCheckExecutionContract, Engine2QueryExecutionContract {
+    @ParameterizedTest(name = "ENGINE2_BATCHING={0}")
+    @ValueSource(booleans = [false, true])
+    fun `the second mutation checker sees the first mutation's write`(batchingEnabled: Boolean): Unit =
+        runTest(timeout = 10.seconds) {
+            var productVersion = 7
+            val versionsSeenByCheckers = mutableListOf<Int>()
+
+            val viaduct = runtime2WithVersionedProduct(
+                batchingEnabled = batchingEnabled,
+                dispatcher = StandardTestDispatcher(testScheduler),
+                productId = "p1",
+                resolveProductVersion = { productVersion },
+                checkIncrement = { checkerContext ->
+                    versionsSeenByCheckers += checkerContext.queryProductVersion()
+                },
+                incrementVersion = { ++productVersion },
+            )
+
+            val result = viaduct.execute(
+                ExecutionInput.create("mutation { first: incrementVersion second: incrementVersion }"),
+                SchemaId.Base,
+            )
+
+            assertTrue(result.errors.isEmpty(), result.errors.toString())
+            assertEquals(mapOf("first" to 8, "second" to 9), result.getData())
+            assertEquals(listOf(7, 8), versionsSeenByCheckers)
+        }
+
     @Test
     fun `mutation namespace checks finish before effects and denied namespaces preserve siblings`() =
         runTest(timeout = 10.seconds) {
@@ -465,6 +500,58 @@ class Engine2AccessCheckExecutionContractTest : AccessCheckExecutionContract, En
             }
         }
 
+    private fun runtime2WithVersionedProduct(
+        batchingEnabled: Boolean,
+        dispatcher: CoroutineDispatcher,
+        productId: String,
+        resolveProductVersion: () -> Int,
+        checkIncrement: suspend (EngineExecutionContext) -> Unit,
+        incrementVersion: () -> Int,
+    ): StandardViaduct =
+        EngineTestModule(
+            """
+            extend type Query { product: Product @resolver }
+            extend type Mutation { incrementVersion: Int @resolver }
+            type Product implements Node { id: ID!, version: Int }
+            """.trimIndent(),
+        ) {
+            field("Query" to "product") {
+                resolver {
+                    fn { _, _, _, _, context ->
+                        context.createNodeReference(productId, schema.schema.getObjectType("Product"))
+                    }
+                }
+            }
+            type("Product") {
+                nodeBatchedExecutor(selective = true) { selectors, _ ->
+                    selectors.associateWith {
+                        Result.success(createEngineObjectData(objectType, mapOf("version" to resolveProductVersion())))
+                    }
+                }
+            }
+            field("Mutation" to "incrementVersion") {
+                checkerExecutor {
+                    object : CheckerExecutor {
+                        override suspend fun execute(
+                            arguments: Map<String, Any?>,
+                            objectDataMap: Map<String, EngineObjectData.Sync>,
+                            context: EngineExecutionContext,
+                            checkerType: CheckerExecutor.CheckerType,
+                        ): CheckerResult {
+                            checkIncrement(context)
+                            return CheckerResult.Success
+                        }
+                    }
+                }
+                resolver { fn { _, _, _, _, _ -> incrementVersion() } }
+            }
+        }.engine2Viaduct(dispatcher, batchingEnabled)
+
+    private suspend fun EngineExecutionContext.queryProductVersion(): Int {
+        val query = engineSelectionSetFactory.engineSelectionSet("Query", "product { version }", emptyMap())
+        return query(query).fetchAs<EngineObjectData.Sync>("product").fetchAs<Int>("version")
+    }
+
     private suspend fun executeEngine2Query(
         module: EngineTestModule,
         dispatcher: CoroutineDispatcher,
@@ -481,7 +568,10 @@ class Engine2AccessCheckExecutionContractTest : AccessCheckExecutionContract, En
         }
     }
 
-    private fun EngineTestModule.engine2Viaduct(dispatcher: CoroutineDispatcher): StandardViaduct =
+    private fun EngineTestModule.engine2Viaduct(
+        dispatcher: CoroutineDispatcher,
+        batchingEnabled: Boolean = false,
+    ): StandardViaduct =
         StandardViaduct.Builder()
             .withSchemaConfiguration(SchemaConfiguration.fromSchema(fullSchema))
             .withTenantModuleInjectorFactory(MockExecutorCodeInjector(mockExecutorRegistry))
@@ -489,7 +579,9 @@ class Engine2AccessCheckExecutionContractTest : AccessCheckExecutionContract, En
             .withCheckerExecutorFactory(MockCheckerExecutorFactory(checkerExecutors, typeCheckerExecutors))
             .withLenientResolverValidation()
             .withFlagManager(object : FlagManager {
-                override fun isEnabled(flag: FlagManager.Flag): Boolean = flag == FlagManager.Flags.ENGINE2_ENABLED
+                override fun isEnabled(flag: FlagManager.Flag): Boolean =
+                    flag == FlagManager.Flags.ENGINE2_ENABLED ||
+                        (flag == FlagManager.Flags.ENGINE2_BATCHING && batchingEnabled)
             })
             .withCoroutineInterop(object : CoroutineInterop by DefaultCoroutineInterop {
                 override fun <T> enterThreadLocalCoroutineContext(

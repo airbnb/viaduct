@@ -8,6 +8,7 @@ import graphql.GraphQL
 import graphql.language.FragmentDefinition
 import graphql.parser.Parser
 import graphql.schema.GraphQLObjectType
+import graphql.schema.GraphQLOutputType
 import graphql.schema.idl.RuntimeWiring
 import graphql.schema.idl.SchemaGenerator
 import graphql.schema.idl.SchemaParser
@@ -26,22 +27,27 @@ import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertInstanceOf
+import org.junit.jupiter.api.Assertions.assertNotEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import viaduct.engine.api.Caller
 import viaduct.engine.api.CheckerResult
 import viaduct.engine.api.EngineExecutionContext
 import viaduct.engine.api.EngineObjectData
 import viaduct.engine.api.EngineSchema
+import viaduct.engine.api.EngineSelectionSet
 import viaduct.engine.api.ExecutionAttribution
 import viaduct.engine.api.FromArgument
 import viaduct.engine.api.FromFieldVariablesResolver
 import viaduct.engine.api.NodeEngineObjectData
 import viaduct.engine.api.ResolutionPolicy
 import viaduct.engine.api.ResolvedEngineObjectData
+import viaduct.engine.api.ResolverMetadata
 import viaduct.engine.api.instrumentation.resolver.ResolverInstrumentationContext
 import viaduct.engine.api.invocationContextFor
 import viaduct.engine.api.mocks.MockCheckerErrorResult
@@ -63,6 +69,8 @@ import viaduct.engine.runtime.FieldDataLoader
 import viaduct.engine.runtime.FieldResolverDispatcherImpl
 import viaduct.engine.runtime.NodeDataLoader
 import viaduct.engine.runtime.QueryPlanExecutionCondition
+import viaduct.engine.runtime.SelectiveNodeReuse
+import viaduct.engine.runtime.execution.mutation
 import viaduct.engine.runtime.mocks.ContextMocks
 import viaduct.engine.runtime.withInvocationContexts
 import viaduct.engine.runtime2.airbnb.node.NodeResolverContext
@@ -305,7 +313,7 @@ class ExecutorRegistryInputsTest {
                 attribution = ExecutionAttribution.fromResolver("Query.value"),
                 caller = Caller("tenant", "Query", "value"),
             )
-            val delegate = object : DispatcherExecutionContext by fixture.dispatcherContext {
+            val delegate = object : Runtime2NodeLoaderContext by fixture.dispatcherContext {
                 override val fieldScope = fieldScope
             }
             val first = Runtime2EngineExecutionContext(delegate, fixture.schemas, fixture.resolutionContext)
@@ -1279,6 +1287,36 @@ class ExecutorRegistryInputsTest {
     }
 
     @Test
+    fun `direct executor adapter can execute a nested mutation`(): Unit =
+        runTest {
+            val fixture = Fixture(
+                """
+                directive @resolver on FIELD_DEFINITION
+                type Query { updateVersion: Int }
+                type Mutation { setVersion(version: Int!): Int @resolver }
+                """.trimIndent(),
+            )
+            val updateVersion = MockFieldUnbatchedResolverExecutor(resolverId = "Query.updateVersion") { _, _, _, _, context ->
+                val mutation = context.engineSelectionSetFactory.engineSelectionSet("Mutation", "setVersion(version: 7)", emptyMap())
+                context.mutation(mutation).get("setVersion")
+            }
+            val setVersion = MockFieldUnbatchedResolverExecutor(resolverId = "Mutation.setVersion") { arguments, _, _, _, _ ->
+                arguments.getValue("version")
+            }
+            val inputs = fixture.adapt(
+                fields = listOf(
+                    ("Query" to "updateVersion") to updateVersion,
+                    ("Mutation" to "setVersion") to setVersion,
+                ),
+            )
+
+            val result = fixture.execute(inputs, "{ updateVersion }")
+
+            assertTrue(result.errors.isEmpty(), result.errors.toString())
+            assertEquals(mapOf("updateVersion" to 7), result.getData())
+        }
+
+    @Test
     fun `omits mutation-only namespace value resolvers and their dependencies from executor and dispatcher inputs`() {
         val fixture = Fixture(
             """
@@ -1790,72 +1828,45 @@ class ExecutorRegistryInputsTest {
             assertEquals(null, fixture.invoke(fixture.registry(inputs), "value"))
         }
 
-    @Test
-    fun `custom selections and output adaptation apply to field and node dispatchers`() =
+    @ParameterizedTest(name = "{0} uses the {1} selection converter")
+    @CsvSource("FIELD, ORDINARY", "IMMEDIATE_NODE, ORDINARY", "SHARED_NODE, SHARED_NODE")
+    fun `dispatcher inputs convert selections and adapt the resolver result`(
+        invocation: DispatcherInvocation,
+        expectedConverter: SelectionConverter,
+    ): Unit =
         runTest {
-            val fixture = Fixture("type Query { item: Item } interface Node { id: ID! } type Item implements Node { id: ID! value: String }")
-            val type = fixture.schemas.loweredSchema.requireType("Item") as ViaductSchema.Object
-            val demand = fixture.schemas.selectionsFrom("fragment Demand on Item { value }").second
-            val selected = fixture.context.engineSelectionSetFactory.engineSelectionSet("Item", "value", emptyMap())
-            val raw = fixture.resolved("Item", mapOf("id" to "id", "value" to "raw"))
-            val adapted = engineObjectDataOf(type, mapOf("value" to "adapted"))
-            var selectionConversions = 0
-            var outputConversions = 0
-            val fieldExecutor = MockFieldUnbatchedResolverExecutor(resolverId = "Query.item", isSelective = true) { _, _, _, selections, _ ->
-                assertSame(selected, selections)
-                raw
-            }
-            val nodeExecutor = MockNodeUnbatchedResolverExecutor(typeName = "Item", isSelective = true) { _, selections, _ ->
-                assertSame(selected, selections)
-                raw
-            }
-            val inputs = dispatcherRegistryInputs(
-                fullSchema = fixture.engineSchema,
-                schemas = fixture.schemas,
-                dispatcherRegistry = DispatcherRegistry.Impl(
-                    mapOf(("Query" to "item") to FieldResolverDispatcherImpl(fieldExecutor)),
-                    mapOf("Item" to viaduct.engine.runtime.NodeResolverDispatcherImpl(nodeExecutor)),
-                    emptyMap(),
-                    emptyMap(),
-                ),
-                outputAdapter = ResolverOutputAdapter { value, sourceType, selections, context ->
-                    assertSame(fixture.dispatcherContext, context)
-                    assertSame(raw, value)
-                    assertEquals("Item", (sourceType as GraphQLObjectType).name)
-                    assertSame(demand, selections)
-                    assertSame(fixture.engineSchema.schema, context.fullSchema.schema)
-                    outputConversions++
-                    adapted
-                },
-                selectionSetConverter = { selections, selectedType, context ->
-                    assertSame(fixture.dispatcherContext, context)
-                    assertSame(demand, selections)
-                    assertSame(type, selectedType)
-                    assertSame(fixture.engineSchema.schema, context.fullSchema.schema)
-                    selectionConversions++
-                    selected
-                },
+            val dispatchers = ItemDispatcherInputs(requestedFields = "value")
+            val ordinarySelections = dispatchers.engineSelections("value")
+            val sharedNodeSelections = dispatchers.nodeSelections("value")
+            val tenantResult = dispatchers.tenantItem(value = "Warehouse label")
+            val adaptedResult = dispatchers.engineItem(value = "Coastal Trail Map")
+
+            val observed = dispatchers.invoke(
+                invocation = invocation,
+                ordinaryConverterReturns = ordinarySelections,
+                sharedNodeConverterReturns = sharedNodeSelections,
+                resolverReturns = tenantResult,
+                outputAdapterReturns = adaptedResult,
             )
-            val field = fixture.schemas.loweredSchema.requireObjectField("Query", "item")
-            val root = engineObjectDataOf(fixture.schemas.loweredSchema.requireType("Query") as ViaductSchema.Object)
-            val fieldResult = inputs.fieldResolvers.getValue(field).assemble(
-                field,
-                fixture.schemas.loweredSchema.requireType("Query") as ViaductSchema.Object,
-                emptyMap(),
-                {},
-            )
-            val result = fieldResult(
-                root,
-                root,
-                Arguments.Resolved.of(field, emptyMap()),
-                demand,
-                fixture.resolutionContext,
-            )
-            assertEquals("adapted", (result as EngineObjectData.Sync).get("value"))
-            val node = inputs.nodeResolvers.getValue(type)("id", demand, fixture.resolutionContext) as EngineObjectData.Sync
-            assertEquals("adapted", node.get("value"))
-            assertEquals(2, selectionConversions)
-            assertEquals(2, outputConversions)
+
+            val conversion = observed.selectionConversions.single()
+            assertEquals(expectedConverter, conversion.converter)
+            assertSame(dispatchers.requestedDemand, conversion.demand)
+            assertSame(dispatchers.itemType, conversion.type)
+            assertSame(dispatchers.dispatcherContext, conversion.context)
+            assertSame(dispatchers.engineSchema.schema, conversion.context.fullSchema.schema)
+
+            val expectedResolverSelections =
+                if (expectedConverter == SelectionConverter.ORDINARY) ordinarySelections else sharedNodeSelections
+            assertSame(expectedResolverSelections, observed.resolverSelections.single())
+
+            val adaptation = observed.outputAdaptations.single()
+            assertSame(tenantResult, adaptation.value)
+            assertEquals("Item", (adaptation.sourceType as GraphQLObjectType).name)
+            assertSame(dispatchers.requestedDemand, adaptation.demand)
+            assertSame(dispatchers.dispatcherContext, adaptation.context)
+            assertSame(dispatchers.engineSchema.schema, adaptation.context.fullSchema.schema)
+            assertEquals("Coastal Trail Map", observed.result.get("value"))
         }
 
     @Test
@@ -1889,6 +1900,33 @@ class ExecutorRegistryInputsTest {
         }
 
     @Test
+    fun `node demand selections are equal when their demand and bindings are`() {
+        val fixture = Fixture(NODE_SCHEMA)
+        val selections = fixture.context.engineSelectionSetFactory.engineSelectionSet("User", "__typename", emptyMap())
+        val demand = graphql.parser.Parser().parseDocument("{ __typename }").getDefinitionsOfType(graphql.language.OperationDefinition::class.java).single().selectionSet
+        val other = graphql.parser.Parser().parseDocument("{ id }").getDefinitionsOfType(graphql.language.OperationDefinition::class.java).single().selectionSet
+
+        assertEquals(selections.withNodeDemand(demand, mapOf("a" to 1)), selections.withNodeDemand(demand, mapOf("a" to 1)))
+        assertEquals(selections.withNodeDemand(demand, mapOf("a" to 1)).hashCode(), selections.withNodeDemand(demand, mapOf("a" to 1)).hashCode())
+        assertNotEquals(selections.withNodeDemand(demand, mapOf("a" to 1)), selections.withNodeDemand(demand, mapOf("a" to 2)))
+        assertNotEquals(selections.withNodeDemand(demand, emptyMap()), selections.withNodeDemand(other, emptyMap()))
+    }
+
+    @Test
+    fun `a selection converter without a node selection converter is rejected`() {
+        val fixture = Fixture(NODE_SCHEMA)
+
+        assertThrows<IllegalArgumentException> {
+            dispatcherRegistryInputs(
+                fullSchema = fixture.engineSchema,
+                schemas = fixture.schemas,
+                dispatcherRegistry = DispatcherRegistry.Impl(emptyMap(), emptyMap(), emptyMap(), emptyMap()),
+                selectionSetConverter = { _, _, _ -> fixture.context.engineSelectionSetFactory.engineSelectionSet("User", "__typename", emptyMap()) },
+            )
+        }
+    }
+
+    @Test
     fun `node output adapter accepts null errors and references but rejects wrong objects`() =
         runTest {
             val fixture = Fixture(NODE_SCHEMA)
@@ -1897,6 +1935,7 @@ class ExecutorRegistryInputsTest {
             val target = fixture.schemas.loweredSchema.requireObjectField("Query", "user")
             val reference = RootFieldReferenceData.of(listOf(target), emptyMap())
             val error = EngineErrorData.of(IllegalStateException("adapted failure"))
+            val typenameSelections = fixture.context.engineSelectionSetFactory.engineSelectionSet("User", "__typename", emptyMap())
             for (selective in listOf(false, true)) {
                 var converted: Any? = null
                 val executor = MockNodeUnbatchedResolverExecutor(typeName = "User", isSelective = selective) { _, _, _ -> source }
@@ -1910,8 +1949,9 @@ class ExecutorRegistryInputsTest {
                         emptyMap(),
                     ),
                     outputAdapter = ResolverOutputAdapter { _, _, _, _ -> converted },
-                    selectionSetConverter = { _, _, _ ->
-                        fixture.context.engineSelectionSetFactory.engineSelectionSet("User", "__typename", emptyMap())
+                    selectionSetConverter = { _, _, _ -> typenameSelections },
+                    nodeSelectionSetConverter = { _, _, _ ->
+                        typenameSelections.withNodeDemand(graphql.language.SelectionSet.newSelectionSet().build(), emptyMap())
                     },
                 )
                 val node = inputs.nodeResolvers.getValue(userType)
@@ -2119,12 +2159,108 @@ class ExecutorRegistryInputsTest {
             }
         }
 
+    enum class DispatcherInvocation { FIELD, IMMEDIATE_NODE, SHARED_NODE }
+
+    enum class SelectionConverter { ORDINARY, SHARED_NODE }
+
+    private data class SelectionConversion(
+        val converter: SelectionConverter,
+        val demand: SelectionForest,
+        val type: ViaductSchema.CompositeTypeDef,
+        val context: EngineExecutionContext,
+    )
+
+    private data class OutputAdaptation(
+        val value: Any?,
+        val sourceType: GraphQLOutputType,
+        val demand: SelectionForest,
+        val context: EngineExecutionContext,
+    )
+
+    private data class DispatcherInvocationResult(
+        val selectionConversions: List<SelectionConversion>,
+        val resolverSelections: List<EngineSelectionSet?>,
+        val outputAdaptations: List<OutputAdaptation>,
+        val result: EngineObjectData.Sync,
+    )
+
+    private class ItemDispatcherInputs(requestedFields: String) {
+        private val fixture = Fixture("type Query { item: Item } interface Node { id: ID! } type Item implements Node { id: ID! value: String }")
+        private val schema = fixture.schemas.loweredSchema
+        val itemType = schema.requireType("Item") as ViaductSchema.Object
+        val requestedDemand = fixture.schemas.selectionsFrom("fragment Demand on Item { $requestedFields }").second
+        val dispatcherContext get() = fixture.dispatcherContext
+        val engineSchema get() = fixture.engineSchema
+
+        fun engineSelections(fields: String) = fixture.context.engineSelectionSetFactory.engineSelectionSet("Item", fields, emptyMap())
+
+        fun nodeSelections(fields: String): NodeDemandSelections = engineSelections(fields).withNodeDemand(graphql.language.SelectionSet.newSelectionSet().build(), emptyMap())
+
+        fun tenantItem(value: String) = fixture.resolved("Item", mapOf("id" to "item", "value" to value))
+
+        fun engineItem(value: String) = engineObjectDataOf(itemType, mapOf("value" to value))
+
+        suspend fun invoke(
+            invocation: DispatcherInvocation,
+            ordinaryConverterReturns: EngineSelectionSet,
+            sharedNodeConverterReturns: NodeDemandSelections,
+            resolverReturns: EngineObjectData.Sync,
+            outputAdapterReturns: EngineObjectData.Sync,
+        ): DispatcherInvocationResult {
+            fixture.sharesNodeLookups = invocation == DispatcherInvocation.SHARED_NODE
+            val selectionConversions = mutableListOf<SelectionConversion>()
+            val resolverSelections = mutableListOf<EngineSelectionSet?>()
+            val outputAdaptations = mutableListOf<OutputAdaptation>()
+            val fieldExecutor = MockFieldUnbatchedResolverExecutor(resolverId = "Query.item", isSelective = true) { _, _, _, selections, _ ->
+                resolverSelections += selections
+                resolverReturns
+            }
+            val nodeExecutor = MockNodeUnbatchedResolverExecutor(typeName = "Item", isSelective = true) { _, selections, _ ->
+                resolverSelections += selections
+                resolverReturns
+            }
+            val inputs = dispatcherRegistryInputs(
+                fullSchema = engineSchema,
+                schemas = fixture.schemas,
+                dispatcherRegistry = DispatcherRegistry.Impl(
+                    mapOf(("Query" to "item") to FieldResolverDispatcherImpl(fieldExecutor)),
+                    mapOf("Item" to viaduct.engine.runtime.NodeResolverDispatcherImpl(nodeExecutor)),
+                    emptyMap(),
+                    emptyMap(),
+                ),
+                outputAdapter = ResolverOutputAdapter { value, sourceType, demand, context ->
+                    outputAdaptations += OutputAdaptation(value, sourceType, demand, context)
+                    outputAdapterReturns
+                },
+                selectionSetConverter = { demand, type, context ->
+                    selectionConversions += SelectionConversion(SelectionConverter.ORDINARY, demand, type, context)
+                    ordinaryConverterReturns
+                },
+                nodeSelectionSetConverter = { demand, type, context ->
+                    selectionConversions += SelectionConversion(SelectionConverter.SHARED_NODE, demand, type, context)
+                    sharedNodeConverterReturns
+                },
+            )
+            val result = if (invocation == DispatcherInvocation.FIELD) {
+                val query = schema.requireQueryTypeDef()
+                val field = schema.requireObjectField("Query", "item")
+                val root = engineObjectDataOf(query)
+                val resolver = inputs.fieldResolvers.getValue(field).assemble(field, query, emptyMap(), {})
+                resolver(root, root, Arguments.Resolved.of(field, emptyMap()), requestedDemand, fixture.resolutionContext)
+            } else {
+                inputs.nodeResolvers.getValue(itemType)("item", requestedDemand, fixture.resolutionContext)
+            }
+            return DispatcherInvocationResult(selectionConversions, resolverSelections, outputAdaptations, result as EngineObjectData.Sync)
+        }
+    }
+
     private class Fixture(val sdl: String) {
         val engineSchema = EngineSchema(UnExecutableSchemaGenerator.makeUnExecutableSchema(SchemaParser().parse(sdl)))
         val schemas = ViaductAndGJSchema.fromGraphQLSchema(engineSchema.schema)
         val context = ContextMocks(myFullSchema = engineSchema, myRequestContext = Any()).engineExecutionContextImpl
-        val dispatcherContext: DispatcherExecutionContext =
-            object : DispatcherExecutionContext, EngineExecutionContext by context {
+        var sharesNodeLookups = false
+        val dispatcherContext: Runtime2NodeLoaderContext =
+            object : Runtime2NodeLoaderContext, EngineExecutionContext by context {
                 private val fieldLoaders = ConcurrentHashMap<String, FieldDataLoader>()
                 private val nodeLoaders = ConcurrentHashMap<String, NodeDataLoader>()
 
@@ -2132,7 +2268,20 @@ class ExecutorRegistryInputsTest {
                     fieldLoaders.computeIfAbsent(resolver.resolverId) { FieldDataLoader(resolver, dispatchStrategy = Runtime2DispatchStrategy) }
 
                 override fun nodeDataLoader(resolver: NodeResolverExecutor): NodeDataLoader =
-                    nodeLoaders.computeIfAbsent(resolver.typeName) { NodeDataLoader(resolver, dispatchStrategy = Runtime2DispatchStrategy) }
+                    nodeLoaders.computeIfAbsent(resolver.typeName) { NodeDataLoader(resolver, SelectiveNodeReuse.COVERING, dispatchStrategy = Runtime2DispatchStrategy) }
+
+                override fun nodeDataLoader(
+                    resolver: NodeResolverExecutor,
+                    invocation: ResolutionExecutionContext,
+                ): NodeDataLoader = nodeDataLoader(resolver)
+
+                override fun sharesNodeLookups(
+                    isBatching: Boolean,
+                    metadata: ResolverMetadata,
+                    invocation: ResolutionExecutionContext,
+                ) = sharesNodeLookups
+
+                override fun discardNodeLoaders() = Unit
             }
         val resolutionContext =
             object : ResolutionExecutionContext by ResolutionExecutionContext.Unsupported {

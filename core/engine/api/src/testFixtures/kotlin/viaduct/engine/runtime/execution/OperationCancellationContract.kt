@@ -42,6 +42,7 @@ import viaduct.engine.api.ExecutionInput
 import viaduct.engine.api.IncrementalExecutionResult
 import viaduct.engine.api.ResolveSelectionSetOptions
 import viaduct.engine.api.mocks.EngineTestModule
+import viaduct.engine.api.mocks.createEngineObjectData
 import viaduct.engine.api.testing.executors.fromDSL
 
 /**
@@ -146,7 +147,7 @@ interface OperationCancellationContract {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = ["fieldChecker", "typeChecker", "variablesProvider", "checkerVariablesProvider", "batchResolver"])
+    @ValueSource(strings = ["fieldChecker", "typeChecker", "variablesProvider", "checkerVariablesProvider", "batchResolver", "nodeBatchResolver"])
     fun `cancellation stops checkers variables providers and batch resolvers`(kind: String) {
         val work = TenantWork()
         val module = EngineTestModule.fromDSL(
@@ -158,8 +159,10 @@ interface OperationCancellationContract {
                 consumer: Int
                 guarded: String @resolver(script: "'guarded'")
                 batched: String
+                widget: Widget
             }
             type Item { x: Int }
+            type Widget implements Node { id: ID!, x: Int }
             """.trimIndent()
         ) {
             field("Query" to "checked") {
@@ -189,12 +192,21 @@ interface OperationCancellationContract {
                     fn { selectors, _ -> work.run(selectors.associateWith { Result.success("batched") }) }
                 }
             }
+            field("Query" to "widget") {
+                resolver { fn { _, _, _, _, context -> context.createNodeReference("1", schema.schema.getObjectType("Widget")) } }
+            }
+            type("Widget") {
+                nodeBatchedExecutor { selectors, _ ->
+                    work.run(selectors.associateWith { Result.success(createEngineObjectData(objectType, mapOf("x" to 1))) })
+                }
+            }
         }
         val query = when (kind) {
             "fieldChecker" -> "{ checked }"
             "typeChecker" -> "{ item { x } }"
             "variablesProvider" -> "{ consumer }"
             "checkerVariablesProvider" -> "{ guarded }"
+            "nodeBatchResolver" -> "{ widget { x } }"
             else -> "{ batched }"
         }
         runCancellationTest(module) { engine ->
@@ -455,7 +467,7 @@ interface OperationCancellationContract {
 
     @ParameterizedTest
     @ValueSource(
-        strings = ["fieldResolver", "fieldChecker", "typeChecker", "variablesProvider", "checkerVariablesProvider", "typeCheckerVariablesProvider", "batchResolver"]
+        strings = ["fieldResolver", "fieldChecker", "typeChecker", "variablesProvider", "checkerVariablesProvider", "typeCheckerVariablesProvider", "batchResolver", "nodeBatchResolver"]
     )
     fun `tenant code that cancels the coroutine it runs on fails its own field and does not cancel the operation`(kind: String) {
         suspend fun rogue(): Nothing {
@@ -473,10 +485,12 @@ interface OperationCancellationContract {
                 guarded: String @resolver(script: "'guarded'")
                 guardedItem: GuardedItem @resolver(script: "{'x': 1}")
                 batched: String
+                widget: Widget
                 sibling: String @resolver(script: "'sibling'")
             }
             type Item { x: Int }
             type GuardedItem { x: Int }
+            type Widget implements Node { id: ID!, x: Int }
             """.trimIndent()
         ) {
             field("Query" to "plain") {
@@ -515,6 +529,12 @@ interface OperationCancellationContract {
             field("Query" to "batched") {
                 resolver { fn { _, _ -> rogue() } }
             }
+            field("Query" to "widget") {
+                resolver { fn { _, _, _, _, context -> context.createNodeReference("1", schema.schema.getObjectType("Widget")) } }
+            }
+            type("Widget") {
+                nodeBatchedExecutor { _, _ -> rogue() }
+            }
         }
         val (field, selection) = when (kind) {
             "fieldResolver" -> "plain" to "plain"
@@ -523,6 +543,7 @@ interface OperationCancellationContract {
             "variablesProvider" -> "consumer" to "consumer"
             "checkerVariablesProvider" -> "guarded" to "guarded"
             "typeCheckerVariablesProvider" -> "guardedItem" to "guardedItem { x }"
+            "nodeBatchResolver" -> "widget" to "widget { x }"
             else -> "batched" to "batched"
         }
         runCancellationTest(module) { engine ->
@@ -563,6 +584,48 @@ interface OperationCancellationContract {
             )
             assertEquals(
                 (0..2).map { listOf("items", it, "batched") }.toSet(),
+                result.errors.map { it.path }.toSet()
+            )
+            assertEquals(3, result.errors.size)
+        }
+    }
+
+    @Test
+    fun `a node batch resolver that cancels the coroutine it runs on fails every node in its batch and does not cancel the operation`() {
+        val batchSizes = CopyOnWriteArrayList<Int>()
+        val module = EngineTestModule.fromDSL(
+            """
+            extend type Query {
+                widgets: [Widget]
+                sibling: String @resolver(script: "'sibling'")
+            }
+            type Widget implements Node { id: ID!, x: Int }
+            """.trimIndent()
+        ) {
+            field("Query" to "widgets") {
+                resolver {
+                    fn { _, _, _, _, context ->
+                        (1..3).map { context.createNodeReference(it.toString(), schema.schema.getObjectType("Widget")) }
+                    }
+                }
+            }
+            type("Widget") {
+                nodeBatchedExecutor { selectors, _ ->
+                    batchSizes += selectors.size
+                    currentCoroutineContext().job.cancel()
+                    awaitCancellation()
+                }
+            }
+        }
+        runCancellationTest(module) { engine ->
+            val result = engine.execute(input("{ widgets { x } sibling }"))
+            assertEquals(if (queuesBatches) listOf(3) else listOf(1, 1, 1), batchSizes.toList())
+            assertEquals(
+                mapOf("widgets" to listOf(null, null, null), "sibling" to "sibling"),
+                result.getData<Map<String, Any?>>()
+            )
+            assertEquals(
+                (0..2).map { listOf("widgets", it) }.toSet(),
                 result.errors.map { it.path }.toSet()
             )
             assertEquals(3, result.errors.size)

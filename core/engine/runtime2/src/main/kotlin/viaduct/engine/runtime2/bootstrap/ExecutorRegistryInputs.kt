@@ -27,8 +27,10 @@ import viaduct.engine.runtime.NodeResolverDispatcher
 import viaduct.engine.runtime.QueryPlanExecutionCondition
 import viaduct.engine.runtime.ResolverVariableDefinitions
 import viaduct.engine.runtime.retainCheckerVariables
+import viaduct.engine.runtime2.execution.NodeDemandSelections
 import viaduct.engine.runtime2.execution.Runtime2EngineExecutionContext
 import viaduct.engine.runtime2.execution.toEngineSelectionSet
+import viaduct.engine.runtime2.execution.toNodeSelectionSet
 import viaduct.engine.runtime2.model.Arguments
 import viaduct.engine.runtime2.model.EngineErrorData
 import viaduct.engine.runtime2.model.InclusionCondition
@@ -134,6 +136,8 @@ private fun executorRegistryInputs(
     includeDefaultQueryNodeResolvers: Boolean,
     outputAdapter: ResolverOutputAdapter? = null,
     selectionSetConverter: ((SelectionForest, ViaductSchema.CompositeTypeDef, EngineExecutionContext) -> EngineSelectionSet)? = null,
+    nodeSelectionSetConverter: ((SelectionForest, ViaductSchema.CompositeTypeDef, EngineExecutionContext) -> NodeDemandSelections)? = null,
+    batchingNodeTypes: Set<String> = emptySet(),
 ): ExecutorRegistryInputs {
     val fieldResolverExecutors = fieldExecutors.toList()
     val nodeResolverExecutors = nodeExecutors.toList()
@@ -278,6 +282,8 @@ private fun executorRegistryInputs(
                 contextForInvocation,
                 outputAdapter,
                 selectionSetConverter,
+                nodeSelectionSetConverter,
+                batchingNodeTypes,
             ),
     )
 }
@@ -308,6 +314,7 @@ fun dispatcherRegistryInputs(
  * Airbnb-only dispatcher adaptation hooks.
  * @param outputAdapter Airbnb use only: converts field and node results to runtime2 values.
  * @param selectionSetConverter Airbnb use only: converts runtime2 demand to executor selections.
+ * @param nodeSelectionSetConverter Airbnb use only: converts node demand for lookups that share a loader; required with [selectionSetConverter].
  */
 @Deprecated("Airbnb use only")
 fun dispatcherRegistryInputs(
@@ -317,6 +324,7 @@ fun dispatcherRegistryInputs(
     fieldSelectivityProvider: FieldSelectivityProvider = FieldSelectivityProvider.Never,
     outputAdapter: ResolverOutputAdapter? = null,
     selectionSetConverter: ((SelectionForest, ViaductSchema.CompositeTypeDef, EngineExecutionContext) -> EngineSelectionSet)? = null,
+    nodeSelectionSetConverter: ((SelectionForest, ViaductSchema.CompositeTypeDef, EngineExecutionContext) -> NodeDemandSelections)? = null,
 ): ExecutorRegistryInputs {
     val objectTypes =
         fullSchema.schema.allTypesAsList
@@ -334,12 +342,12 @@ fun dispatcherRegistryInputs(
                     }
             }
         }
-    val nodeExecutors =
+    val nodeDispatchers =
         objectTypes.mapNotNull { type ->
-            dispatcherRegistry
-                .getNodeResolverDispatcher(type.name)
-                ?.let { dispatcher -> type.name to DispatcherNodeExecutor(type.name, dispatcher) }
+            dispatcherRegistry.getNodeResolverDispatcher(type.name)?.let { type.name to it }
         }
+    val nodeExecutors = nodeDispatchers.map { (name, dispatcher) -> name to DispatcherNodeExecutor(name, dispatcher) }
+    val batchingNodeTypes = nodeDispatchers.filter { (_, dispatcher) -> dispatcher.isBatching }.mapTo(mutableSetOf()) { it.first }
     val contextForInvocation: (ResolutionExecutionContext) -> EngineExecutionContext =
         { resolutionContext ->
             resolutionContext.engineExecutionContext as? DispatcherExecutionContext
@@ -356,6 +364,8 @@ fun dispatcherRegistryInputs(
         includeDefaultQueryNodeResolvers = false,
         outputAdapter = outputAdapter,
         selectionSetConverter = selectionSetConverter,
+        nodeSelectionSetConverter = nodeSelectionSetConverter,
+        batchingNodeTypes = batchingNodeTypes,
     )
     val queryType = schemas.loweredSchema.requireQueryTypeDef()
     val fieldCheckers =
@@ -1062,11 +1072,17 @@ private fun nodeResolversFromExecutors(
     contextForInvocation: (ResolutionExecutionContext) -> EngineExecutionContext,
     outputAdapter: ResolverOutputAdapter?,
     selectionSetConverter: ((SelectionForest, ViaductSchema.CompositeTypeDef, EngineExecutionContext) -> EngineSelectionSet)?,
+    nodeSelectionSetConverter: ((SelectionForest, ViaductSchema.CompositeTypeDef, EngineExecutionContext) -> NodeDemandSelections)?,
+    batchingNodeTypes: Set<String>,
 ): Map<ViaductSchema.Object, NodeResolverFunction> {
+    require(selectionSetConverter == null || nodeSelectionSetConverter != null) {
+        "A selection converter needs a node selection converter for node lookups that share a loader"
+    }
     val schema = schemas.loweredSchema
     val supplied =
         nodeResolverExecutors.associate { (typeName, executor) ->
             val type = schema.requireType(typeName) as ViaductSchema.Object
+            val isBatching = typeName in batchingNodeTypes
 
             suspend fun invokeExecutor(
                 id: String,
@@ -1113,14 +1129,17 @@ private fun nodeResolversFromExecutors(
             type to
                 if (executor.isSelective) {
                     selectiveNodeResolverOf { id, selections, resolutionContext ->
+                        val executorContext = Runtime2EngineExecutionContext(contextForInvocation(resolutionContext), schemas, resolutionContext)
                         invokeExecutor(
                             id,
-                            selectionSetConverter?.invoke(selections, type, contextForInvocation(resolutionContext)) ?: selections.toEngineSelectionSet(type, fullSchema),
-                            Runtime2EngineExecutionContext(
-                                contextForInvocation(resolutionContext),
-                                schemas,
-                                resolutionContext,
-                            ),
+                            if (executorContext.sharesNodeLookups(isBatching, executor.metadata)) {
+                                nodeSelectionSetConverter?.invoke(selections, type, contextForInvocation(resolutionContext))
+                                    ?: selections.toNodeSelectionSet(type, fullSchema)
+                            } else {
+                                selectionSetConverter?.invoke(selections, type, contextForInvocation(resolutionContext))
+                                    ?: selections.toEngineSelectionSet(type, fullSchema)
+                            },
+                            executorContext,
                             contextForInvocation(resolutionContext),
                             selections,
                         )

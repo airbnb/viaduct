@@ -26,6 +26,8 @@ class InstrumentedNodeResolverDispatcher(
 
     override val isSelective get() = dispatcher.isSelective
 
+    override val isBatching get() = dispatcher.isBatching
+
     override suspend fun resolve(
         id: String,
         selections: EngineSelectionSet,

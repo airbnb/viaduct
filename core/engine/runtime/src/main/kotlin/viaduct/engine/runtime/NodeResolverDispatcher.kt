@@ -16,6 +16,9 @@ interface NodeResolverDispatcher {
     /** Whether the underlying resolver's result varies based on the requested selections. */
     val isSelective: Boolean
 
+    /** Whether the underlying resolver accepts batched invocations. */
+    val isBatching: Boolean
+
     suspend fun resolve(
         id: String,
         selections: EngineSelectionSet,

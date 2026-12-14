@@ -46,6 +46,7 @@ import viaduct.engine.api.spi.NodeResolverExecutor
 import viaduct.engine.runtime.FieldDataLoader
 import viaduct.engine.runtime.NodeDataLoader
 import viaduct.engine.runtime.ResolverDispatchStrategy
+import viaduct.engine.runtime.SelectiveNodeReuse
 import viaduct.engine.runtime.context.CompositeLocalContext
 import viaduct.engine.runtime.context.DispatcherLocalContext
 import viaduct.engine.runtime.execution.CoroutineContextContract
@@ -437,7 +438,7 @@ class Engine2CoroutineContextTest : CoroutineContextContract() {
             selectors.associateWith { Result.success(node) }
         }
         val selections = createEngineSelectionSetFactory(schema).engineSelectionSet("User", "id", emptyMap())
-        NodeDataLoader(resolver, dispatchStrategy = dispatchStrategy)
+        NodeDataLoader(resolver, SelectiveNodeReuse.COVERING, dispatchStrategy = dispatchStrategy)
             .loadByKey(NodeResolverExecutor.Selector("user-1", selections), ContextMocks().engineExecutionContext).getOrThrow()
     }
 

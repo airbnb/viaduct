@@ -67,6 +67,7 @@ internal fun SharedOperationContext<*>.startResolution(
                 base = this@startResolution,
                 requestScope = resolutionScope,
                 cycleChecker = cycleChecker,
+                inOrderedMutation = selections is MutationSelectionForest,
             )
         val root = resolutionOperation.startResolve(selections, rootType)
         completion.complete()
@@ -83,6 +84,20 @@ internal fun SharedOperationContext<*>.startResolution(
     }
 }
 
+internal fun OperationContext.startChildQuery(
+    selections: Demand<SelectionForest>,
+    parentScope: CoroutineScope,
+    creator: ResolutionTask,
+): Pair<OperationContext, ObjectEngineResult> {
+    val completion = Job(parentScope.coroutineContext[Job])
+    val operation = forChildScope(CoroutineScope(parentScope.coroutineContext + completion))
+    return try {
+        operation to operation.startResolve(selections, creator = creator)
+    } finally {
+        completion.complete()
+    }
+}
+
 /** Starts another independently rooted execution in an existing logical operation. */
 internal fun OperationContext.startResolve(
     selections: SelectionForest,
@@ -90,6 +105,7 @@ internal fun OperationContext.startResolve(
     creator: ResolutionTask? = null,
 ): ObjectEngineResult {
     if (selections is MutationSelectionForest) {
+        check(inOrderedMutation) { "Ordered mutation traversal started in a scope not marked ordered" }
         val task = MutationOrchestrationTask.createRoot(
             operation = this,
             selections = selections,
@@ -133,6 +149,8 @@ private fun OperationContext.mutationCheckerExecutionContext(
 ): ResolutionExecutionContext =
     object : ResolutionExecutionContext {
         override val engineExecutionContext get() = this@mutationCheckerExecutionContext.engineExecutionContext
+
+        override val executionScope get() = this@mutationCheckerExecutionContext
 
         override suspend fun interopAncestors() = occurrence.interopAncestors(this@mutationCheckerExecutionContext)
 

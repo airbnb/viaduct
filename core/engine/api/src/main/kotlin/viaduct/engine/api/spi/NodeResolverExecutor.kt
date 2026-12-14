@@ -50,6 +50,9 @@ interface NodeResolverExecutor {
      * Cancelling the invocation cancels that work. Nested work scheduled in an engine-owned scope
      * follows that scope's lifetime. Recovering an ordinary subquery failure leaves the invocation
      * active. Interruption and fatal JVM failures propagate out of the invocation.
+     *
+     * @param context The batch execution context. Use `context.invocationContextFor(selector)`
+     * for each selector's tenant context and nested execution; selectors may have different contexts.
      */
     suspend fun resolve(
         selectors: List<Selector>,

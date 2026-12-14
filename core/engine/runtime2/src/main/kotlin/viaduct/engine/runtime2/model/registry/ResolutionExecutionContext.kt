@@ -16,6 +16,18 @@ data class InteropAncestor(
     val additionalContextForResolver: Any? = null,
 )
 
+/**
+ * One Resolution execution scope: the primary execution, or one nested ctx.query()/ctx.mutation() or checker query.
+ * Reference-target Query fragments run in their caller's scope. Compared by reference.
+ */
+interface ExecutionScope {
+    /** True when this scope, or a scope enclosing it, is rooted at Mutation. */
+    val inOrderedMutation: Boolean
+
+    /** Runs when all execution work owned by this scope has finished, including on cancellation. */
+    fun invokeOnCompletion(action: () -> Unit)
+}
+
 /** Execution capabilities available to one resolver invocation. */
 interface ResolutionExecutionContext {
     /** Reconstructs integration metadata without retaining GraphQL execution steps. */
@@ -23,6 +35,10 @@ interface ResolutionExecutionContext {
 
     /** Request-owned Engine API context, when execution was entered through an engine adapter. */
     val engineExecutionContext: EngineExecutionContext?
+        get() = null
+
+    /** The execution scope this invocation belongs to, or null when it runs outside a Resolution execution. */
+    val executionScope: ExecutionScope?
         get() = null
 
     /** Resolves a response-key-preserving selection set from the Query root. */

@@ -213,10 +213,8 @@ abstract class SubqueryExecutionContractTest : KotlinFeatureAppTestContractBase(
             variables = mapOf("ids" to ids),
         )
 
-        // VIADUCT-1209 tracks batching node resolver calls in Runtime2.
-        val batchSize = if (runtime2) 1 else 3
         assertEquals(
-            mapOf("nodes" to listOf(mapOf("value" to "42 from $batchSize nodes"), mapOf("value" to "recovered from $batchSize nodes"), null)),
+            mapOf("nodes" to listOf(mapOf("value" to "42 from 3 nodes"), mapOf("value" to "recovered from 3 nodes"), null)),
             result.getData(),
         )
         assertEquals(1, result.errors.size)

@@ -9,7 +9,10 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -22,10 +25,12 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
 import viaduct.engine.EngineConfiguration
+import viaduct.engine.api.EngineExecutionContext
 import viaduct.engine.api.EngineObjectData
 import viaduct.engine.api.invocationContextFor
 import viaduct.engine.api.mocks.EngineTestModule
 import viaduct.engine.api.mocks.MockExecutorCodeInjector
+import viaduct.engine.api.mocks.MockTenantModuleDSL
 import viaduct.engine.api.mocks.featureTestDefault
 import viaduct.engine.api.mocks.fetchAs
 import viaduct.engine.api.spi.CoroutineInterop
@@ -43,7 +48,98 @@ import viaduct.service.runtime.StandardViaduct
 @OptIn(ExperimentalCoroutinesApi::class)
 class MutationExecutionTest {
     @Test
-    fun `the first payload read finishes before the next mutation writes to the same node`() =
+    fun `with batching off the next mutation waits for a node resolver's child job`(): Unit =
+        runTest(timeout = 10.seconds) {
+            val versions = mapOf("compass" to 4, "lantern" to 11)
+            val nodeChildStarted = CompletableDeferred<Unit>()
+            val allowNodeChildToFinish = CompletableDeferred<Unit>()
+            val nodeChildFinished = CompletableDeferred<Unit>()
+            val nextMutationStarted = CompletableDeferred<Unit>()
+
+            val viaduct = runtime2WithProductMutations(
+                batchingEnabled = false,
+                dispatcher = StandardTestDispatcher(testScheduler),
+                productIds = listOf("compass", "lantern"),
+                resolveProductVersion = { id ->
+                    if (id == "compass") {
+                        // The resolver returns its version while its child job is still running.
+                        CoroutineScope(currentCoroutineContext()).launch {
+                            nodeChildStarted.complete(Unit)
+                            allowNodeChildToFinish.await()
+                            nodeChildFinished.complete(Unit)
+                        }
+                    }
+                    versions.getValue(id)
+                },
+                sumVersions = { mutationContext ->
+                    mutationContext.query("products { version }")
+                        .fetchAs<List<EngineObjectData.Sync>>("products")
+                        .sumOf { it.fetchAs<Int>("version") }
+                },
+                checkChildFinished = {
+                    nextMutationStarted.complete(Unit)
+                    nodeChildFinished.isCompleted
+                },
+            )
+
+            val response = backgroundScope.async {
+                viaduct.executeQuery("mutation { sumVersions checkChildFinished }")
+            }
+
+            try {
+                nodeChildStarted.await()
+                runCurrent()
+                assertFalse(nextMutationStarted.isCompleted, "The node resolver's child is still running")
+            } finally {
+                allowNodeChildToFinish.complete(Unit)
+            }
+
+            response.await().assertJson("""{data: {sumVersions: 15, checkChildFinished: true}}""")
+        }
+
+    @ParameterizedTest(name = "ENGINE2_BATCHING={0}")
+    @ValueSource(booleans = [false, true])
+    fun `the next mutation waits for the previous resolver's child job`(batchingEnabled: Boolean): Unit =
+        runTest(timeout = 10.seconds) {
+            val launchedJob = CompletableDeferred<Job>()
+            val allowJobToFinish = CompletableDeferred<Unit>()
+            val nextMutationStarted = CompletableDeferred<Unit>()
+
+            val viaduct = runtime2WithWorkMutations(
+                batchingEnabled = batchingEnabled,
+                dispatcher = StandardTestDispatcher(testScheduler),
+                startWork = {
+                    val job = CoroutineScope(currentCoroutineContext()).launch {
+                        allowJobToFinish.await()
+                    }
+                    launchedJob.complete(job)
+                    "submitted"
+                },
+                checkWorkFinished = {
+                    nextMutationStarted.complete(Unit)
+                    val job = launchedJob.await()
+                    job.isCompleted && !job.isCancelled
+                },
+            )
+
+            val response = backgroundScope.async {
+                viaduct.executeQuery("mutation { startWork checkWorkFinished }")
+            }
+
+            try {
+                launchedJob.await()
+                runCurrent()
+                assertFalse(nextMutationStarted.isCompleted, "The first mutation's child job is still running")
+            } finally {
+                allowJobToFinish.complete(Unit)
+            }
+
+            response.await().assertJson("""{data: {startWork: "submitted", checkWorkFinished: true}}""")
+        }
+
+    @ParameterizedTest(name = "ENGINE2_BATCHING={0}")
+    @ValueSource(booleans = [false, true])
+    fun `the first payload read finishes before the next mutation writes to the same node`(batchingEnabled: Boolean) =
         runTest(timeout = 10.seconds) {
             var storedVersion = 0
             var readCount = 0
@@ -67,7 +163,7 @@ class MutationExecutionTest {
                 },
             )
             val execution = backgroundScope.async {
-                module.engine2Viaduct(StandardTestDispatcher(testScheduler)).execute(
+                module.engine2Viaduct(StandardTestDispatcher(testScheduler), batchingEnabled).execute(
                     ExecutionInput.create(
                         """
                         mutation {
@@ -96,6 +192,96 @@ class MutationExecutionTest {
                 """.trimIndent(),
             )
             assertEquals(listOf(1, 2), writtenVersions)
+        }
+
+    @ParameterizedTest(name = "ENGINE2_BATCHING={0}")
+    @ValueSource(booleans = [false, true])
+    fun `the mutation payload and later reads see the new node version`(batchingEnabled: Boolean): Unit =
+        runTest(timeout = 10.seconds) {
+            val productId = "p1"
+            var productVersion = 7
+            var versionSeenByMutationResolver: Int? = null
+
+            val viaduct = runtime2WithProductVersionMutation(
+                batchingEnabled = batchingEnabled,
+                dispatcher = StandardTestDispatcher(testScheduler),
+                productId = productId,
+                resolveProductVersion = { productVersion },
+                setVersion = { newVersion, mutationContext ->
+                    versionSeenByMutationResolver = mutationContext.queryProductVersion()
+                    productVersion = newVersion
+                    mutationContext.productReference(productId)
+                },
+                versionsAcrossMutation = { queryContext ->
+                    val before = queryContext.queryProductVersion()
+                    val mutation = queryContext.mutation("setVersion(value: 13) { version }")
+                    val payload = mutation.fetchAs<EngineObjectData.Sync>("setVersion")
+                    val after = queryContext.queryProductVersion()
+
+                    mapOf("before" to before, "payload" to payload.fetchAs<Int>("version"), "after" to after)
+                },
+            )
+
+            val result = viaduct.executeQuery("{ versionsAcrossMutation { before payload after } }")
+
+            assertEquals(7, versionSeenByMutationResolver)
+            result.assertJson("""{data: {versionsAcrossMutation: {before: 7, payload: 13, after: 13}}}""")
+        }
+
+    @Test
+    fun `an outer query sees a nested mutation's write to a previously loaded node`(): Unit =
+        runTest(timeout = 10.seconds) {
+            val productId = "p1"
+            var productVersion = 7
+
+            val viaduct = runtime2WithUpdatedProduct(
+                batchingEnabled = true,
+                dispatcher = StandardTestDispatcher(testScheduler),
+                productId = productId,
+                resolveProductVersion = { productVersion },
+                setVersion = { newVersion ->
+                    productVersion = newVersion
+                    newVersion
+                },
+                updatedProductQuerySelections = "product { version }",
+                resolveUpdatedProduct = { requiredQuery, context ->
+                    val productBeforeWrite = requiredQuery.fetchAs<EngineObjectData>("product")
+                    assertEquals(7, productBeforeWrite.fetchAs<Int>("version"))
+
+                    context.mutation("setVersion(value: 13)")
+                    context.productReference(productId)
+                },
+            )
+
+            viaduct.executeQuery("{ product { version } updatedProduct { version } }")
+                .assertJson("""{data: {product: {version: 7}, updatedProduct: {version: 13}}}""")
+        }
+
+    @ParameterizedTest(name = "ENGINE2_BATCHING={0}")
+    @ValueSource(booleans = [false, true])
+    fun `a mutation resolver and its payload can query the node the resolver just updated`(batchingEnabled: Boolean): Unit =
+        runTest(timeout = 10.seconds) {
+            var productVersion = 7
+
+            val viaduct = runtime2WithVersionedProductPayload(
+                batchingEnabled = batchingEnabled,
+                dispatcher = StandardTestDispatcher(testScheduler),
+                productId = "p1",
+                resolveProductVersion = { productVersion },
+                setVersion = { newVersion, mutationContext ->
+                    val beforeWrite = mutationContext.queryProductVersion()
+                    productVersion = newVersion
+                    val afterWrite = mutationContext.queryProductVersion()
+
+                    mapOf("beforeWrite" to beforeWrite, "afterWrite" to afterWrite)
+                },
+                resolvePayloadVersion = { payloadContext ->
+                    payloadContext.queryProductVersion()
+                },
+            )
+
+            viaduct.executeQuery("mutation { setVersion(value: 13) { beforeWrite afterWrite payloadVersion } }")
+                .assertJson("""{data: {setVersion: {beforeWrite: 7, afterWrite: 13, payloadVersion: 13}}}""")
         }
 
     @Test
@@ -416,6 +602,161 @@ class MutationExecutionTest {
         assertEquals(3, count)
     }
 
+    private fun runtime2WithProductMutations(
+        batchingEnabled: Boolean,
+        dispatcher: CoroutineDispatcher,
+        productIds: List<String>,
+        resolveProductVersion: suspend (String) -> Int,
+        sumVersions: suspend (EngineExecutionContext) -> Int,
+        checkChildFinished: suspend () -> Boolean,
+    ): StandardViaduct =
+        EngineTestModule(
+            """
+            extend type Query { products: [Product] @resolver }
+            extend type Mutation { sumVersions: Int @resolver, checkChildFinished: Boolean @resolver }
+            type Product implements Node { id: ID!, version: Int }
+            """.trimIndent(),
+        ) {
+            field("Query" to "products") {
+                resolver { fn { _, _, _, _, ctx -> productIds.map { ctx.productReference(it) } } }
+            }
+            field("Mutation" to "sumVersions") {
+                resolver { fn { _, _, _, _, ctx -> sumVersions(ctx) } }
+            }
+            field("Mutation" to "checkChildFinished") {
+                resolver { fn { _, _, _, _, _ -> checkChildFinished() } }
+            }
+            type("Product") {
+                nodeBatchedExecutor { selectors, _ ->
+                    selectors.associateWith { Result.success(createEngineObjectData("Product", mapOf("version" to resolveProductVersion(it.id)))) }
+                }
+            }
+        }.engine2Viaduct(dispatcher, batchingEnabled)
+
+    private fun runtime2WithWorkMutations(
+        batchingEnabled: Boolean,
+        dispatcher: CoroutineDispatcher,
+        startWork: suspend () -> String,
+        checkWorkFinished: suspend () -> Boolean,
+    ): StandardViaduct =
+        EngineTestModule("extend type Query { unused: Int @resolver } extend type Mutation { startWork: String @resolver, checkWorkFinished: Boolean @resolver }") {
+            fieldWithValue("Query" to "unused", 0)
+            field("Mutation" to "startWork") {
+                resolver { fn { _, _, _, _, _ -> startWork() } }
+            }
+            field("Mutation" to "checkWorkFinished") {
+                resolver { fn { _, _, _, _, _ -> checkWorkFinished() } }
+            }
+        }.engine2Viaduct(dispatcher, batchingEnabled)
+
+    private fun runtime2WithProductVersionMutation(
+        batchingEnabled: Boolean,
+        dispatcher: CoroutineDispatcher,
+        productId: String,
+        resolveProductVersion: suspend () -> Int,
+        setVersion: suspend (Int, EngineExecutionContext) -> Any?,
+        versionsAcrossMutation: suspend (EngineExecutionContext) -> Map<String, Int>,
+    ): StandardViaduct =
+        versionedProductFixture(
+            """
+            extend type Query { product: Product @resolver, versionsAcrossMutation: VersionReads @resolver }
+            extend type Mutation { setVersion(value: Int!): Product @resolver }
+            type VersionReads { before: Int, payload: Int, after: Int }
+            """.trimIndent(),
+            productId,
+            resolveProductVersion,
+        ) {
+            field("Mutation" to "setVersion") {
+                resolver { fn { args, _, _, _, context -> setVersion(args.getValue("value") as Int, context) } }
+            }
+            field("Query" to "versionsAcrossMutation") {
+                resolver { fn { _, _, _, _, context -> createEngineObjectData("VersionReads", versionsAcrossMutation(context)) } }
+            }
+        }.engine2Viaduct(dispatcher, batchingEnabled)
+
+    private fun runtime2WithUpdatedProduct(
+        batchingEnabled: Boolean,
+        dispatcher: CoroutineDispatcher,
+        productId: String,
+        resolveProductVersion: suspend () -> Int,
+        setVersion: (Int) -> Int,
+        updatedProductQuerySelections: String,
+        resolveUpdatedProduct: suspend (EngineObjectData.Sync, EngineExecutionContext) -> Any?,
+    ): StandardViaduct =
+        versionedProductFixture(
+            """
+            extend type Query { product: Product @resolver, updatedProduct: Product @resolver }
+            extend type Mutation { setVersion(value: Int!): Int @resolver }
+            """.trimIndent(),
+            productId,
+            resolveProductVersion,
+        ) {
+            field("Mutation" to "setVersion") {
+                resolver { fn { args, _, _, _, _ -> setVersion(args.getValue("value") as Int) } }
+            }
+            field("Query" to "updatedProduct") {
+                resolver {
+                    querySelections(updatedProductQuerySelections)
+                    fn { _, _, requiredQuery, _, context -> resolveUpdatedProduct(requiredQuery, context) }
+                }
+            }
+        }.engine2Viaduct(dispatcher, batchingEnabled)
+
+    private fun runtime2WithVersionedProductPayload(
+        batchingEnabled: Boolean,
+        dispatcher: CoroutineDispatcher,
+        productId: String,
+        resolveProductVersion: suspend () -> Int,
+        setVersion: suspend (Int, EngineExecutionContext) -> Map<String, Int>,
+        resolvePayloadVersion: suspend (EngineExecutionContext) -> Int,
+    ): StandardViaduct =
+        versionedProductFixture(
+            """
+            extend type Query { product: Product @resolver }
+            extend type Mutation { setVersion(value: Int!): Payload @resolver }
+            type Payload { beforeWrite: Int, afterWrite: Int, payloadVersion: Int @resolver }
+            """.trimIndent(),
+            productId,
+            resolveProductVersion,
+        ) {
+            field("Mutation" to "setVersion") {
+                resolver {
+                    fn { args, _, _, _, context ->
+                        createEngineObjectData("Payload", setVersion(args.getValue("value") as Int, context))
+                    }
+                }
+            }
+            field("Payload" to "payloadVersion") {
+                resolver { fn { _, _, _, _, context -> resolvePayloadVersion(context) } }
+            }
+        }.engine2Viaduct(dispatcher, batchingEnabled)
+
+    private fun versionedProductFixture(
+        sdl: String,
+        productId: String,
+        resolveProductVersion: suspend () -> Int,
+        configure: MockTenantModuleDSL<Unit>.() -> Unit,
+    ): EngineTestModule =
+        EngineTestModule(sdl + "\ntype Product implements Node { id: ID!, version: Int }") {
+            field("Query" to "product") {
+                resolver { fn { _, _, _, _, context -> context.productReference(productId) } }
+            }
+            type("Product") {
+                nodeBatchedExecutor(selective = true) { selectors, _ ->
+                    selectors.associateWith { Result.success(createEngineObjectData("Product", mapOf("version" to resolveProductVersion()))) }
+                }
+            }
+            configure()
+        }
+
+    private fun EngineExecutionContext.productReference(id: String) = createNodeReference(id, fullSchema.schema.getObjectType("Product"))
+
+    private suspend fun EngineExecutionContext.query(selections: String): EngineObjectData.Sync = query(engineSelectionSetFactory.engineSelectionSet("Query", selections, emptyMap()))
+
+    private suspend fun EngineExecutionContext.mutation(selections: String): EngineObjectData.Sync = mutation(engineSelectionSetFactory.engineSelectionSet("Mutation", selections, emptyMap()))
+
+    private suspend fun EngineExecutionContext.queryProductVersion(): Int = query("product { version }").fetchAs<EngineObjectData.Sync>("product").fetchAs<Int>("version")
+
     private fun batchingConfiguration(enabled: Boolean): EngineConfiguration {
         val defaults = EngineConfiguration.featureTestDefault
         return defaults.copy(
@@ -464,14 +805,19 @@ class MutationExecutionTest {
             }
         }
 
-    private fun EngineTestModule.engine2Viaduct(dispatcher: CoroutineDispatcher): StandardViaduct =
+    private fun EngineTestModule.engine2Viaduct(
+        dispatcher: CoroutineDispatcher,
+        batchingEnabled: Boolean = false
+    ): StandardViaduct =
         StandardViaduct.Builder()
             .withSchemaConfiguration(SchemaConfiguration.fromSchema(fullSchema))
             .withTenantModuleInjectorFactory(MockExecutorCodeInjector(mockExecutorRegistry))
             .withExecutorRegistryConfigSources(listOf(toModuleConfigSource()))
             .withLenientResolverValidation()
             .withFlagManager(object : FlagManager {
-                override fun isEnabled(flag: FlagManager.Flag): Boolean = flag == FlagManager.Flags.ENGINE2_ENABLED
+                override fun isEnabled(flag: FlagManager.Flag): Boolean =
+                    flag == FlagManager.Flags.ENGINE2_ENABLED ||
+                        (flag == FlagManager.Flags.ENGINE2_BATCHING && batchingEnabled)
             })
             .withCoroutineInterop(object : CoroutineInterop by DefaultCoroutineInterop {
                 override fun <T> enterThreadLocalCoroutineContext(

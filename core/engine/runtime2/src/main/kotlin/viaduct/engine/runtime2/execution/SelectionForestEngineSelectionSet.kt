@@ -40,6 +40,19 @@ import viaduct.graphql.utils.ParsedSelections
 internal fun SelectionForest.toEngineSelectionSet(
     type: ViaductSchema.CompositeTypeDef,
     schema: EngineSchema,
+): EngineSelectionSet = toConcreteSelectionSet(schema).toEngineSelectionSet(type, schema)
+
+internal fun SelectionForest.toNodeSelectionSet(
+    type: ViaductSchema.CompositeTypeDef,
+    schema: EngineSchema,
+): NodeDemandSelections {
+    val demand = toConcreteSelectionSet(schema)
+    return NodeDemandSelections(demand.toEngineSelectionSet(type, schema), demand)
+}
+
+private fun SelectionSet.toEngineSelectionSet(
+    type: ViaductSchema.CompositeTypeDef,
+    schema: EngineSchema,
 ): EngineSelectionSet {
     require(schema.schema.getType(type.name) != null) {
         "Runtime2 selection type ${type.name} is absent from the Engine schema"
@@ -48,11 +61,38 @@ internal fun SelectionForest.toEngineSelectionSet(
         parsedSelections =
             ParsedSelections(
                 typeName = type.name,
-                selections = toConcreteSelectionSet(schema),
+                selections = this,
                 fragmentMap = emptyMap(),
             ),
         schema = schema,
         variables = emptyMap(),
+    )
+}
+
+/** Pairs these selections with the self-contained AST and bindings they were built from. */
+@Deprecated("Airbnb use only")
+fun EngineSelectionSet.withNodeDemand(
+    demand: SelectionSet,
+    bindings: Map<String, Any?>,
+): NodeDemandSelections = NodeDemandSelections(this, demand, bindings.toMap())
+
+/** Selections of one selective node lookup, equal when their demand and bindings are. */
+class NodeDemandSelections internal constructor(
+    selections: EngineSelectionSet,
+    demand: SelectionSet,
+    bindings: Map<String, Any?> = emptyMap(),
+) : EngineSelectionSet by selections {
+    private val key = Key(selections.schema, selections.type, AstPrinter.printAstCompact(demand), bindings)
+
+    override fun equals(other: Any?): Boolean = other is NodeDemandSelections && key == other.key
+
+    override fun hashCode(): Int = key.hashCode()
+
+    private data class Key(
+        val schema: EngineSchema,
+        val type: String,
+        val selections: String,
+        val variables: Map<String, Any?>,
     )
 }
 

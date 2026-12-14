@@ -26,7 +26,7 @@ class OperationCancellationContractTest : OperationCancellationContract {
         super.`cancellation reaches nested resolution and leaves a concurrent operation running`(nested)
     }
 
-    // batchResolver is omitted: a suspended batch resolver is not cancelled when its operation is cancelled
+    // batchResolver and nodeBatchResolver are omitted: a suspended batch resolver is not cancelled when its operation is cancelled
     @ParameterizedTest
     @ValueSource(strings = ["fieldChecker", "typeChecker", "variablesProvider", "checkerVariablesProvider"])
     override fun `cancellation stops checkers variables providers and batch resolvers`(kind: String) {

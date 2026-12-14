@@ -349,7 +349,7 @@ class EngineExecutionContextImpl internal constructor(
      */
     override fun nodeDataLoader(resolver: NodeResolverExecutor): NodeDataLoader =
         nodeDataLoaders.computeIfAbsent(resolver.typeName) {
-            NodeDataLoader(resolver, cachingEnabled = nodeResolverCachingEnabled, dispatchStrategy = RuntimeDispatchStrategy)
+            NodeDataLoader(resolver, SelectiveNodeReuse.COVERING, cachingEnabled = nodeResolverCachingEnabled, dispatchStrategy = RuntimeDispatchStrategy)
         }
 
     /**
