@@ -242,6 +242,12 @@ enum class ResolverTestSuiteDefinition(
     ),
     RESOLUTION_OBJECT_FRAGMENT_FROM_ARGUMENT(
         id = "resolution-object-fragment-from-argument",
+        counts = COVERAGE_POOL_COUNTS,
+        retainedBatches = RESOLUTION_OBJECT_FRAGMENT_FROM_ARGUMENT_RETAINED_BATCHES,
+        selectionAttributePrefixes = listOf("binding_sources:"),
+        selectionMinimumCases = 5,
+        selectionMinimumBatches = 15,
+        selectionMinimumCombinationCases = 2,
         config = FROM_ARGUMENT_CONFIG + RESOLUTION_CONFIG_OVERRIDES,
         profile = "object-fragment-from-argument",
     ),
@@ -281,6 +287,12 @@ enum class ResolverTestSuiteDefinition(
     ),
     RESOLUTION_FROM_PROVIDER(
         id = "resolution-from-provider",
+        counts = COVERAGE_POOL_COUNTS,
+        retainedBatches = RESOLUTION_FROM_PROVIDER_RETAINED_BATCHES,
+        selectionAttributePrefixes = listOf("binding_sources:"),
+        selectionMinimumCases = 5,
+        selectionMinimumBatches = 15,
+        selectionMinimumCombinationCases = 2,
         config =
             Config.default +
                 (SchemaObjectCount to 4..6) +
@@ -338,7 +350,12 @@ enum class ResolverTestSuiteDefinition(
     ),
     RESOLUTION_FEATURE_INTERACTION(
         id = "resolution-feature-interaction",
-        counts = FEATURE_INTERACTION_PROFILE_COUNTS,
+        counts = COVERAGE_POOL_COUNTS,
+        retainedBatches = RESOLUTION_FEATURE_INTERACTION_RETAINED_BATCHES,
+        selectionAttributePrefixes = listOf("binding_sources:"),
+        selectionMinimumCases = 5,
+        selectionMinimumBatches = 15,
+        selectionMinimumCombinationCases = 2,
         config = FEATURE_INTERACTION_CONFIG + RESOLUTION_CONFIG_OVERRIDES,
         profile = "feature-interaction",
     ),
@@ -521,7 +538,12 @@ enum class ResolverTestSuiteDefinition(
     RESOLVER_MUTATION(
         id = "resolver-mutation",
         seed = 303_303L,
-        counts = TestCaseCount(schemas = 36, queriesPerSchema = 5),
+        counts = COVERAGE_POOL_COUNTS,
+        retainedBatches = RESOLVER_MUTATION_RETAINED_BATCHES,
+        selectionAttributePrefixes = listOf("binding_sources:"),
+        selectionMinimumCases = 5,
+        selectionMinimumBatches = 15,
+        selectionMinimumCombinationCases = 2,
         config =
             Config.default +
                 (SchemaObjectCount to 4..6) +
@@ -2169,6 +2191,127 @@ private val RESOLUTION_TYPE_CHECKER_MIXED_RETAINED_BATCHES =
         "b197",
         "b198",
         "b199",
+    )
+
+// StoredSuiteSelectionExperimentTest's iterative removal kept these: every coverage goal holds and vector D0 stays highest.
+private val RESOLUTION_OBJECT_FRAGMENT_FROM_ARGUMENT_RETAINED_BATCHES =
+    listOf(
+        "b010",
+        "b015",
+        "b017",
+        "b022",
+        "b029",
+        "b031",
+        "b035",
+        "b047",
+        "b048",
+        "b056",
+        "b074",
+        "b077",
+        "b078",
+        "b079",
+        "b085",
+        "b098",
+        "b105",
+        "b108",
+        "b119",
+        "b123",
+        "b125",
+        "b126",
+        "b142",
+        "b145",
+        "b149",
+        "b155",
+        "b162",
+        "b163",
+        "b171",
+        "b173",
+        "b177",
+        "b179",
+        "b182",
+        "b186",
+        "b190",
+        "b197",
+    )
+
+// StoredSuiteSelectionExperimentTest's iterative removal kept these: every coverage goal holds and vector D0 stays highest.
+private val RESOLUTION_FROM_PROVIDER_RETAINED_BATCHES =
+    listOf(
+        "b024",
+        "b045",
+        "b055",
+        "b057",
+        "b063",
+        "b080",
+        "b082",
+        "b086",
+        "b099",
+        "b121",
+        "b122",
+        "b152",
+        "b166",
+        "b175",
+        "b189",
+        "b196",
+        "b200",
+    )
+
+// StoredSuiteSelectionExperimentTest's iterative removal kept these: every coverage goal holds and vector D0 stays highest.
+private val RESOLUTION_FEATURE_INTERACTION_RETAINED_BATCHES =
+    listOf(
+        "b014",
+        "b021",
+        "b071",
+        "b078",
+        "b090",
+        "b094",
+        "b104",
+        "b122",
+        "b125",
+        "b131",
+        "b133",
+        "b145",
+        "b151",
+        "b154",
+        "b159",
+        "b169",
+        "b177",
+        "b179",
+        "b183",
+        "b184",
+        "b185",
+        "b190",
+        "b196",
+    )
+
+// StoredSuiteSelectionExperimentTest's iterative removal kept these: every coverage goal holds and vector D0 stays highest.
+private val RESOLVER_MUTATION_RETAINED_BATCHES =
+    listOf(
+        "b004",
+        "b009",
+        "b022",
+        "b029",
+        "b038",
+        "b046",
+        "b057",
+        "b059",
+        "b066",
+        "b081",
+        "b089",
+        "b113",
+        "b121",
+        "b126",
+        "b128",
+        "b129",
+        "b130",
+        "b132",
+        "b142",
+        "b147",
+        "b170",
+        "b174",
+        "b175",
+        "b179",
+        "b184",
     )
 
 private val FEATURE_INTERACTION_PROFILE_COUNTS = TestCaseCount(schemas = 60, queriesPerSchema = 5)
