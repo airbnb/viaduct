@@ -150,7 +150,7 @@ internal fun decodeArgumentAst(
         is GraphQLScalarType ->
             coerceArgumentExpression(
                 decodeModelInputType(type, schema),
-                decodeScalarLiteral(type, value, variableValues),
+                decodeScalarLiteral(type, value, variableValues, unboundVariables),
             )
         is GraphQLEnumType ->
             coerceArgumentExpression(
@@ -167,8 +167,20 @@ private fun decodeScalarLiteral(
     type: GraphQLScalarType,
     value: GraphQLValue<*>,
     variableValues: Map<String, BoundInputData?>,
-): Any =
-    requireNotNull(
+    unboundVariables: UnboundVariables,
+): Any {
+    val unboundName = value.firstVariableOutside(variableValues)
+    if (unboundName != null) {
+        when (unboundVariables) {
+            is UnboundVariables.SuppliedBy ->
+                if (type.name == "JSON") {
+                    return requireNotNull(decodeJsonLiteralWithResolverVariables(type, value, variableValues, unboundVariables.target))
+                }
+            UnboundVariables.Rejected -> rejectUnboundVariable(unboundName)
+            UnboundVariables.LeftOut -> Unit
+        }
+    }
+    return requireNotNull(
         type.coercing.parseLiteral(
             value,
             CoercedVariables.of(variableValues),
@@ -176,6 +188,36 @@ private fun decodeScalarLiteral(
             Locale.getDefault(),
         ),
     )
+}
+
+private fun GraphQLValue<*>.firstVariableOutside(variableValues: Map<String, BoundInputData?>): String? =
+    when (this) {
+        is VariableReference -> name.takeUnless(variableValues::containsKey)
+        is ObjectValue -> objectFields.firstNotNullOfOrNull { it.value.firstVariableOutside(variableValues) }
+        is ArrayValue -> values.firstNotNullOfOrNull { it.firstVariableOutside(variableValues) }
+        else -> null
+    }
+
+private fun decodeJsonLiteralWithResolverVariables(
+    type: GraphQLScalarType,
+    value: GraphQLValue<*>,
+    variableValues: Map<String, BoundInputData?>,
+    target: ResolverTarget,
+): Any? =
+    when (value) {
+        is VariableReference ->
+            if (variableValues.containsKey(value.name)) {
+                variableValues.getValue(value.name)
+            } else {
+                Arguments.Variable.of(target, value.name)
+            }
+        is ObjectValue ->
+            value.objectFields.associate { field ->
+                field.name to decodeJsonLiteralWithResolverVariables(type, field.value, variableValues, target)
+            }
+        is ArrayValue -> value.values.map { decodeJsonLiteralWithResolverVariables(type, it, variableValues, target) }
+        else -> type.coercing.parseLiteral(value, CoercedVariables.emptyVariables(), GraphQLContext.getDefault(), Locale.getDefault())
+    }
 
 private inline fun decodeInputObjectFields(
     type: GraphQLInputObjectType,

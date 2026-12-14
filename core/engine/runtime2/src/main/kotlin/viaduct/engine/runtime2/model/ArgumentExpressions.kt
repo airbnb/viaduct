@@ -288,7 +288,12 @@ private fun ArgumentExpression?.substituteTemplates(
         }
     }
     return when (val type = expectedType.baseTypeDef) {
-        is ViaductSchema.SimpleTypeDef -> this
+        is ViaductSchema.SimpleTypeDef ->
+            if (containedVariables().any { it in bindings }) {
+                coerceArgumentExpression(expectedType, substituteJsonVariables(bindings))
+            } else {
+                this
+            }
         is ViaductSchema.Input ->
             toStringKeyedArgumentMap().mapValues { (name, value) ->
                 value.substituteTemplates(
@@ -337,7 +342,7 @@ internal fun Arguments.variables(): Set<Arguments.Variable> =
     if (this == Arguments.Error) {
         emptySet()
     } else {
-        fieldExpressions().values.flatMapTo(linkedSetOf()) { value -> value.variables() }
+        fieldExpressions().values.flatMapTo(linkedSetOf()) { value -> value.containedVariables() }
     }
 
 /** Returns the variable instances used anywhere in this argument tuple. */
@@ -429,16 +434,24 @@ private fun ArgumentExpression?.hasSameRootRelativeStructureAs(other: ArgumentEx
         else -> this == other
     }
 
-private fun ArgumentExpression?.variables(): Set<Arguments.Variable> =
+internal fun ArgumentExpression?.containedVariables(): Set<Arguments.Variable> =
     when (this) {
         is Arguments.Variable -> setOf(this)
-        is List<*> -> flatMapTo(linkedSetOf()) { value -> value.variables() }
+        is List<*> -> flatMapTo(linkedSetOf()) { value -> value.containedVariables() }
         is Map<*, *> ->
-            values.flatMapTo(linkedSetOf()) { value -> value.variables() }
+            values.flatMapTo(linkedSetOf()) { value -> value.containedVariables() }
         else -> emptySet()
     }
 
-private fun ArgumentExpression?.containsVariable(): Boolean =
+internal fun ArgumentExpression?.substituteJsonVariables(bindings: Map<Arguments.Variable, EngineInputData?>): ArgumentExpression? =
+    when (this) {
+        is Arguments.Variable -> if (this in bindings) bindings[this] else this
+        is List<*> -> map { value -> value.substituteJsonVariables(bindings) }
+        is Map<*, *> -> entries.associate { (key, value) -> key to value.substituteJsonVariables(bindings) }
+        else -> this
+    }
+
+internal fun ArgumentExpression?.containsVariable(): Boolean =
     when (this) {
         is Arguments.Variable -> true
         is List<*> -> any(ArgumentExpression?::containsVariable)

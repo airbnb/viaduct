@@ -710,6 +710,21 @@ class FragmentSelectionParsingTest {
     }
 
     @Test
+    fun `JSON literals keep bound values and require owners for unbound variables`() {
+        val jsonSchemas = ViaductAndGJSchema.fromSDL("type Query { echo(value: JSON): JSON }")
+        val source = "fragment Json on Query { echo(value: {bound: \$bound, free: [\$free]}) }"
+        val failure = assertThrows<IllegalArgumentException> {
+            jsonSchemas.materializeSelectionsFrom(source, bindings = mapOf("bound" to 1))
+        }
+        assertEquals("Unbound fragment variable \$free requires an explicit resolver target", failure.message)
+        val (_, selections) = jsonSchemas.materializeSelectionsFrom(source, bindings = mapOf("bound" to 1), variableField = owner)
+        assertEquals(
+            mapOf("value" to mapOf("bound" to 1, "free" to listOf(Arguments.Variable.of(owner, "free")))),
+            selections.single().key.arguments.fieldExpressions(),
+        )
+    }
+
+    @Test
     fun `parsing a literal fragment does not establish an implicit owner for later fragments`() {
         val parser = GJSelectionParser(schemas.graphQLSchema, schemas.loweredSchema, emptyMap())
         parser.materializeSelectionsFrom("fragment Literal on Query { echo }")

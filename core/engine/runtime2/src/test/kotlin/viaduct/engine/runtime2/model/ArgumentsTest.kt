@@ -181,6 +181,19 @@ class ArgumentsTest {
     }
 
     @Test
+    fun `template substitution replaces templates nested in a JSON literal`() {
+        val schema = TestWorld.fromSDL("type Query { source(value: JSON): JSON }").schema
+        val source = schema.requireObjectField("Query", "source")
+        val template = Arguments.Variable.of(source, "value")
+        val arguments = Arguments.of(source, mapOf("value" to mapOf("a" to listOf(template), "b" to "lit")))
+
+        val substituted = arguments.substituteTemplates(source, mapOf(template to mapOf("x" to 4)))
+
+        assertIs<Arguments.Resolved>(substituted)
+        assertEquals(mapOf("a" to listOf(mapOf("x" to 4)), "b" to "lit"), substituted.fieldValues.getValue("value"))
+    }
+
+    @Test
     fun `template identity contains its name and resolver target`() {
         val schema =
             TestWorld.fromSDL(

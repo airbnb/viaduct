@@ -27,6 +27,7 @@ import viaduct.engine.runtime2.model.requireObjectField
 import viaduct.engine.runtime2.model.requireQueryTypeDef
 import viaduct.engine.runtime2.model.requireType
 import viaduct.engine.runtime2.model.testing.TestWorld
+import viaduct.engine.runtime2.model.testing.fragmentFrom
 import viaduct.engine.runtime2.model.toEngineOutputData
 import viaduct.engine.runtime2.resolution.ResolutionDispatcherResource
 import viaduct.engine.runtime2.resolution.resolve as resolveProduction
@@ -87,6 +88,37 @@ class ScalarResolutionTest : ResolutionDispatcherResource {
                 assertEquals(json, (values.getValue("json") as JSONEngineResult).value)
                 assertSame(backing, (values.getValue("backing") as BackingDataEngineResult).value)
                 assertSame(world.schema.requireType("Box"), box.type)
+                assertTrue(result.correctResolution(operation, selections.merge(world.schema.requireQueryTypeDef())))
+            }
+        }
+
+    @TestFactory
+    fun `provider variables nested in JSON literals are bound`() =
+        subjects.map { subject ->
+            dynamicTest("${subject.name} JSON literal variable") {
+                val world = TestWorld.fromSDL(
+                    schemaSDL = "type Query { result: JSON echo(value: JSON): JSON }",
+                    fieldResolvers = { schemas ->
+                        val schema = schemas.loweredSchema
+                        mapOf(
+                            schema.requireObjectField("Query", "result") to fieldResolverOf(
+                                objectFragment = schema.emptyFragmentOf("Query"),
+                                queryFragment = schemas.fragmentFrom(
+                                    "fragment Input on Query { echo(value: {a: [${'$'}provided], b: \"lit\"}) }",
+                                ),
+                            ) { _, query, _ -> query.get("echo") }
+                                .withVariablesProvider(setOf("provided")) { mapOf("provided" to mapOf("x" to 4)) },
+                            schema.requireObjectField("Query", "echo") to
+                                fieldResolverOf(schema.emptyFragmentOf("Query")) { _, arguments -> arguments.fieldValues["value"] },
+                        )
+                    },
+                )
+                val operation = SharedOperationContext.create(world.assumptions, resolutionObserver = CorrectnessResolverObserver())
+                val selections = world.schemas.operationSelectionsFrom("{ result }")
+                val result = subject.resolve(operation, selections)
+                val value = result.getCell(result.keys.single()).value.get() as JSONEngineResult
+
+                assertEquals(mapOf("a" to listOf(mapOf("x" to 4)), "b" to "lit"), value.value)
                 assertTrue(result.correctResolution(operation, selections.merge(world.schema.requireQueryTypeDef())))
             }
         }

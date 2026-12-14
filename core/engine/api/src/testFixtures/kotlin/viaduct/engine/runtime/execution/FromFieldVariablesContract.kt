@@ -1588,6 +1588,48 @@ interface FromFieldVariablesContract : QueryExecutionContract {
     }
 
     @Test
+    fun `argument and field variables nested in JSON literals are bound`() {
+        EngineTestModule("extend type Query { result(arg: JSON): JSON, echo(value: JSON): JSON, source: JSON }") {
+            field("Query" to "echo") { resolver { fn { args, _, _, _, _ -> args["value"] } } }
+            fieldWithValue("Query" to "source", mapOf("s" to "src"))
+            fieldWithFromFieldVariables(
+                coord = "Query" to "result",
+                objectSelectionsText = "objectSource: source echo(value: {arg: \$arg, obj: {nested: \$obj}})",
+                querySelectionsText = "querySource: source queryEcho: echo(value: {query: \$query})",
+                variables = listOf(
+                    FromArgumentVariable("arg", "arg"),
+                    FromObjectFieldVariable("obj", "objectSource"),
+                    FromQueryFieldVariable("query", "querySource"),
+                ),
+            ) { _, obj, query, _, _ ->
+                mapOf("object" to obj.fetch("echo"), "query" to query.fetch("queryEcho"))
+            }
+        }.runContractTest {
+            runQuery("{ result(arg: {a: \"in\"}) }")
+                .assertJson("{data: {result: {object: {arg: {a: \"in\"}, obj: {nested: {s: \"src\"}}}, query: {query: {s: \"src\"}}}}}")
+        }
+    }
+
+    @Test
+    fun `from object field -- a failed source nested in a JSON literal surfaces as an error`() {
+        val echoed = ConcurrentLinkedQueue<Any?>()
+        EngineTestModule("extend type Query { result: JSON, echo(value: JSON): JSON, source: JSON }") {
+            field("Query" to "source") { resolver { fn { _, _, _, _, _ -> error("source failed") } } }
+            field("Query" to "echo") { resolver { fn { args, _, _, _, _ -> args["value"].also(echoed::add) } } }
+            fieldWithFromFieldVariables(
+                coord = "Query" to "result",
+                objectSelectionsText = "objectSource: source echo(value: {a: \$v})",
+                variables = listOf(FromObjectFieldVariable("v", "objectSource")),
+            ) { _, obj, _, _, _ -> obj.fetch("echo") }
+        }.runContractTest {
+            val result = withTimeout("{ result }", timeoutMillis = 5_000)
+            assertTrue(result.errors.isNotEmpty(), "A failed source must surface as an error")
+            assertEquals(null, result.getData<Map<String, Any?>>()["result"])
+        }
+        assertTrue(echoed.isEmpty(), "The consumer must not run with a failed source")
+    }
+
+    @Test
     fun `mixed variables -- from query field and from object field`() {
         EngineTestModule("extend type Query { x:Int, y(a:Int, b:Int):Int, z(w:Int):Int }") {
             fieldWithFromFieldVariables(

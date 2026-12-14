@@ -199,6 +199,55 @@ interface VariablesResolverContract : QueryExecutionContract {
         assertEquals("Double:2.5", received.get())
     }
 
+    @ParameterizedTest
+    @CsvSource(
+        delimiter = '|',
+        value = [
+            "echo(value: {a: [{b: \$v}], c: \"lit\"}) | {a: [{b: {x: [1, 2]}}], c: \"lit\"}",
+            "echoInput(input: {meta: {a: \$v}}) | {meta: {a: {x: [1, 2]}}}",
+            "echoList(values: [{a: \$v}, \$v]) | [{a: {x: [1, 2]}}, {x: [1, 2]}]",
+        ],
+    )
+    fun `variables provider -- variables nested in JSON literals are bound`(
+        selection: String,
+        expected: String,
+    ) {
+        assertQuery(jsonLiteralProviderModule(selection), "{ foo }", "{data: {foo: $expected}}")
+    }
+
+    @Test
+    fun `variables provider -- a null value nested in a JSON literal stays null`() {
+        assertQuery(
+            jsonLiteralProviderModule("echo(value: {a: \$v, b: \"lit\"})", provided = null),
+            "{ foo }",
+            "{data: {foo: {a: null, b: \"lit\"}}}",
+        )
+    }
+
+    @Test
+    fun `checker variables provider -- variables nested in JSON literals are bound`() {
+        val received = AtomicReference<Any?>()
+        assertQuery(
+            EngineTestModule("extend type Query { foo: String, echo(value: JSON): JSON }") {
+                field("Query" to "foo") {
+                    value("ok")
+                    checker {
+                        objectSelections("key", "fragment _ on Query { echo(value: {a: \$v}) }") {
+                            variables("v") { _, _ -> mapOf("v" to 42) }
+                        }
+                        fn { _, objectDataMap -> received.set(objectDataMap["key"]?.fetch("echo")) }
+                    }
+                }
+                field("Query" to "echo") {
+                    resolver { fn { args, _, _, _, _ -> args["value"] } }
+                }
+            },
+            "{ foo }",
+            "{data: {foo: \"ok\"}}",
+        )
+        assertEquals(mapOf("a" to 42), received.get())
+    }
+
     fun assertSharedProviderCoercion(
         objectType: String,
         queryType: String,
@@ -290,6 +339,30 @@ interface VariablesResolverContract : QueryExecutionContract {
                     received.set(args["x"])
                     args["x"].let { "${it?.javaClass?.simpleName}:$it" }
                 }
+            }
+        }
+    }
+
+    fun jsonLiteralProviderModule(
+        selection: String,
+        provided: Any? = mapOf("x" to listOf(1, 2)),
+    ) = EngineTestModule(
+        """
+            extend type Query { foo: JSON, echo(value: JSON): JSON, echoInput(input: JsonHolder): JSON, echoList(values: [JSON]): JSON }
+            input JsonHolder { meta: JSON }
+        """.trimIndent(),
+    ) {
+        field("Query" to "foo") {
+            resolver {
+                objectSelections(selection) {
+                    variables("v") { _, _ -> mapOf("v" to provided) }
+                }
+                fn { _, obj, _, _, _ -> obj.fetch(selection.substringBefore("(")) }
+            }
+        }
+        listOf("echo", "echoInput", "echoList").forEach { name ->
+            field("Query" to name) {
+                resolver { fn { args, _, _, _, _ -> args.values.single() } }
             }
         }
     }
