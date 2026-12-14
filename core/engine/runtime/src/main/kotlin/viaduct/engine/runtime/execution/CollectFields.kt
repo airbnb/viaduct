@@ -373,7 +373,7 @@ private class CachedCollectFields(private val underlying: CollectFields) : Colle
             incrementalExecutionEnabled,
             if (incrementalExecutionEnabled) deferUsage else null,
         )
-        return map.computeIfAbsent(key) {
+        return map[key] ?: map.computeIfAbsent(key) {
             underlying(
                 schema,
                 selectionSet,
@@ -429,8 +429,10 @@ private class CachedCollectFields(private val underlying: CollectFields) : Colle
         parentType: GraphQLObjectType,
         fragments: Fragments
     ): Set<String> =
-        collectionVariableNamesBySelectionSet.computeIfAbsent(CollectionVariableNamesKey(parentType, this, fragments)) {
-            findCollectionVariableNames(parentType, fragments)
+        CollectionVariableNamesKey(parentType, this, fragments).let { key ->
+            collectionVariableNamesBySelectionSet[key] ?: collectionVariableNamesBySelectionSet.computeIfAbsent(key) {
+                findCollectionVariableNames(parentType, fragments)
+            }
         }
 
     /**
