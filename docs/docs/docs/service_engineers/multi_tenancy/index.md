@@ -21,7 +21,7 @@ An application can also enable an **application extension plugin** in its [setti
 ## Migrating an Existing Build
 
 1. Remove `com.airbnb.viaduct.application-gradle-plugin` from the application build script and `com.airbnb.viaduct.metamodule-gradle-plugin` from tenant build scripts. Declare the application and its modules in [settings](#settings-topology) so Viaduct can install the conventions.
-2. Add `id("com.airbnb.viaduct.kotlinapi") apply false` or `id("com.airbnb.viaduct.javaapi") apply false` to the settings `plugins` block for each resolver language the application uses. Enable each with `usePlugin("com.airbnb.viaduct.kotlinapi")` or `usePlugin("com.airbnb.viaduct.javaapi")` in `includeViaductApplication`. The retired application plugin enabled both languages automatically. An application with both Java and Kotlin modules needs both settings declarations and both `usePlugin` calls. Keep a JVM plugin such as `java-library` or `org.jetbrains.kotlin.jvm` in the application build script.
+2. Enable each resolver language the application uses with `usePlugin("com.airbnb.viaduct.kotlinapi")` or `usePlugin("com.airbnb.viaduct.javaapi")` in `includeViaductApplication`. An application with both Java and Kotlin modules needs both `usePlugin` calls. Keep a JVM plugin such as `java-library` or `org.jetbrains.kotlin.jvm` in the application build script.
 3. Replace `com.airbnb.viaduct.module-gradle-plugin` with `com.airbnb.viaduct.module-kotlin-gradle-plugin` in Kotlin modules. Keep `com.airbnb.viaduct.module-java-gradle-plugin` in Java modules. Update any version catalog aliases to use these IDs and use the same Viaduct version throughout the build.
 4. If a build script or plugin used the forwarding extensions, look up `ViaductApplicationConventions` in the application project or `ViaductModuleConventions` in a module with `extensions.getByType<...>()`.
 
@@ -44,13 +44,9 @@ The exact directory names are your choice; `modules`, `tenants`, or domain-speci
 
 ## Settings Topology
 
-Declare the Viaduct application and tenant modules in `settings.gradle.kts`. The `apply false` entries put the language plugins on the settings classpath. Each application selects the languages it needs with `usePlugin`.
-
 ```kotlin title="settings.gradle.kts"
 plugins {
     id("com.airbnb.viaduct.settings-gradle-plugin")
-    id("com.airbnb.viaduct.kotlinapi") apply false
-    id("com.airbnb.viaduct.javaapi") apply false
 }
 
 includeViaductApplication {

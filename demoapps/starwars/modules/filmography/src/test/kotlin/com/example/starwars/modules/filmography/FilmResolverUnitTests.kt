@@ -1,6 +1,6 @@
 @file:Suppress("ForbiddenImport")
 
-package com.example.starwars.service.test
+package com.example.starwars.modules.filmography
 
 import com.example.starwars.modules.filmography.films.models.FilmCastData
 import com.example.starwars.modules.filmography.films.models.FilmCharactersRepository

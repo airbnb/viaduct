@@ -243,7 +243,7 @@ class EngineExecutionTest {
             }
             if (idSelection == IdSelection.NODE_WITH_CHECKER) {
                 field("Obj" to "id") {
-                    checker { fn { _, _ -> Unit } }
+                    checker { fn { _, _ -> } }
                 }
             }
             fieldWithValue("Obj" to "fast", 1)

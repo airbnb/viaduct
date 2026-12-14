@@ -11,7 +11,6 @@ import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import viaduct.engine.api.Caller
-import viaduct.engine.api.CheckerResult
 import viaduct.engine.api.EngineObjectData
 import viaduct.engine.api.mocks.EngineTestModule
 import viaduct.engine.api.mocks.createEngineObjectData
@@ -499,9 +498,9 @@ interface RootFieldReferenceResolutionContract : QueryExecutionContract {
     }
 
     @Test
-    fun `equivalent factory references share execution while distinct arguments resolve independently`() {
-        val factoryCalls = AtomicInteger()
+    fun `equal and distinct factory reference arguments resolve independently`() = runEqualAndDistinctFactoryReferences()
 
+    fun runEqualAndDistinctFactoryReferences(factoryCalls: AtomicInteger = AtomicInteger()) {
         runQueryTest(
             EngineTestModule(
                 """
@@ -556,8 +555,6 @@ interface RootFieldReferenceResolutionContract : QueryExecutionContract {
             runQuery("{ colors { name } }")
                 .assertJson("""{"data": {"colors": [{"name": "Red"}, {"name": "Red"}, {"name": "Blue"}]}}""")
         }
-
-        assertEquals(2, factoryCalls.get())
     }
 
     @Test
@@ -1372,7 +1369,6 @@ interface RootFieldReferenceResolutionContract : QueryExecutionContract {
                             val objectData = objectDataMap["default"]!!
                             objectData.fetch("id") as? String
                                 ?: throw IllegalArgumentException("No ID present for access check")
-                            CheckerResult.Success
                         }
                     }
                 }
@@ -1419,7 +1415,7 @@ interface RootFieldReferenceResolutionContract : QueryExecutionContract {
                 }
                 type("Widget") {
                     checker {
-                        fn { _, _ -> CheckerResult.Success }
+                        fn { _, _ -> }
                     }
                 }
             }

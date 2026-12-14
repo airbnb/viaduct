@@ -21,13 +21,11 @@ pluginManagement {
     }
     plugins {
         id("com.airbnb.viaduct.settings-gradle-plugin") version viaductVersion
-        id("com.airbnb.viaduct.javaapi") version viaductVersion
     }
 }
 
 plugins {
     id("com.airbnb.viaduct.settings-gradle-plugin")
-    id("com.airbnb.viaduct.javaapi") apply false
 }
 
 val viaductVersion: String by settings

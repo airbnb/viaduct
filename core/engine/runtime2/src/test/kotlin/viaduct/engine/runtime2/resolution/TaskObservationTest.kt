@@ -60,7 +60,6 @@ class TaskObservationTest : ResolutionDispatcherResource {
                     override val onTaskPrepared: ((ResolutionTask) -> Unit)? = if (prepareOnly) {
                         { task ->
                             prepared.add(task)
-                            Unit
                         }
                     } else {
                         null
@@ -70,7 +69,6 @@ class TaskObservationTest : ResolutionDispatcherResource {
                     } else {
                         { task, state, cause ->
                             execution.add(Execution(task, state, cause))
-                            Unit
                         }
                     }
                 }

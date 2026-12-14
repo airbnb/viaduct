@@ -20,8 +20,9 @@ import viaduct.graphql.schema.ViaductSchema
 /**
  * Prepares and dispatches the work associated with one object-result occurrence.
  *
- * An occurrence with active work retains a request-root coroutine as an architectural placeholder
- * for future asynchronous orchestration. The current orchestration body does not suspend.
+ * The orchestration body does not suspend and runs on its dispatcher's stack without a coroutine.
+ * It runs in its caller's context, not the request scope's, so it must not use thread-local or coroutine-context state.
+ * A failure of an occurrence with active work fails the request, not the task that dispatched it.
  */
 internal class OrchestrationTask private constructor(
     operation: OperationContext,

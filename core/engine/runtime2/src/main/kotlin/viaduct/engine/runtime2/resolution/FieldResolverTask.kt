@@ -351,7 +351,7 @@ internal class FieldResolverTask(
         if (publication.variableProviderReads.isNotEmpty()) {
             fieldTaskScope.launch {
                 if (!publication.publicationCell.fetchActivated()) return@launch
-                completeProviderBindings(
+                launchProviderBindings(
                     publication.operation,
                     publication.variableProviderReads,
                 )

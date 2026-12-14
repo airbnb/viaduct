@@ -40,6 +40,8 @@ import viaduct.engine.runtime2.resolution.framework.Demand
 import viaduct.engine.runtime2.resolution.framework.OEROccurrence
 import viaduct.engine.runtime2.resolution.framework.OrchestrationConstructionDemand
 import viaduct.engine.runtime2.resolution.framework.ResolutionObserver
+import viaduct.engine.runtime2.resolution.framework.ResolutionTask
+import viaduct.engine.runtime2.resolution.framework.ResolutionTaskState
 import viaduct.engine.runtime2.resolution.framework.SharedOperationContext
 import viaduct.engine.runtime2.resolution.framework.SharedOrchestrationTask
 import viaduct.engine.runtime2.schema.operationSelectionsFrom
@@ -314,6 +316,33 @@ class OrchestrationTaskTest : ResolutionDispatcherResource {
                     coroutineContext[Job]!!.children.toList().forEach { it.join() }
                 }
             }
+        }
+
+    @Test
+    fun `orchestration with active work runs on the dispatching stack without a coroutine of its own`(): Unit =
+        runBlocking {
+            val worldFixture = TestWorld.fromDSL("""extend type Query { value: Int! @resolver(script: "1") }""")
+            val world = worldFixture.assumptions
+            val requestJob = coroutineContext[Job]!!
+            val requestChildrenWhileRunning = mutableListOf<Int>()
+            val observer = object : ResolutionObserver {
+                override val onTaskExecution: ((ResolutionTask, ResolutionTaskState, Throwable?) -> Unit)? = { task, state, _ ->
+                    if (task is OrchestrationTask && state == ResolutionTaskState.STARTED) {
+                        requestChildrenWhileRunning += requestJob.children.count()
+                    }
+                }
+            }
+            val operation = OperationContext.create(SharedOperationContext.create(world, resolutionObserver = observer), this)
+            val root = ObjectEngineResult.of(world.schema.requireQueryTypeDef(), mutable = true)
+            val task = operation.passiveValues.closeAndPrepareOrchestration(
+                OEROccurrence(root, emptyList(), root),
+                world.objectOf("Query") { },
+                Demand.checked(worldFixture.schemas.operationSelectionsFrom("{ value }")),
+            )
+            assertTrue(task.hasActiveWork)
+            operation.dispatcher.dispatchOrchestration(task)
+            assertEquals(listOf(0), requestChildrenWhileRunning)
+            assertEquals(1, root.getCell(root.keys.single()).value.await())
         }
 
     @Test

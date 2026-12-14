@@ -489,6 +489,55 @@ class Engine2FieldBatchingTest {
         }
     }
 
+    @Test
+    fun `payload batch child stays active at the next mutation and is cancelled when the request ends`() {
+        var storedVersion = 0
+        var launchedJob: Job? = null
+        val firstBatchKeys = CompletableDeferred<List<Int>>()
+        val launchedJobRunningAtSecondWrite = CompletableDeferred<Boolean>()
+        val module = versionedItemMutations(
+            keys = listOf(1, 2),
+            writeVersion = { version ->
+                storedVersion = version
+                if (version == 2) launchedJobRunningAtSecondWrite.complete(launchedJob?.isActive == true)
+            },
+            readBatchVersion = { keys ->
+                if (storedVersion == 1) {
+                    firstBatchKeys.complete(keys)
+                    launchedJob = CoroutineScope(currentCoroutineContext()).launch { awaitCancellation() }
+                }
+                storedVersion
+            },
+        )
+
+        module.withBatchedEngine { service ->
+            val result = async {
+                service.executeQuery(
+                    """mutation {
+                        first: update(version: 1) { version }
+                        second: update(version: 2) { version }
+                    }""",
+                )
+            }
+            try {
+                assertTrue(launchedJobRunningAtSecondWrite.await())
+                assertEquals(setOf(1, 2), firstBatchKeys.await().toSet())
+
+                result.await().assertJson(
+                    """{data: {
+                        first: [{version: 1}, {version: 1}],
+                        second: [{version: 2}, {version: 2}]
+                    }}""",
+                )
+                val job = checkNotNull(launchedJob)
+                job.join()
+                assertTrue(job.isCancelled, "Request completion must cancel the job launched by the batch")
+            } finally {
+                launchedJob?.cancel()
+            }
+        }
+    }
+
     private fun versionedItemMutations(
         keys: List<Int>,
         writeVersion: (Int) -> Unit,

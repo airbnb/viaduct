@@ -14,7 +14,7 @@ An unchanged passing test establishes aligned behavior through the test's public
 
 - `TODO` identifies an alpha capability or adapter gap that should eventually allow the `runtime` engine test to run unchanged.
 - `N/A` (`Engine2DisabledKind.NA`) identifies a test whose subject is outside this comparison abstraction, such as `runtime` engine cache internals, an instrumentation-only assertion, or a harness that cannot run through `EngineTestModule`.
-- `ALT` preserves the `runtime` engine expectation when Runtime2 intentionally has a different contract. A test marked `@Engine2Alternate(original = "<original test name>")` exercises the corresponding Runtime2 behavior and preserves the comparable response, error, or resolver-input claim where that claim still applies.
+- `ALT` preserves the `runtime` engine expectation when Runtime2 intentionally has a different contract. A test marked `@Engine2Alternate(original = "<original test name>")` exercises the corresponding Runtime2 behavior and preserves the comparable response, error, or resolver-input claim where that claim still applies. When a shared scenario passes on Runtime2 and only call counts or request shapes differ, keep the scenario in the contract and assert each engine's expectation in its runner instead of using `ALT`.
 
 The annotations in the contracts and engine runners are the authoritative per-test compatibility record. This document describes the stable rules behind those annotations; it does not duplicate changing test counts, line-number inventories, or enablement history.
 

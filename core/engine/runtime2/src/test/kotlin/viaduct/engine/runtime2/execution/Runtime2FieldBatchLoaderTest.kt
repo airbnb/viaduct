@@ -4,7 +4,6 @@ package viaduct.engine.runtime2.execution
 
 import java.util.concurrent.Executors
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -14,18 +13,14 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
-import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.job
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlinx.coroutines.yield
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
-import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import viaduct.dataloader.NextTickDispatcher
@@ -35,7 +30,7 @@ import viaduct.engine.runtime.FieldDataLoader
 import viaduct.engine.runtime.mocks.ContextMocks
 
 @ExperimentalCoroutinesApi
-class Runtime2ScopedFieldBatchExecutorTest {
+class Runtime2FieldBatchLoaderTest {
     @Test
     fun `cancelling one receiver preserves its batch sibling and ignores late delivery`() =
         withRequestScope { requestScope ->
@@ -46,7 +41,7 @@ class Runtime2ScopedFieldBatchExecutorTest {
                 releaseBatch.await()
                 selectors.associateWith { Result.success(it.arguments["id"]) }
             }
-            val loader = FieldDataLoader(Runtime2ScopedFieldBatchExecutor(resolver))
+            val loader = FieldDataLoader(resolver)
             val context = ContextMocks().engineExecutionContext
             val firstSelector = selector("A")
             val secondSelector = selector("B")
@@ -80,7 +75,7 @@ class Runtime2ScopedFieldBatchExecutorTest {
                     batchStopped.complete(Unit)
                 }
             }
-            val loader = FieldDataLoader(Runtime2ScopedFieldBatchExecutor(resolver))
+            val loader = FieldDataLoader(resolver)
             val context = ContextMocks().engineExecutionContext
             val first = requestScope.async(start = CoroutineStart.UNDISPATCHED) { loader.loadByKey(selector("A"), context) }
             val second = requestScope.async(start = CoroutineStart.UNDISPATCHED) { loader.loadByKey(selector("B"), context) }
@@ -103,7 +98,7 @@ class Runtime2ScopedFieldBatchExecutorTest {
                 batchEntered.complete(Unit)
                 selectors.associateWith { Result.success(it.arguments["id"]) }
             }
-            val loader = FieldDataLoader(Runtime2ScopedFieldBatchExecutor(resolver))
+            val loader = FieldDataLoader(resolver)
             val context = ContextMocks().engineExecutionContext
             // The undispatched start returns once the key is queued. The queue is flushed only after this coroutine suspends.
             val load = requestScope.async(start = CoroutineStart.UNDISPATCHED) { loader.loadByKey(selector("A"), context) }
@@ -116,61 +111,6 @@ class Runtime2ScopedFieldBatchExecutorTest {
             assertTrue(load.isCancelled)
             // The wait catches a dispatch by a queue the request job does not own.
             assertNull(withTimeoutOrNull(250) { batchEntered.await() })
-        }
-
-    @Test
-    fun `batch children finish before loader results are delivered`() =
-        withRequestScope { requestScope ->
-            val batchReturned = CompletableDeferred<Unit>()
-            val childStarted = CompletableDeferred<Unit>()
-            val releaseChild = CompletableDeferred<Unit>()
-            val resolver = MockFieldBatchResolverExecutor(resolverId = "Query.value") { selectors, _ ->
-                CoroutineScope(currentCoroutineContext()).launch {
-                    childStarted.complete(Unit)
-                    releaseChild.await()
-                }
-                batchReturned.complete(Unit)
-                selectors.associateWith { Result.success(it.arguments["id"]) }
-            }
-            val loader = FieldDataLoader(Runtime2ScopedFieldBatchExecutor(resolver))
-            val context = ContextMocks().engineExecutionContext
-            val result = requestScope.async(start = CoroutineStart.UNDISPATCHED) {
-                loader.loadByKey(selector("A"), context).getOrThrow()
-            }
-            batchReturned.await()
-            childStarted.await()
-            // A released result must get a turn on the single-thread dispatcher before this check.
-            yield()
-            assertFalse(result.isCompleted)
-
-            releaseChild.complete(Unit)
-
-            assertEquals("A", result.await())
-        }
-
-    @Test
-    fun `uncaught batch child failure reaches the request handler`() =
-        withRequestScope { request ->
-            val failure = IllegalStateException("child failed")
-            val reported = CompletableDeferred<Throwable>()
-            val handler = CoroutineExceptionHandler { _, cause ->
-                reported.complete(cause)
-                request.cancel()
-            }
-            val resolver = MockFieldBatchResolverExecutor(resolverId = "Query.value") { selectors, _ ->
-                CoroutineScope(currentCoroutineContext() + handler).launch {
-                    throw failure
-                }
-                selectors.associateWith { Result.success("unused") }
-            }
-            val loader = FieldDataLoader(Runtime2ScopedFieldBatchExecutor(resolver))
-            val result = request.async(start = CoroutineStart.UNDISPATCHED) {
-                loader.loadByKey(selector("A"), ContextMocks().engineExecutionContext)
-            }
-
-            assertSame(failure, reported.await())
-            result.join()
-            assertTrue(result.isCancelled)
         }
 
     private fun selector(id: String) =

@@ -60,7 +60,6 @@ import viaduct.engine.runtime2.execution.Runtime2CallerCancellationKey
 import viaduct.engine.runtime2.execution.Runtime2DispatchStrategy
 import viaduct.engine.runtime2.execution.Runtime2ExecutionHandle
 import viaduct.engine.runtime2.execution.Runtime2ExecutionStrategy
-import viaduct.engine.runtime2.execution.Runtime2ScopedFieldBatchExecutor
 import viaduct.engine.runtime2.execution.Runtime2WiringFactory
 import viaduct.engine.runtime2.execution.completeResolvedData
 import viaduct.engine.runtime2.execution.instrumentForRuntime2
@@ -186,7 +185,7 @@ class Engine2(
 
             override fun fieldDataLoader(resolver: FieldResolverExecutor): FieldDataLoader =
                 if (batchingEnabled && resolver.isBatching) {
-                    fieldLoaders.computeIfAbsent(resolver) { FieldDataLoader(Runtime2ScopedFieldBatchExecutor(it)) }
+                    fieldLoaders.computeIfAbsent(resolver) { FieldDataLoader(it) }
                 } else {
                     request.fieldDataLoader(resolver)
                 }

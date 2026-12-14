@@ -16,6 +16,7 @@ public final class FilmBuilder {
         .id(context.globalIDFor(Type.ofClass(viaduct.java.grts.Film.class), film.id()))
         .title(film.title())
         .episodeID(film.episodeID())
+        .openingCrawl(film.openingCrawl())
         .director(film.director())
         .producers(film.producers())
         .releaseDate(film.releaseDate())

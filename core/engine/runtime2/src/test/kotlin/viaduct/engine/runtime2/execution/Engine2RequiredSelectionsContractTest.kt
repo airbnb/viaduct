@@ -5,6 +5,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.withTimeout
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import viaduct.engine.api.EngineObjectData
 import viaduct.engine.api.FromObjectFieldVariable
@@ -24,14 +25,6 @@ import viaduct.graphql.test.assertJson
 
 @ExperimentalCoroutinesApi
 class Engine2RequiredSelectionsContractTest : RequiredSelectionsContract, Engine2QueryExecutionContract {
-    @Engine2Disabled(
-        Engine2DisabledKind.ALT,
-        "Production resolves client and object-RSS shapes separately; runtime2 intentionally coalesces them into one selective resolver application"
-    )
-    override fun `selective required selection is resolved independently from client query selection`() {
-        super<RequiredSelectionsContract>.`selective required selection is resolved independently from client query selection`()
-    }
-
     @Engine2Disabled(
         Engine2DisabledKind.NA,
         "Passes a resolver-argument variable to a field beneath @parent; runtime2 deliberately rejects variables beneath parent selections"
@@ -71,22 +64,6 @@ class Engine2RequiredSelectionsContractTest : RequiredSelectionsContract, Engine
 
     @Engine2Disabled(
         Engine2DisabledKind.ALT,
-        "Production exposes only client demand to the shared non-selective application; runtime2 intentionally exposes its coalesced one-shot demand"
-    )
-    override fun `non-selective required selection is shared across client query and dependency selections`() {
-        super<RequiredSelectionsContract>.`non-selective required selection is shared across client query and dependency selections`()
-    }
-
-    @Engine2Disabled(
-        Engine2DisabledKind.ALT,
-        "Production resolves distinct object-RSS shapes separately; runtime2 intentionally coalesces them into one selective resolver application"
-    )
-    override fun `selective required selection is resolved independently across resolver rss variants`() {
-        super<RequiredSelectionsContract>.`selective required selection is resolved independently across resolver rss variants`()
-    }
-
-    @Engine2Disabled(
-        Engine2DisabledKind.ALT,
         "Uses a callback-owned Query RSS only to produce a constant gate; runtime2 uses its supported no-RSS function provider while preserving the impossible sibling dependency"
     )
     override fun `required selection with impossible sibling implementation dependency can be resolved`() {
@@ -96,22 +73,6 @@ class Engine2RequiredSelectionsContractTest : RequiredSelectionsContract, Engine
     @Engine2Disabled(Engine2DisabledKind.NA, "Inspects old-engine ExecutionParameters and QueryPlan child plans from the execution handle")
     override fun `sibling cyclic required selections keep direct materializations during execution`() {
         super<RequiredSelectionsContract>.`sibling cyclic required selections keep direct materializations during execution`()
-    }
-
-    @Engine2Disabled(
-        Engine2DisabledKind.ALT,
-        "Production expects alias-shaped required-selection demand to execute Query.bar twice; runtime2 intentionally coalesces it into one resolver application"
-    )
-    override fun `resolve fields multiple mergeable requirements`() {
-        super<RequiredSelectionsContract>.`resolve fields multiple mergeable requirements`()
-    }
-
-    @Engine2Disabled(
-        Engine2DisabledKind.ALT,
-        "Production resolves nested client and object-RSS shapes separately; runtime2 intentionally coalesces them into one selective resolver application"
-    )
-    override fun `proxy engine object data reads required selections through two nested client and rss merges`() {
-        super<RequiredSelectionsContract>.`proxy engine object data reads required selections through two nested client and rss merges`()
     }
 
     @Engine2Disabled(
@@ -198,63 +159,12 @@ class Engine2RequiredSelectionsContractTest : RequiredSelectionsContract, Engine
         super<RequiredSelectionsContract>.`query rss variable resolver is planned when repeated fragment spread has runtime directive`()
     }
 
-    @Engine2Alternate(original = "selective required selection is resolved independently from client query selection")
-    fun `ALTERNATIVE selective required selection is resolved independently from client query selection`() {
+    @Test
+    fun `selective required selection and client query selection merge into one call`() {
         val detailsCount = AtomicInteger()
         val detailsSelections = ConcurrentHashMap.newKeySet<String>()
 
-        runQueryTest(
-            EngineTestModule(
-                """
-            extend type Query { container: Container }
-            type Container { details: Details, summary: Int }
-            type Details { a: Int, b: Int }
-                """.trimIndent()
-            ) {
-                field("Query" to "container") {
-                    resolver {
-                        fn { _, _, _, _, _ ->
-                            createEngineObjectData(requireNotNull(schema.schema.getObjectType("Container")), emptyMap())
-                        }
-                    }
-                }
-                field("Container" to "details") {
-                    resolverExecutor {
-                        MockFieldUnbatchedResolverExecutor(
-                            isSelective = true,
-                            resolverId = resolverId,
-                            unbatchedResolveFn = { _, _, _, selections, _ ->
-                                val requestedSelections = selections
-                                    ?.selections()
-                                    ?.map { it.selectionName }
-                                    ?.toSortedSet()
-                                    .orEmpty()
-                                detailsCount.incrementAndGet()
-                                detailsSelections.add(requestedSelections.joinToString(" "))
-                                createEngineObjectData(
-                                    requireNotNull(schema.schema.getObjectType("Details")),
-                                    buildMap {
-                                        if ("a" in requestedSelections) put("a", 1)
-                                        if ("b" in requestedSelections) put("b", 2)
-                                    }
-                                )
-                            }
-                        )
-                    }
-                }
-                field("Container" to "summary") {
-                    resolver {
-                        objectSelections("details { b }")
-                        fn { _, obj, _, _, _ ->
-                            obj.fetchAs<EngineObjectData>("details").fetchAs<Int>("b") * 10
-                        }
-                    }
-                }
-            }
-        ) { runQuery ->
-            runQuery("{ container { details { a } summary } }")
-                .assertJson("""{"data": {"container": {"details": {"a": 1}, "summary": 20}}}""")
-        }
+        runSelectiveRequiredSelectionWithClientSelection(detailsCount = detailsCount, detailsSelections = detailsSelections)
 
         assertEquals(1, detailsCount.get())
         assertEquals(setOf("a b"), detailsSelections)
@@ -325,129 +235,21 @@ class Engine2RequiredSelectionsContractTest : RequiredSelectionsContract, Engine
         assertEquals(1, companyNameCount.get())
     }
 
-    @Engine2Alternate(original = "non-selective required selection is shared across client query and dependency selections")
-    fun `ALTERNATIVE non-selective required selection is shared across client query and dependency selections`() {
-        val detailsCount = AtomicInteger()
+    @Test
+    fun `non-selective required selection receives merged client and dependency selections`() {
         val detailsSelections = ConcurrentHashMap.newKeySet<String>()
 
-        runQueryTest(
-            EngineTestModule(
-                """
-            extend type Query { container: Container }
-            type Container { details: Details, summary: Int }
-            type Details { a: Int, b: Int }
-                """.trimIndent()
-            ) {
-                field("Query" to "container") {
-                    resolver {
-                        fn { _, _, _, _, _ ->
-                            createEngineObjectData(requireNotNull(schema.schema.getObjectType("Container")), emptyMap())
-                        }
-                    }
-                }
-                field("Container" to "details") {
-                    resolverExecutor {
-                        MockFieldUnbatchedResolverExecutor(
-                            resolverId = resolverId,
-                            unbatchedResolveFn = { _, _, _, selections, _ ->
-                                val requestedSelections = selections
-                                    ?.selections()
-                                    ?.map { it.selectionName }
-                                    ?.toSortedSet()
-                                    .orEmpty()
-                                detailsCount.incrementAndGet()
-                                detailsSelections.add(requestedSelections.joinToString(" "))
-                                createEngineObjectData(
-                                    requireNotNull(schema.schema.getObjectType("Details")),
-                                    mapOf("a" to 1, "b" to 2)
-                                )
-                            }
-                        )
-                    }
-                }
-                field("Container" to "summary") {
-                    resolver {
-                        objectSelections("details { b }")
-                        fn { _, obj, _, _, _ ->
-                            obj.fetchAs<EngineObjectData>("details").fetchAs<Int>("b") * 10
-                        }
-                    }
-                }
-            }
-        ) { runQuery ->
-            runQuery("{ container { details { a } summary } }")
-                .assertJson("""{"data": {"container": {"details": {"a": 1}, "summary": 20}}}""")
-        }
+        runNonSelectiveRequiredSelectionWithClientSelection(detailsSelections = detailsSelections)
 
-        assertEquals(1, detailsCount.get())
         assertEquals(setOf("a b"), detailsSelections)
     }
 
-    @Engine2Alternate(original = "selective required selection is resolved independently across resolver rss variants")
-    fun `ALTERNATIVE selective required selection is resolved independently across resolver rss variants`() {
+    @Test
+    fun `resolver rss variants merge into one selective call`() {
         val detailsCount = AtomicInteger()
         val detailsSelections = ConcurrentHashMap.newKeySet<String>()
 
-        runQueryTest(
-            EngineTestModule(
-                """
-            extend type Query { container: Container }
-            type Container { details: Details, fromA: Int, fromB: Int }
-            type Details { a: Int, b: Int }
-                """.trimIndent()
-            ) {
-                field("Query" to "container") {
-                    resolver {
-                        fn { _, _, _, _, _ ->
-                            createEngineObjectData(requireNotNull(schema.schema.getObjectType("Container")), emptyMap())
-                        }
-                    }
-                }
-                field("Container" to "details") {
-                    resolverExecutor {
-                        MockFieldUnbatchedResolverExecutor(
-                            isSelective = true,
-                            resolverId = resolverId,
-                            unbatchedResolveFn = { _, _, _, selections, _ ->
-                                val requestedSelections = selections
-                                    ?.selections()
-                                    ?.map { it.selectionName }
-                                    ?.toSortedSet()
-                                    .orEmpty()
-                                detailsCount.incrementAndGet()
-                                detailsSelections.add(requestedSelections.joinToString(" "))
-                                createEngineObjectData(
-                                    requireNotNull(schema.schema.getObjectType("Details")),
-                                    buildMap {
-                                        if ("a" in requestedSelections) put("a", 1)
-                                        if ("b" in requestedSelections) put("b", 2)
-                                    }
-                                )
-                            }
-                        )
-                    }
-                }
-                field("Container" to "fromA") {
-                    resolver {
-                        objectSelections("details { a }")
-                        fn { _, obj, _, _, _ ->
-                            obj.fetchAs<EngineObjectData>("details").fetchAs<Int>("a")
-                        }
-                    }
-                }
-                field("Container" to "fromB") {
-                    resolver {
-                        objectSelections("details { b }")
-                        fn { _, obj, _, _, _ ->
-                            obj.fetchAs<EngineObjectData>("details").fetchAs<Int>("b")
-                        }
-                    }
-                }
-            }
-        ) { runQuery ->
-            runQuery("{ container { fromA fromB } }")
-                .assertJson("""{"data": {"container": {"fromA": 1, "fromB": 2}}}""")
-        }
+        runSelectiveRequiredSelectionAcrossRssVariants(detailsCount = detailsCount, detailsSelections = detailsSelections)
 
         assertEquals(1, detailsCount.get())
         assertEquals(setOf("a b"), detailsSelections)
@@ -547,149 +349,22 @@ class Engine2RequiredSelectionsContractTest : RequiredSelectionsContract, Engine
         }
     }
 
-    @Engine2Alternate(original = "resolve fields multiple mergeable requirements")
-    fun `ALTERNATIVE resolve fields multiple mergeable requirements`() {
+    @Test
+    fun `mergeable requirements resolve the shared field once`() {
         val barCount = AtomicInteger()
-        runQueryTest(
-            EngineTestModule("extend type Query { foo: Int, bar: Int }") {
-                field("Query" to "bar") {
-                    resolver {
-                        fn { _, _, _, _, _ -> 3.also { barCount.incrementAndGet() } }
-                    }
-                }
-                field("Query" to "foo") {
-                    resolver {
-                        objectSelections(
-                            """
-                        fragment F on Query { bar }
-                        fragment Main on Query {
-                          bar
-                          aliasedBar: bar
-                          ... {
-                            bar
-                            ... {
-                              bar
-                              ... F
-                            }
-                          }
-                          ... on Query {
-                            bar
-                            ... on Query {
-                              bar
-                              ... F
-                            }
-                          }
-                          ... F
-                        }
-                            """.trimIndent(),
-                        )
-                        fn { _, obj, _, _, _ ->
-                            // make sure we wait for aliasedBar
-                            obj.fetchAs<Int>("aliasedBar")
 
-                            // but ultimately just return 2 * "bar"
-                            obj.fetchAs<Int>("bar") * 2
-                        }
-                    }
-                }
-            }
-        ) { runQuery ->
-            runQuery("{foo bar}")
-                .assertJson("""{"data": {"foo": 6, "bar": 3}}""")
-                .also { assertEquals(1, barCount.get()) }
-        }
+        runMultipleMergeableRequirements(barCount = barCount)
+
+        assertEquals(1, barCount.get())
     }
 
-    @Engine2Alternate(original = "proxy engine object data reads required selections through two nested client and rss merges")
-    fun `ALTERNATIVE proxy engine object data reads required selections through two nested client and rss merges`() {
-        val outerCount = AtomicInteger()
-        val middleCount = AtomicInteger()
+    @Test
+    fun `nested client and rss merges resolve the inner selective field in one call`() {
         val innerCount = AtomicInteger()
         val innerSelections = ConcurrentHashMap.newKeySet<String>()
 
-        runQueryTest(
-            EngineTestModule(
-                """
-            extend type Query { summary: Int, outer: Outer }
-            type Outer { middle: Middle }
-            type Middle { inner: Inner }
-            type Inner { a: Int, b: Int }
-                """.trimIndent()
-            ) {
-                field("Query" to "outer") {
-                    resolver {
-                        fn { _, _, _, _, _ ->
-                            outerCount.incrementAndGet()
-                            createEngineObjectData(requireNotNull(schema.schema.getObjectType("Outer")), emptyMap())
-                        }
-                    }
-                }
-                field("Outer" to "middle") {
-                    resolver {
-                        fn { _, _, _, _, _ ->
-                            middleCount.incrementAndGet()
-                            createEngineObjectData(requireNotNull(schema.schema.getObjectType("Middle")), emptyMap())
-                        }
-                    }
-                }
-                field("Middle" to "inner") {
-                    resolverExecutor {
-                        MockFieldUnbatchedResolverExecutor(
-                            isSelective = true,
-                            resolverId = resolverId,
-                            unbatchedResolveFn = { _, _, _, selections, _ ->
-                                val requestedSelections = selections
-                                    ?.selectionSetForType("Inner")
-                                    ?.selections()
-                                    ?.map { it.selectionName }
-                                    ?.toSortedSet()
-                                    .orEmpty()
-                                innerCount.incrementAndGet()
-                                innerSelections.add(requestedSelections.joinToString(" "))
-                                createEngineObjectData(
-                                    requireNotNull(schema.schema.getObjectType("Inner")),
-                                    buildMap {
-                                        if ("a" in requestedSelections) put("a", 1)
-                                        if ("b" in requestedSelections) put("b", 2)
-                                    }
-                                )
-                            }
-                        )
-                    }
-                }
-                field("Query" to "summary") {
-                    resolver {
-                        objectSelections("outer { middle { inner { b } } }")
-                        fn { _, obj, _, _, _ ->
-                            withTimeout(200) {
-                                obj.fetchAs<EngineObjectData>("outer")
-                                    .fetchAs<EngineObjectData>("middle")
-                                    .fetchAs<EngineObjectData>("inner")
-                                    .fetchAs<Int>("b")
-                            }
-                        }
-                    }
-                }
-            }
-        ) { runQuery ->
-            runQuery(
-                """
-                query {
-                  outer {
-                    middle {
-                      inner {
-                        a
-                      }
-                    }
-                  }
-                  summary
-                }
-                """.trimIndent()
-            ).assertJson("""{"data": {"outer": {"middle": {"inner": {"a": 1}}}, "summary": 2}}""")
-        }
+        runRequiredSelectionsThroughNestedMerges(innerCount = innerCount, innerSelections = innerSelections)
 
-        assertEquals(1, outerCount.get())
-        assertEquals(1, middleCount.get())
         assertEquals(1, innerCount.get())
         assertEquals(setOf("a b"), innerSelections)
     }

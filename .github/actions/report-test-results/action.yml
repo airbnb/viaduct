@@ -1,10 +1,13 @@
 name: Report Test Results
-description: Lists tests that passed only after a retry in the job summary, then uploads the JUnit XML
+description: Summarizes test retries, logs a recognized infrastructure cause, and uploads the JUnit XML
 
 inputs:
   artifact-name:
     description: 'Name of the uploaded JUnit XML artifact'
     required: true
+  test-started-at:
+    description: 'UTC start time of the Gradle test step. Older JUnit results are skipped, and only newer ones can supply an infrastructure cause'
+    required: false
 
 runs:
   using: composite
@@ -21,19 +24,15 @@ runs:
       shell: bash
       run: python -m pip install defusedxml
 
-    - name: Report tests that passed after a retry
+    - name: Report test retries and infrastructure failures
       if: always()
       shell: bash
       env:
         PYTHONUTF8: "1"
-        GH_TOKEN: ${{ github.token }}
+        TEST_STARTED_AT: ${{ inputs.test-started-at }}
       run: |
-        started_at=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT" --jq .run_started_at) || {
-          echo "::warning::Could not read the run start time, so results restored from the build cache are not skipped"
-          started_at=""
-        }
-        python .github/scripts/report_retried_tests.py . "$started_at" >> "$GITHUB_STEP_SUMMARY" || {
-          echo "::warning::Could not report the tests that passed after a retry"
+        python .github/scripts/report_retried_tests.py . "$TEST_STARTED_AT" --summary-file "$GITHUB_STEP_SUMMARY" || {
+          echo "::warning::Could not report test retries and infrastructure failures"
         }
 
     - name: Upload JUnit test results

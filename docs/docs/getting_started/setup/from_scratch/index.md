@@ -39,7 +39,6 @@ These examples target Viaduct 4.0.0. Use the same Viaduct version for the Gradle
 
     plugins {
         id("com.airbnb.viaduct.settings-gradle-plugin") version "4.0.0"
-        id("com.airbnb.viaduct.kotlinapi") version "4.0.0" apply false
     }
 
     dependencyResolutionManagement {
@@ -103,7 +102,6 @@ These examples target Viaduct 4.0.0. Use the same Viaduct version for the Gradle
 
     plugins {
         id("com.airbnb.viaduct.settings-gradle-plugin") version "4.0.0"
-        id("com.airbnb.viaduct.javaapi") version "4.0.0" apply false
     }
 
     dependencyResolutionManagement {

@@ -4,7 +4,7 @@ description: "Resolver unit test examples using the Star Wars demo."
 ---
 
 
-Kotlin Star Wars resolver tests use `ResolverTestBase`. The Java demo uses JUnit 5, AssertJ, and Micronaut HTTP integration tests; focused Java unit tests can use `viaduct.java.api.testing.ResolverTestBase` through composition, with `FieldInputs` and `NodeInputs` instead of Kotlin’s DSL. The examples below show the demo’s existing HTTP tests; the [Testing guide](../../../docs/developers/testing/index.md) documents the Java fixture and its limitations. For setup, context construction, and the full API reference see the [Testing guide](../../../docs/developers/testing/index.md).
+Both Star Wars demos test each resolver in the test source set of the module that defines it. The Kotlin tests extend `ResolverTestBase`. The Java tests hold a `viaduct.java.api.testing.ResolverTestBase` instance and pass it `FieldInputs` and `NodeInputs` instead of using Kotlin’s DSL. For setup, context construction, the full API reference, and the limitations of the Java fixture, see the [Testing guide](../../../docs/developers/testing/index.md).
 
 === "Kotlin"
 
@@ -12,19 +12,15 @@ Kotlin Star Wars resolver tests use `ResolverTestBase`. The Java demo uses JUnit
 
 === "Java"
 
-    Run the existing integration suite from `demoapps/starwars-java`:
+    Run the tests from `demoapps/starwars-java`:
 
     ```shell
     USE_VIADUCT_SNAPSHOT_REPO=true ./gradlew test
     ```
 
-    `StarWarsJavaIntegrationTest` starts a Micronaut server on an available port, injects an HTTP client, and sends requests through the real `/graphql` controller. This exercises generated types, resolver discovery, dependency injection, scopes, and request context together.
+    Besides the module unit tests shown below, the application project has `StarWarsJavaIntegrationTest`. It starts a Micronaut server on an available port, injects an HTTP client, and sends requests through the real `/graphql` controller. This exercises generated types, resolver discovery, dependency injection, scopes, and request context together.
 
     {{ codefile("demoapps/starwars-java/src/test/java/com/example/starwars/service/StarWarsJavaIntegrationTest.java", start=21, end=28, lang="java") | indent(4) }}
-
-    The Java examples share this HTTP helper and response assertions:
-
-    {{ codefile("demoapps/starwars-java/src/test/java/com/example/starwars/service/StarWarsJavaIntegrationTest.java", start=432, end=462, lang="java") | indent(4) }}
 
 ## Field resolver
 
@@ -32,13 +28,13 @@ Kotlin Star Wars resolver tests use `ResolverTestBase`. The Java demo uses JUnit
 
 === "Kotlin"
 
-    {{ codetag("demoapps/starwars/src/test/kotlin/com/example/starwars/service/test/CharacterResolverUnitTests.kt", "field_resolver_example", lang="kotlin") | indent(4) }}
+    {{ codetag("demoapps/starwars/modules/filmography/src/test/kotlin/com/example/starwars/modules/filmography/CharacterResolverUnitTests.kt", "field_resolver_example", lang="kotlin") | indent(4) }}
 
 === "Java"
 
-    The Java integration test selects computed fields and asserts the returned values. It exercises real resolver wiring rather than constructing a Kotlin resolver-test spec.
+    The Java test builds the object value with `Character.builder(test.context())` and awaits the future that `runFieldResolver` returns.
 
-    {{ codefile("demoapps/starwars-java/src/test/java/com/example/starwars/service/StarWarsJavaIntegrationTest.java", start=242, end=273, lang="java") | indent(4) }}
+    {{ codetag("demoapps/starwars-java/modules/filmography/src/test/java/com/example/starwars/modules/filmography/CharacterResolverUnitTests.java", "field_resolver_example", lang="java") | indent(4) }}
 
 ### With arguments
 
@@ -46,13 +42,13 @@ Kotlin Star Wars resolver tests use `ResolverTestBase`. The Java demo uses JUnit
 
 === "Kotlin"
 
-    {{ codetag("demoapps/starwars/src/test/kotlin/com/example/starwars/service/test/CharacterResolverUnitTests.kt", "field_resolver_with_arguments_example", lang="kotlin") | indent(4) }}
+    {{ codetag("demoapps/starwars/modules/filmography/src/test/kotlin/com/example/starwars/modules/filmography/CharacterResolverUnitTests.kt", "field_resolver_with_arguments_example", lang="kotlin") | indent(4) }}
 
 === "Java"
 
-    Select the field with different arguments in one operation. The aliases distinguish the two results, including the `includeDetails` branches.
+    The Java test builds the arguments with `Character_FormattedDescription_Arguments.builder(test.context())`. A field that declares arguments needs an explicit arguments object, even when every argument is optional.
 
-    {{ codefile("demoapps/starwars-java/src/test/java/com/example/starwars/service/StarWarsJavaIntegrationTest.java", start=242, end=273, lang="java") | indent(4) }}
+    {{ codetag("demoapps/starwars-java/modules/filmography/src/test/java/com/example/starwars/modules/filmography/CharacterResolverUnitTests.java", "field_resolver_with_arguments_example", lang="java") | indent(4) }}
 
 ---
 
@@ -62,13 +58,13 @@ Kotlin Star Wars resolver tests use `ResolverTestBase`. The Java demo uses JUnit
 
 === "Kotlin"
 
-    {{ codetag("demoapps/starwars/src/test/kotlin/com/example/starwars/service/test/ResolverApiUnitTests.kt", "field_batch_resolver_example", lang="kotlin") | indent(4) }}
+    {{ codetag("demoapps/starwars/modules/filmography/src/test/kotlin/com/example/starwars/modules/filmography/ResolverApiUnitTests.kt", "field_batch_resolver_example", lang="kotlin") | indent(4) }}
 
 === "Java"
 
-    The Java integration suite selects `filmCount` alongside relationships in a real request. To verify a batching optimization, additionally instrument the repository and assert the number of bulk calls; a correct response alone does not prove the batching behavior.
+    The Java test passes one `FieldInputs` per character and receives the `FieldValue` results in input order.
 
-    {{ codefile("demoapps/starwars-java/src/test/java/com/example/starwars/service/StarWarsJavaIntegrationTest.java", start=30, end=69, lang="java") | indent(4) }}
+    {{ codetag("demoapps/starwars-java/modules/filmography/src/test/java/com/example/starwars/modules/filmography/ResolverApiUnitTests.java", "field_batch_resolver_example", lang="java") | indent(4) }}
 
 ---
 
@@ -78,13 +74,13 @@ Kotlin Star Wars resolver tests use `ResolverTestBase`. The Java demo uses JUnit
 
 === "Kotlin"
 
-    {{ codetag("demoapps/starwars/src/test/kotlin/com/example/starwars/service/test/QueryResolverUnitTests.kt", "test_node_resolver_example", lang="kotlin") | indent(4) }}
+    {{ codetag("demoapps/starwars/modules/filmography/src/test/kotlin/com/example/starwars/modules/filmography/QueryResolverUnitTests.kt", "test_node_resolver_example", lang="kotlin") | indent(4) }}
 
 === "Java"
 
-    Fetch IDs from a query first, then use them in `node(id:)`. The Java test covers the batched character resolver and the single film resolver.
+    The Java test wraps the ID in `NodeInputs`.
 
-    {{ codefile("demoapps/starwars-java/src/test/java/com/example/starwars/service/StarWarsJavaIntegrationTest.java", start=71, end=98, lang="java") | indent(4) }}
+    {{ codetag("demoapps/starwars-java/modules/filmography/src/test/java/com/example/starwars/modules/filmography/QueryResolverUnitTests.java", "test_node_resolver_example", lang="java") | indent(4) }}
 
 ---
 
@@ -94,13 +90,13 @@ Kotlin Star Wars resolver tests use `ResolverTestBase`. The Java demo uses JUnit
 
 === "Kotlin"
 
-    {{ codetag("demoapps/starwars/src/test/kotlin/com/example/starwars/service/test/CharacterResolverUnitTests.kt", "character_node_resolver_multiple_ids", lang="kotlin") | indent(4) }}
+    {{ codetag("demoapps/starwars/modules/filmography/src/test/kotlin/com/example/starwars/modules/filmography/CharacterResolverUnitTests.kt", "character_node_resolver_multiple_ids", lang="kotlin") | indent(4) }}
 
 === "Java"
 
-    The same operation selects two independent nodes, including the batched `CharacterNodeResolver`. Add several character IDs when testing map completeness; Java batch resolvers must return an entry for each original context.
+    The Java test passes one `NodeInputs` per ID. Java batch resolvers must return an entry for each input context.
 
-    {{ codefile("demoapps/starwars-java/src/test/java/com/example/starwars/service/StarWarsJavaIntegrationTest.java", start=71, end=98, lang="java") | indent(4) }}
+    {{ codetag("demoapps/starwars-java/modules/filmography/src/test/java/com/example/starwars/modules/filmography/CharacterResolverUnitTests.java", "character_node_resolver_multiple_ids", lang="java") | indent(4) }}
 
 ---
 
@@ -110,10 +106,10 @@ Kotlin Star Wars resolver tests use `ResolverTestBase`. The Java demo uses JUnit
 
 === "Kotlin"
 
-    {{ codetag("demoapps/starwars/src/test/kotlin/com/example/starwars/service/test/ResolverApiUnitTests.kt", "mutation_resolver_example", lang="kotlin") | indent(4) }}
+    {{ codetag("demoapps/starwars/modules/filmography/src/test/kotlin/com/example/starwars/modules/filmography/ResolverApiUnitTests.kt", "mutation_resolver_example", lang="kotlin") | indent(4) }}
 
 === "Java"
 
-    The Java test checks denied access, creates a character with the admin header, then executes a typed submutation and verifies the result. The suite also covers duplicate relationships, deletion cleanup, and invalid IDs.
+    The Java mutation reads the caller's access from the request context, so the test supplies an admin `SecurityAccessContext` through `requestContext`.
 
-    {{ codefile("demoapps/starwars-java/src/test/java/com/example/starwars/service/StarWarsJavaIntegrationTest.java", start=299, end=323, lang="java") | indent(4) }}
+    {{ codetag("demoapps/starwars-java/modules/filmography/src/test/java/com/example/starwars/modules/filmography/ResolverApiUnitTests.java", "mutation_resolver_example", lang="java") | indent(4) }}

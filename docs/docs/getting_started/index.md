@@ -495,7 +495,6 @@ If you are evaluating Viaduct for real adoption, the next question is usually no
     ```kotlin
     plugins {
         id("com.airbnb.viaduct.settings-gradle-plugin")
-        id("com.airbnb.viaduct.kotlinapi") apply false
     }
 
     includeViaductApplication {
@@ -564,7 +563,6 @@ If you are evaluating Viaduct for real adoption, the next question is usually no
     ```kotlin
     plugins {
         id("com.airbnb.viaduct.settings-gradle-plugin")
-        id("com.airbnb.viaduct.javaapi") apply false
     }
 
     includeViaductApplication {

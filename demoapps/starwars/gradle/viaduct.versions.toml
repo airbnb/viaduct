@@ -33,6 +33,7 @@ viaduct-test-fixtures = { group = "com.airbnb.viaduct", name = "test-fixtures", 
 viaduct-x-remoteresolvers = { group = "com.airbnb.viaduct", name = "remoteresolvers", version.ref = "viaduct" }
 guice = { group = "com.google.inject", name = "guice", version.ref = "guice" }
 kotlin-reflect = { group = "org.jetbrains.kotlin", name = "kotlin-reflect", version.ref = "kotlin" }
+kotlinx-coroutines-core = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-core", version.ref = "coroutinesReactor" }
 kotlinx-coroutines-reactor = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-reactor", version.ref = "coroutinesReactor" }
 micronaut-graphql = { group = "io.micronaut.graphql", name = "micronaut-graphql", version.ref = "micronautGraphql" }
 micronaut-http-server-netty = { group = "io.micronaut", name = "micronaut-http-server-netty", version.ref = "micronaut" }

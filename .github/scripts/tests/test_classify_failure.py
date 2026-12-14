@@ -5,10 +5,31 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from classify_failure import UNRECOGNIZED, classify_failure, main
+from classify_failure import JUNIT_CAUSE_PREFIX, SIGNATURES, UNRECOGNIZED, classify_failure, main
+
+ONE_LOG_PER_SIGNATURE = [
+    "Unable to download artifact(s): Failed to ListArtifacts\n",
+    "Java setup process failed due to: Request timeout: /metadata/v1/zulu/packages/?os=linux_glibc\n",
+    "java.net.UnknownHostException: services.gradle.org\n",
+    "> Unable to connect to the child process 'Gradle Test Executor 4'.\n",
+]
+REPOSITORY_LOGS = [
+    "> Could not GET 'https://repo.maven.apache.org/x.pom'. Received status code 429 from server\n",
+    "> Could not GET 'https://[2001:db8::1]/x.pom'. Received status code 429 from server\n",
+    "> Could not GET 'https://[not-an-ip/x.pom'. Received status code 429 from server\n",
+]
 
 
 class TestClassifyFailure(unittest.TestCase):
+
+    def test_every_label_survives_the_junit_marker(self):
+        matched = {i for log in ONE_LOG_PER_SIGNATURE for i, (pattern, _) in enumerate(SIGNATURES) if pattern.search(log)}
+        self.assertEqual(set(range(len(SIGNATURES))), matched)
+        for log in ONE_LOG_PER_SIGNATURE + REPOSITORY_LOGS:
+            label = classify_failure(log)
+            with self.subTest(label=label):
+                self.assertNotEqual(UNRECOGNIZED, label)
+                self.assertEqual(label, classify_failure(f"{JUNIT_CAUSE_PREFIX}{label}\n"))
 
     def test_repository_429_names_the_host(self):
         log = ("> Could not GET 'https://repo.maven.apache.org/maven2/com/google/guava/guava/31.0.1-jre/"
@@ -24,6 +45,36 @@ class TestClassifyFailure(unittest.TestCase):
         log = ('##[error]Unable to download artifact(s): Failed to ListArtifacts: Received non-retryable error: '
                'Failed request: (403) Forbidden: Error from intermediary with HTTP status code 403 "Forbidden"\n')
         self.assertEqual("GitHub artifact download failed", classify_failure(log))
+
+    def test_azul_zulu_metadata_timeout(self):
+        log = (
+            "2026-12-03T17:44:40.3846254Z ##[error]Java setup process failed due to: Request timeout: "
+            "/metadata/v1/zulu/packages/?os=linux_glibc&archive_type=tar.gz&java_package_type=jdk&"
+            "javafx_bundled=false&crac_supported=false&arch=x64&release_status=ga&"
+            "availability_types=ca&page=1&page_size=100"
+        )
+        self.assertEqual("Azul Zulu metadata timeout", classify_failure(log))
+
+    def test_other_java_setup_timeout_is_unrecognized(self):
+        log = "##[error]Java setup process failed due to: Request timeout: /other/packages/?os=linux_glibc"
+        self.assertEqual(UNRECOGNIZED, classify_failure(log))
+
+    def test_timestamped_junit_label_is_used_when_the_log_has_no_direct_cause(self):
+        log = ("2026-12-04T17:14:30.5188138Z JdkSecurityPluginTest > smoke() FAILED\n"
+               "2026-12-04T17:38:03.0000000Z JUnit infrastructure cause: HTTP 429 from repo.maven.apache.org\n")
+        self.assertEqual("HTTP 429 from repo.maven.apache.org", classify_failure(log))
+        self.assertEqual(UNRECOGNIZED, classify_failure(log, include_junit=False))
+
+    def test_junit_marker_accepts_only_safe_known_labels(self):
+        for text in ("plain private token", "HTTP 429 from user:token@mirror.example.com",
+                     "HTTP 429 from mirror.example.com/secret", "DNS lookup failed for жжжж"):
+            with self.subTest(text=text):
+                self.assertEqual(UNRECOGNIZED, classify_failure(f"JUnit infrastructure cause: {text}\n"))
+
+    def test_direct_signature_wins_over_junit_label(self):
+        log = ("JUnit infrastructure cause: HTTP 429 from repo.maven.apache.org\n"
+               "java.net.UnknownHostException: services.gradle.org\n")
+        self.assertEqual("DNS lookup failed for services.gradle.org", classify_failure(log))
 
     def test_dns_names_the_host(self):
         log = '##[error]Exception in thread "main" java.net.UnknownHostException: services.gradle.org\n'

@@ -54,7 +54,10 @@ jobs:
       # only place it runs on Windows: without it a single failing task hides the rest of the
       # platform's health until that first failure is fixed.
       - name: Check
-        run: ./gradlew check --scan --continue -PtestJavaVersion=${{ matrix.java }}
+        id: check
+        run: |
+          printf 'started_at=%s\n' "$(date -u +'%Y-%m-%dT%H:%M:%SZ')" >> "$GITHUB_OUTPUT"
+          ./gradlew check --scan --continue -PtestJavaVersion=${{ matrix.java }}
         shell: bash
 
       - name: Report test results
@@ -62,6 +65,7 @@ jobs:
         uses: ./.github/actions/report-test-results
         with:
           artifact-name: junit-results-nightly-windows-java-${{ matrix.java }}
+          test-started-at: ${{ steps.check.outputs.started_at }}
 
   # Exercises demoappsStandaloneTest on its own. As a finalizer of root `check` it is skipped
   # whenever anything else in that build fails, so windows-check alone leaves it unreported.

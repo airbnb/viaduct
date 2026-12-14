@@ -405,6 +405,43 @@ interface CoroutineResolverContract {
         }
 
     @Test
+    fun `a JVM Error from an orchestration with active work fails the request through its exception handler`(): Unit =
+        runBlocking {
+            val failure = AssertionError("Failed to install consumer")
+            var consumerInvoked = false
+            val worldFixture = queryFailureWorld { consumerInvoked = true }
+            val world = worldFixture.assumptions
+            val cycleChecker = object : CycleCheckState {
+                override fun registerWriter(
+                    owner: Any,
+                    kind: CycleSlotKind,
+                    writer: CycleTask
+                ) {
+                    if ((writer.path.last() as ObjectEngineResult.ObjectKey).field.name == "consumer") throw failure
+                }
+
+                override fun cycleCheck(
+                    reader: CycleTask,
+                    owner: Any,
+                    kind: CycleSlotKind
+                ) {}
+            }
+            val observed = CompletableDeferred<Throwable>()
+            val requestJob = Job()
+            val requestScope = CoroutineScope(
+                coroutineContext + requestJob + CoroutineExceptionHandler { _, cause -> observed.complete(cause) },
+            )
+            try {
+                startResolution(SharedOperationContext.create(world), requestScope, worldFixture.schemas.operationSelectionsFrom("{ consumer }"), cycleChecker)
+                assertSame(failure, withTimeout(5_000) { observed.await() })
+                assertTrue(requestJob.isCancelled)
+                assertFalse(consumerInvoked)
+            } finally {
+                requestJob.cancelAndJoin()
+            }
+        }
+
+    @Test
     fun `JVM Error escapes unchanged`(): Unit =
         runBlocking {
             val failure = Error("process-level failure")

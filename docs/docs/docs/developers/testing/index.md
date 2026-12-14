@@ -43,7 +43,7 @@ description: Testing Tenant Module Code
 
 === "Java"
 
-    Java has a separate isolated harness, `viaduct.java.api.testing.ResolverTestBase`. Construct it with an `EngineSchema`, supply typed inputs, and await the returned future in your JUnit test. It does not start HTTP or dependency injection and does not run other resolvers to populate your inputs.
+    Java has a separate isolated harness, `viaduct.java.api.testing.ResolverTestBase`. Construct it in your JUnit test, supply typed inputs, and await the returned future. It does not start HTTP or dependency injection and does not run other resolvers to populate your inputs.
 
     For a generated `Foo` with `name` and resolver-owned `label`, a test has this shape:
 
@@ -58,7 +58,7 @@ description: Testing Tenant Module Code
     }
     ```
 
-    The Java harness supports ordinary and batched field and node resolvers, mutation fields, request context, and prepared query / mutation futures. References require engine or application execution, and selective resolvers are currently disabled in Java.
+    The Java harness supports ordinary and batched field and node resolvers, mutation fields, request context, and prepared query / mutation futures, and node references. Root field references require engine or application execution, and selective resolvers are currently disabled in Java.
 
 ---
 
@@ -99,7 +99,15 @@ description: Testing Tenant Module Code
 
     Add `com.airbnb.viaduct:javaapi-test-fixtures` to your test dependencies at the same Viaduct version as the application, together with JUnit 5 and AssertJ. Viaduct jars do not bundle the Kotlin runtime. If the module does not already have it, add `org.jetbrains.kotlin:kotlin-reflect` as a `testRuntimeOnly` dependency, at your application's Kotlin version.
 
-    Construct `ResolverTestBase` instead of extending it. Pass the `EngineSchema` for the resolver's schema; Java does not load it automatically from the classpath. For a small unit test, the schema can be constructed explicitly, following the Java harness's own tests:
+    Construct `ResolverTestBase` instead of extending it. In a module's test source set, the no-argument constructor loads the application's central schema from the test classpath, as Kotlin's `ResolverTestBase` does:
+
+    ```java
+    final class FooLabelResolverTest {
+      private final ResolverTestBase test = new ResolverTestBase();
+    }
+    ```
+
+    To test against a different schema, pass an `EngineSchema` to the constructor. For a small unit test, the schema can be constructed explicitly, following the Java harness's own tests:
 
     ```java
     final class FooLabelResolverTest {
@@ -124,7 +132,7 @@ description: Testing Tenant Module Code
     }
     ```
 
-    `Foo`, `Query`, and the resolver base are generated from your tenant module's schema. Import those generated classes from your module. The subsequent examples assume `test` was initialized with the schema for the resolver being tested, including that field's arguments and any node or mutation types. A full application schema avoids maintaining a duplicate test schema.
+    `Foo`, `Query`, and the resolver base are generated from your tenant module's schema. Import those generated classes from your module. The subsequent examples assume `test` was initialized with the schema for the resolver being tested, including that field's arguments and any node or mutation types. The no-argument constructor avoids maintaining a duplicate test schema.
 
 ### Constructing Test Inputs
 
@@ -412,9 +420,9 @@ description: Testing Tenant Module Code
 
 === "Java"
 
-    The Java isolated harness does not support `ctx.ref(GlobalID)` or `ctx.ref(RootFieldCall)`; both throw `UnsupportedOperationException`. There is no Java `ReferenceSpy` counterpart.
+    The Java isolated harness does not support `ctx.ref(RootFieldCall)`; it throws `UnsupportedOperationException`. There is no Java `ReferenceSpy` counterpart. Node references created with `ctx.ref(GlobalID)` are supported: the resolver receives an unresolved reference whose `id` is readable and whose other fields are unset.
 
-    Test node and root field references through engine-level feature-app execution or an application integration test. Assert the GraphQL response at the referenced field, including the target resolver's arguments and fields. The [Java root field reference contract test](https://github.com/airbnb/viaduct/blob/main/core/javaapi/runtime/src/test/java/viaduct/tenant/runtime/execution/rootfieldref/JavaRootFieldRefContractTest.java) demonstrates nested references and argument conversion. The [Star Wars Java integration test](https://github.com/airbnb/viaduct/blob/main/demoapps/starwars-java/src/test/java/com/example/starwars/service/StarWarsJavaIntegrationTest.java) covers references across tenant modules.
+    Test root field references through engine-level feature-app execution or an application integration test. Assert the GraphQL response at the referenced field, including the target resolver's arguments and fields. The [Java root field reference contract test](https://github.com/airbnb/viaduct/blob/main/core/javaapi/runtime/src/test/java/viaduct/tenant/runtime/execution/rootfieldref/JavaRootFieldRefContractTest.java) demonstrates nested references and argument conversion. The [Star Wars Java integration test](https://github.com/airbnb/viaduct/blob/main/demoapps/starwars-java/src/test/java/com/example/starwars/service/StarWarsJavaIntegrationTest.java) covers references across tenant modules.
 
 ---
 
@@ -616,7 +624,7 @@ description: Testing Tenant Module Code
     }
     ```
 
-    Prepare submutation results with `inputs.onMutation(operation.getOperationText(), variables, Mutation.class, future)` and subqueries with `onQuery`. The harness permits mutation execution only through `runMutationFieldResolver`. A mutation returning a node reference needs an engine or application test because isolated references are unsupported.
+    Prepare submutation results with `inputs.onMutation(operation.getOperationText(), variables, Mutation.class, future)` and subqueries with `onQuery`. The harness permits mutation execution only through `runMutationFieldResolver`. A mutation returning a root field reference needs an engine or application test because isolated root field references are unsupported.
 
 ---
 

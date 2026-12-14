@@ -78,6 +78,7 @@ import viaduct.graphql.utils.collectVariableReferences
 class BenchmarkExecutorAdapter(
     private val world: TestWorld,
     private val registry: ArbitraryRegistry,
+    private val resolverWork: BenchmarkResolverWork = BenchmarkResolverWork.NONE,
 ) {
     private val schema = createSchemaWithWiring(graphql.schema.idl.SchemaPrinter().print(world.schemas.graphQLSchema), allowExistingDefaultSchemaComponents = true)
     private val occurrence = ResolverOccurrenceId.at(world.schema.testRoot(), emptyList())
@@ -124,6 +125,7 @@ class BenchmarkExecutorAdapter(
                         )
                     }
                     val outputTemplate = outputTemplate(output)
+                    val work = resolverWork.forResolver("field:${type.name}.${definition.name}", output)
                     (type.name to definition.name) to MockFieldUnbatchedResolverExecutor(
                         resolverId = "benchmark:${type.name}.${definition.name}",
                         objectSelectionSet = required.first,
@@ -148,11 +150,15 @@ class BenchmarkExecutorAdapter(
                                 ): Map<String, Any?> = function(Arguments.Resolved.of(field, arguments))
                             }
                         },
-                    ) { _, _, _, _, context -> outputTemplate.instantiate(context) }
+                    ) { arguments, _, _, _, context ->
+                        if (frozen && resolverWork.enabled) work(arguments)
+                        outputTemplate.instantiate(context)
+                    }
                 }
             }
         val nodes = world.instance(BenchmarkNodeResolvers::class.java).resolvers.map { (type, resolver) ->
             val prepared = ConcurrentHashMap<String, OutputTemplate>()
+            val work = resolverWork.forResolver("node:${type.name}")
             type.name to MockNodeUnbatchedResolverExecutor(typeName = type.name) { id, _, context ->
                 val template = prepared[id] ?: run {
                     check(!frozen) { "Unprepared benchmark node: ${type.name}:$id" }
@@ -160,6 +166,7 @@ class BenchmarkExecutorAdapter(
                         outputTemplate(sourceOutput(resolver(id, viaduct.engine.runtime2.model.selectionForestOf(), ResolutionExecutionContext.Unsupported), schema.schema.getObjectType(type.name)))
                     prepared.putIfAbsent(id, output) ?: output
                 }
+                if (frozen && resolverWork.enabled) work(listOf(id, template.value))
                 template.instantiate(context) as EngineObjectData
             }
         }

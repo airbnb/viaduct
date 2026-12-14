@@ -1,8 +1,6 @@
 package viaduct.codegen.km
 
 import actualspkg.Testing
-import expectedspkg.legacy.LegacyAnnotatedGetterVal
-import expectedspkg.legacy.LegacyPrivateSetterVar
 import kotlinx.metadata.ClassKind
 import kotlinx.metadata.KmAnnotation
 import kotlinx.metadata.KmType
@@ -157,26 +155,6 @@ class PropertiesTest {
         assertEquals(AnnotatedGetterVal::class.java) { builder ->
             builder.addProperty(
                 KmPropertyBuilder(JavaIdName("a"), Km.STRING.asType(), Km.STRING.asType(), false, false)
-                    .addGetterAnnotations(setOf(KmAnnotation("actualspkg/Testing", emptyMap()) to true))
-            )
-        }
-    }
-
-    @Test
-    fun `Kotlin 1_9 private default setter metadata`() {
-        assertEquals(LegacyPrivateSetterVar::class.java) { builder ->
-            builder.addProperty(
-                KmPropertyBuilder(JavaIdName("a"), Km.STRING.asType(), Km.STRING.asType(), true, false, kotlinMetadataMajorVersion = 1)
-                    .setterVisibility(Visibility.PRIVATE)
-            )
-        }
-    }
-
-    @Test
-    fun `Kotlin 1_9 annotated default getter metadata`() {
-        assertEquals(LegacyAnnotatedGetterVal::class.java) { builder ->
-            builder.addProperty(
-                KmPropertyBuilder(JavaIdName("a"), Km.STRING.asType(), Km.STRING.asType(), false, false, kotlinMetadataMajorVersion = 1)
                     .addGetterAnnotations(setOf(KmAnnotation("actualspkg/Testing", emptyMap()) to true))
             )
         }

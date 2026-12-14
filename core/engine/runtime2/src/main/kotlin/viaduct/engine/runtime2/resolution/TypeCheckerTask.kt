@@ -115,7 +115,7 @@ internal class TypeCheckerTask(
             return null
         }
         if (occurrence.providerReads.isNotEmpty()) {
-            scope.launch { completeProviderBindings(operation, occurrence.providerReads) }
+            scope.launchProviderBindings(operation, occurrence.providerReads)
         }
         val providerDefinitions = occurrence.variableDefinitions.filter { it.definition == VariableDefinition.FromProvider }
         if (providerDefinitions.isNotEmpty()) {

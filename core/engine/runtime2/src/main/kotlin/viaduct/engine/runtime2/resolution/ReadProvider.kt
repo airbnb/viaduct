@@ -1,5 +1,6 @@
 package viaduct.engine.runtime2.resolution
 
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -25,27 +26,33 @@ import viaduct.engine.runtime2.resolution.framework.fetchGroundedArguments
 import viaduct.engine.runtime2.resolution.framework.fetchIncluded
 import viaduct.graphql.schema.ViaductSchema
 
-// Reads and completes provider bindings as a child of the owning field-task root.
+/** Reads and completes provider bindings, returning once every binding is complete. */
 internal suspend fun completeProviderBindings(
     operation: OperationContext,
     providerReads: List<VariableProviderReadOccurrence>,
 ) {
-    coroutineScope {
-        providerReads.forEach { providerRead ->
-            val variableId = requireNotNull(providerRead.definition.variable.instanceId)
-            launch {
-                val binding =
-                    try {
-                        providerRead.providerRoot.startingResult.readProvider(
-                            operation = operation,
-                            providerRead = providerRead,
-                        )
-                    } catch (exception: Exception) {
-                        currentCoroutineContext().ensureActive()
-                        VariableBinding.Error
-                    }
-                operation.variableBindings.completeBinding(variableId, binding)
-            }
+    coroutineScope { launchProviderBindings(operation, providerReads) }
+}
+
+/** Reads and completes each provider binding in a child of the receiving task scope. */
+internal fun CoroutineScope.launchProviderBindings(
+    operation: OperationContext,
+    providerReads: List<VariableProviderReadOccurrence>,
+) {
+    providerReads.forEach { providerRead ->
+        val variableId = requireNotNull(providerRead.definition.variable.instanceId)
+        launch {
+            val binding =
+                try {
+                    providerRead.providerRoot.startingResult.readProvider(
+                        operation = operation,
+                        providerRead = providerRead,
+                    )
+                } catch (exception: Exception) {
+                    currentCoroutineContext().ensureActive()
+                    VariableBinding.Error
+                }
+            operation.variableBindings.completeBinding(variableId, binding)
         }
     }
 }

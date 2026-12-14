@@ -668,7 +668,7 @@ query {
 
 ## Testing
 
-Connection resolvers are tested like other field resolvers. Kotlin can extend `DefaultAbstractResolverTestBase`. Java's isolated `ResolverTestBase` supports resolvers that build concrete GRTs, but the `UsersResolver` examples above create node references, which that harness does not implement. The Java example therefore executes through a real `Viaduct` instance, configured with the users query and its node resolvers and a service returning at least three users. Its Base schema must expose the query; pass your registered schema ID instead if using scoped views.
+Connection resolvers are tested like other field resolvers. Kotlin can extend `DefaultAbstractResolverTestBase`. Java resolvers can be run in isolation with `ResolverTestBase`. The Java example here instead executes through a real `Viaduct` instance, which also resolves the node references the `UsersResolver` examples above create. It is configured with the users query and its node resolvers and a service returning at least three users. Its Base schema must expose the query; pass your registered schema ID instead if using scoped views.
 
 === "Kotlin"
 
@@ -705,7 +705,7 @@ Connection resolvers are tested like other field resolvers. Kotlin can extend `D
 !!! note
     `DefaultAbstractResolverTestBase` and `runFieldResolver` are annotated `@ExperimentalApi`. Opt in with `@OptIn(ExperimentalApi::class)` on your test class or file.
 
-See the [resolver testing guide](../testing/index.md) for harness setup. Use engine or application tests if the resolver creates node references, because the isolated Java harness does not implement `ctx.ref`. The [Java Star Wars integration test](https://github.com/airbnb/viaduct/blob/main/demoapps/starwars-java/src/test/java/com/example/starwars/service/StarWarsJavaIntegrationTest.java) exercises forward, backward, and adjacent connection pages.
+See the [resolver testing guide](../testing/index.md) for harness setup. The [Java Star Wars integration test](https://github.com/airbnb/viaduct/blob/main/demoapps/starwars-java/src/test/java/com/example/starwars/service/StarWarsJavaIntegrationTest.java) exercises forward, backward, and adjacent connection pages.
 
 ## Best Practices
 

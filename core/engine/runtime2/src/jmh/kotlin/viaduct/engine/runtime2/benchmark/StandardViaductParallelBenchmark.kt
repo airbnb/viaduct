@@ -38,6 +38,10 @@ open class StandardViaductParallelBenchmark {
     @Param("deferred")
     var cycleChecker: String = "deferred"
 
+    @JvmField
+    @Param("none")
+    var resolverWork: String = "none"
+
     private lateinit var support: StandardViaductBenchmarkSupport
     private val engineExecutor = Dispatchers.Default.asExecutor()
 
@@ -47,6 +51,7 @@ open class StandardViaductParallelBenchmark {
             BenchmarkEngine.valueOf(engine.uppercase(Locale.ROOT)),
             nodeCache = BenchmarkNodeCache.parse(nodeCache),
             cycleChecker = BenchmarkCycleChecker.parse(cycleChecker),
+            resolverWork = BenchmarkResolverWork.parse(resolverWork),
         )
     }
 

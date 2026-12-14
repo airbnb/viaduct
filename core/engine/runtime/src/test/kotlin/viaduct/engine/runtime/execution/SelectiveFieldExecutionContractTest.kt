@@ -127,6 +127,15 @@ class SelectiveFieldExecutionContractTest : SelectiveFieldExecutionContract, Eng
     }
 
     @Test
+    fun `missing nested rss coverage rematerializes selective source`() {
+        val fooCalls = AtomicInteger()
+
+        runNestedRssCoverageOfSelectiveSource(fooCalls = fooCalls)
+
+        assertEquals(2, fooCalls.get())
+    }
+
+    @Test
     fun `later selective field failures preserve embedder error classification`() {
         val failure = NullPointerException("resolver failed")
         val calls = AtomicInteger()

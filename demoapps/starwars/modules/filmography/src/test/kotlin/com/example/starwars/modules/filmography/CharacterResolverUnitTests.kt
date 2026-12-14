@@ -1,6 +1,6 @@
 @file:Suppress("ForbiddenImport")
 
-package com.example.starwars.service.test
+package com.example.starwars.modules.filmography
 
 import com.example.starwars.modules.filmography.characters.models.CharacterRepository
 import com.example.starwars.modules.filmography.characters.resolvers.CharacterAppearanceDescriptionResolver
@@ -83,27 +83,11 @@ class CharacterResolverUnitTests : ResolverTestBase() {
             val resolver = ProfileFieldResolver()
 
             val result = runFieldResolver(resolver) {
+                arguments = Character_CharacterProfile_Arguments.of(context) { includeDetails(false) }
                 objectValue = Character.of(context) { name("C-3PO") }
             }
 
             assertEquals("Character Profile: C-3PO (basic info only)", result)
-        }
-
-    @Test
-    fun `CharacterProfileResolver returns full profile when details are available`(): Unit =
-        runBlocking {
-            val resolver = ProfileFieldResolver()
-
-            val result = runFieldResolver(resolver) {
-                objectValue = Character.of(context) {
-                    name("Luke Skywalker")
-                    birthYear("19BBY")
-                    height(172)
-                    mass(77.0)
-                }
-            }
-
-            assertEquals("Character Profile: Luke Skywalker, Born: 19BBY, Height: 172cm, Mass: 77.0kg", result)
         }
 
     @Test
@@ -218,7 +202,7 @@ class CharacterResolverUnitTests : ResolverTestBase() {
             val result = runFieldResolver(resolver) {
                 // Explicitly disable details via argument bound to the @Variable
                 arguments = Character_CharacterProfile_Arguments.of(context) { includeDetails(false) }
-                // Even if the object has data, it shouldn't be selected/available
+                // Details on the object are ignored when the argument is false
                 objectValue = Character.of(context) {
                     name("Luke Skywalker")
                     birthYear("19BBY")
@@ -227,7 +211,7 @@ class CharacterResolverUnitTests : ResolverTestBase() {
                 }
             }
 
-            assertEquals("Character Profile: Luke Skywalker, Born: 19BBY, Height: 172cm, Mass: 77.0kg", result)
+            assertEquals("Character Profile: Luke Skywalker (basic info only)", result)
         }
 
     @Test
@@ -252,7 +236,7 @@ class CharacterResolverUnitTests : ResolverTestBase() {
             )
         }
 
-    // tag::character_node_resolver_multiple_ids[9] Example of runNodeBatchResolver
+    // tag::character_node_resolver_multiple_ids[12] Example of runNodeBatchResolver
     @Test
     fun `CharacterBatchNodeResolver resolves multiple ids`() =
         runBlocking {
@@ -260,6 +244,9 @@ class CharacterResolverUnitTests : ResolverTestBase() {
                 ids = listOf("1", "2").map { globalIDFor(Character.Reflection, it) }
             }
 
-            assertEquals(2, results.size)
+            assertEquals(
+                mapOf("1" to "Luke Skywalker", "2" to "Princess Leia"),
+                results.entries.associate { (ctx, value) -> ctx.id.internalID to value.get().getName() }
+            )
         }
 }

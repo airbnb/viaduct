@@ -1897,12 +1897,11 @@ class DeferredExtensionsTest {
 
         @Test
         fun `thenApply slow path rethrows CompletionHandlerException`(): Unit =
-            runBlocking {
+            runBlocking<Unit> {
                 val src = completableDeferred<Int>()
                 src.thenApply { throw CompletionHandlerException("boom", Error("cause")) }
 
                 assertThrows<CompletionHandlerException> { src.complete(1) }
-                Unit
             }
 
         @Test
@@ -1917,7 +1916,7 @@ class DeferredExtensionsTest {
 
         @Test
         fun `thenCompose nested completion handler Error surfaces as CompletionHandlerException`(): Unit =
-            runBlocking {
+            runBlocking<Unit> {
                 val outer = completableDeferred<Int>()
                 outer.thenCompose { _ ->
                     val inner = completableDeferred<Int>()
@@ -1926,7 +1925,6 @@ class DeferredExtensionsTest {
                     inner.thenCompose { completedDeferred(it + 1) }
                 }
                 assertThrows<CompletionHandlerException> { outer.complete(1) }
-                Unit
             }
     }
 }

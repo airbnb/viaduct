@@ -1,3 +1,5 @@
+@file:Suppress("DEPRECATION")
+
 package viaduct.engine.runtime.execution
 
 import graphql.execution.instrumentation.InstrumentationContext
@@ -7,17 +9,26 @@ import graphql.execution.instrumentation.parameters.InstrumentationFieldFetchPar
 import graphql.schema.DataFetcher
 import java.util.Collections
 import java.util.IdentityHashMap
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.CoroutineContext
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.future.await
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -27,12 +38,23 @@ import org.junit.jupiter.api.Test
 import viaduct.dataloader.NextTickDispatcher
 import viaduct.engine.api.instrumentation.IViaductInstrumentation
 import viaduct.engine.api.instrumentation.ViaductInstrumentationBase
+import viaduct.engine.api.mocks.EngineTestModule
+import viaduct.engine.api.mocks.MockExecutorCodeInjector
+import viaduct.engine.api.mocks.createEngineObjectData
+import viaduct.engine.api.spi.CoroutineInterop
 import viaduct.engine.runtime.execution.ExecutionTestHelpers.createExecutionInput
 import viaduct.engine.runtime.execution.ExecutionTestHelpers.createSchema
 import viaduct.engine.runtime.execution.ExecutionTestHelpers.createViaductGraphQL
 import viaduct.engine.runtime.execution.ExecutionTestHelpers.executeQuery
 import viaduct.engine.runtime.execution.ExecutionTestHelpers.runExecutionTest
+import viaduct.graphql.test.assertJson
+import viaduct.service.api.ExecutionInput
+import viaduct.service.api.SchemaId
+import viaduct.service.api.spi.FlagManager
+import viaduct.service.runtime.SchemaConfiguration
+import viaduct.service.runtime.StandardViaduct
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class NestedTraversalSchedulingTest {
     @Test
     fun `queued descendants do not delay the parent fetch or a ready sibling`() {
@@ -205,6 +227,119 @@ class NestedTraversalSchedulingTest {
             }
         }
     }
+
+    @Test
+    fun `next mutation waits for a job the previous mutation resolver launched`() =
+        runTest(timeout = 10.seconds) {
+            val launchedJobStarted = CompletableDeferred<Unit>()
+            val finishLaunchedJob = CompletableDeferred<Unit>()
+            val secondMutationStarted = CompletableDeferred<Unit>()
+            val module = EngineTestModule("extend type Mutation { first: Int @resolver, second: Int @resolver }") {
+                fieldWithValue("Query" to "_", null)
+                field("Mutation" to "first") {
+                    resolver {
+                        fn { _, _, _, _, _ ->
+                            CoroutineScope(currentCoroutineContext()).launch {
+                                launchedJobStarted.complete(Unit)
+                                finishLaunchedJob.await()
+                            }
+                            1
+                        }
+                    }
+                }
+                field("Mutation" to "second") {
+                    resolver {
+                        fn { _, _, _, _, _ ->
+                            secondMutationStarted.complete(Unit)
+                            2
+                        }
+                    }
+                }
+            }
+            val result = backgroundScope.async {
+                module.engine1Viaduct(StandardTestDispatcher(testScheduler))
+                    .execute(ExecutionInput.create("mutation { first second }"), SchemaId.Base)
+            }
+
+            launchedJobStarted.await()
+            runCurrent()
+            try {
+                assertFalse(secondMutationStarted.isCompleted)
+            } finally {
+                finishLaunchedJob.complete(Unit)
+            }
+            result.await().assertJson("{data: {first: 1, second: 2}}")
+        }
+
+    @Test
+    fun `next mutation starts while a job the previous payload batch resolver launched is still running`() {
+        lateinit var launchedJob: Job
+        val firstBatchSize = CompletableDeferred<Int>()
+        val finishLaunchedJob = CompletableDeferred<Unit>()
+        val launchedJobRunningAtSecondMutation = CompletableDeferred<Boolean>()
+        val module = EngineTestModule(
+            """
+            extend type Mutation { update(version: Int!): [Item!]! @resolver }
+            type Item { key: Int!, version: Int @resolver }
+            """.trimIndent(),
+        ) {
+            fieldWithValue("Query" to "_", null)
+            field("Mutation" to "update") {
+                resolver {
+                    fn { arguments, _, _, _, _ ->
+                        if (arguments["version"] == 2) launchedJobRunningAtSecondMutation.complete(launchedJob.isActive)
+                        listOf(1, 2).map { key -> createEngineObjectData("Item", mapOf("key" to key)) }
+                    }
+                }
+            }
+            field("Item" to "version") {
+                resolver {
+                    objectSelections("key")
+                    fn { selectors, _ ->
+                        if (firstBatchSize.complete(selectors.size)) {
+                            launchedJob = CoroutineScope(currentCoroutineContext()).launch { finishLaunchedJob.await() }
+                        }
+                        selectors.associateWith { Result.success(7) }
+                    }
+                }
+            }
+        }
+
+        runExecutionTest<Unit> {
+            withTimeout(10_000) {
+                val result = async {
+                    module.engine1Viaduct().execute(
+                        ExecutionInput.create("mutation { first: update(version: 1) { version } second: update(version: 2) { version } }"),
+                        SchemaId.Base,
+                    )
+                }
+                try {
+                    assertTrue(launchedJobRunningAtSecondMutation.await())
+                } finally {
+                    finishLaunchedJob.complete(Unit)
+                }
+                assertEquals(2, firstBatchSize.await())
+                result.await().assertJson("{data: {first: [{version: 7}, {version: 7}], second: [{version: 7}, {version: 7}]}}")
+            }
+        }
+    }
+
+    private fun EngineTestModule.engine1Viaduct(dispatcher: CoroutineDispatcher? = null): StandardViaduct =
+        StandardViaduct.Builder()
+            .withSchemaConfiguration(SchemaConfiguration.fromSchema(fullSchema))
+            .withTenantModuleInjectorFactory(MockExecutorCodeInjector(mockExecutorRegistry))
+            .withExecutorRegistryConfigSources(listOf(toModuleConfigSource()))
+            .withFlagManager(FlagManager.Disabled)
+            .let { builder ->
+                if (dispatcher == null) return@let builder
+                builder.withCoroutineInterop(object : CoroutineInterop by DefaultCoroutineInterop {
+                    override fun <T> enterThreadLocalCoroutineContext(
+                        callerContext: CoroutineContext,
+                        block: suspend CoroutineScope.() -> T,
+                    ): CompletableFuture<T> = DefaultCoroutineInterop.enterThreadLocalCoroutineContext(callerContext) { withContext(dispatcher, block) }
+                })
+            }
+            .build()
 
     @Test
     fun `request cancellation reaches a pending nested descendant`() {
