@@ -3,6 +3,7 @@ package viaduct.engine.runtime2.resolution
 import kotlin.math.exp
 import kotlin.math.ln
 import kotlin.random.Random
+import kotlin.time.Duration.Companion.minutes
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -57,7 +58,8 @@ class SavedSuiteCoverageExperimentTest : CorrectResolutionPostTestPolicy, Resolu
         ],
     )
     fun `saved ARB profiles contain the new feature obligations`(definition: ResolverTestSuiteDefinition): Unit =
-        runTest {
+        // The selected type-checker suite replays about 500 cases, past runTest's one-minute default.
+        runTest(timeout = 5.minutes) {
             val measurement = measureSavedSuiteCoverage(ResolverTestSuite.load(definition))
             val metrics = measurement.report().metrics.associate { it.id to it.support }
             val requiredObligations = when (definition) {
