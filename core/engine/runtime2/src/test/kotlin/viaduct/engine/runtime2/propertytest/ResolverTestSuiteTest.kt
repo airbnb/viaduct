@@ -289,7 +289,7 @@ class ResolverTestSuiteTest {
     fun `a stored suite derives from its definition's pool until a batch is dropped or a generation added`(): Unit =
         runBlocking {
             val definition = ResolverTestSuiteDefinition.EMPTY_OBJECT_FRAGMENT
-            val stored = generatedSuite(definition, schemas = definition.counts.schemas)
+            val stored = generatedSuite(definition, schemas = definition.counts.schemas).retainingDefinitionBatches()
             val counts = TestCaseCount(schemas = 1, queriesPerSchema = 2)
             val generation = ResolverTestSuiteGeneration(stored.nextGenerationId(), 7L, counts, GeneratorConfigData.from(definition.id, definition.config))
 
@@ -384,7 +384,7 @@ class ResolverTestSuiteTest {
             ResolverTestSuiteMaterializer.main(arrayOf(root.toString(), "--regenerate", definition.id))
 
             val regenerated = ResolverTestSuite.fromEntries(definition, readResolverTestSuiteArchive(Files.readAllBytes(root.resolve(suiteArchiveResource(definition.id)))))
-            assertEquals(definition.counts.schemas, regenerated.batches.size)
+            assertEquals(definition.retainedBatches.size.takeIf { it > 0 } ?: definition.counts.schemas, regenerated.batches.size)
             assertEquals(listOf(ResolverTestSuiteGeneration.of(definition, FIRST_GENERATION_ID)), regenerated.generations)
         }
 

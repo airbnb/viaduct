@@ -91,6 +91,12 @@ enum class ResolverTestSuiteDefinition(
 ) {
     EMPTY_OBJECT_FRAGMENT(
         id = "empty-object-fragment",
+        counts = COVERAGE_POOL_COUNTS,
+        retainedBatches = EMPTY_OBJECT_FRAGMENT_RETAINED_BATCHES,
+        selectionAttributePrefixes = listOf("binding_sources:"),
+        selectionMinimumCases = 5,
+        selectionMinimumBatches = 15,
+        selectionMinimumCombinationCases = 2,
         config =
             Config.default +
                 (NodeResolversEnabled to false) +
@@ -100,6 +106,12 @@ enum class ResolverTestSuiteDefinition(
     ),
     ROOT_FIELD_REFERENCE(
         id = "root-field-reference",
+        counts = COVERAGE_POOL_COUNTS,
+        retainedBatches = ROOT_FIELD_REFERENCE_RETAINED_BATCHES,
+        selectionAttributePrefixes = listOf("binding_sources:"),
+        selectionMinimumCases = 5,
+        selectionMinimumBatches = 15,
+        selectionMinimumCombinationCases = 2,
         config =
             Config.default +
                 (NodeResolversEnabled to false) +
@@ -112,6 +124,12 @@ enum class ResolverTestSuiteDefinition(
     ),
     SOMETIMES_PASSIVE(
         id = "sometimes-passive",
+        counts = COVERAGE_POOL_COUNTS,
+        retainedBatches = SOMETIMES_PASSIVE_RETAINED_BATCHES,
+        selectionAttributePrefixes = listOf("binding_sources:"),
+        selectionMinimumCases = 5,
+        selectionMinimumBatches = 15,
+        selectionMinimumCombinationCases = 2,
         config =
             Config.default +
                 (FieldArgumentWeight to 0.0) +
@@ -124,6 +142,12 @@ enum class ResolverTestSuiteDefinition(
     ),
     NODE(
         id = "node",
+        counts = COVERAGE_POOL_COUNTS,
+        retainedBatches = NODE_RETAINED_BATCHES,
+        selectionAttributePrefixes = listOf("binding_sources:"),
+        selectionMinimumCases = 5,
+        selectionMinimumBatches = 15,
+        selectionMinimumCombinationCases = 2,
         config =
             Config.default +
                 (FieldArgumentWeight to 1.0) +
@@ -136,6 +160,12 @@ enum class ResolverTestSuiteDefinition(
     ),
     SELECTIVE_NODE(
         id = "selective-node",
+        counts = COVERAGE_POOL_COUNTS,
+        retainedBatches = SELECTIVE_NODE_RETAINED_BATCHES,
+        selectionAttributePrefixes = listOf("binding_sources:"),
+        selectionMinimumCases = 5,
+        selectionMinimumBatches = 15,
+        selectionMinimumCombinationCases = 2,
         config =
             Config.default +
                 (FieldArgumentWeight to 1.0) +
@@ -177,6 +207,12 @@ enum class ResolverTestSuiteDefinition(
     ),
     QUERY_FRAGMENT(
         id = "query-fragment",
+        counts = COVERAGE_POOL_COUNTS,
+        retainedBatches = QUERY_FRAGMENT_RETAINED_BATCHES,
+        selectionAttributePrefixes = listOf("binding_sources:"),
+        selectionMinimumCases = 5,
+        selectionMinimumBatches = 15,
+        selectionMinimumCombinationCases = 2,
         config = QUERY_FRAGMENT_CONFIG,
     ),
     RESOLUTION_QUERY_FRAGMENT(
@@ -196,6 +232,12 @@ enum class ResolverTestSuiteDefinition(
     ),
     OBJECT_FRAGMENT_FROM_ARGUMENT(
         id = "object-fragment-from-argument",
+        counts = COVERAGE_POOL_COUNTS,
+        retainedBatches = OBJECT_FRAGMENT_FROM_ARGUMENT_RETAINED_BATCHES,
+        selectionAttributePrefixes = listOf("binding_sources:"),
+        selectionMinimumCases = 5,
+        selectionMinimumBatches = 15,
+        selectionMinimumCombinationCases = 2,
         config = FROM_ARGUMENT_CONFIG,
     ),
     RESOLUTION_OBJECT_FRAGMENT_FROM_ARGUMENT(
@@ -286,7 +328,12 @@ enum class ResolverTestSuiteDefinition(
     ),
     FEATURE_INTERACTION(
         id = "feature-interaction",
-        counts = FEATURE_INTERACTION_PROFILE_COUNTS,
+        counts = COVERAGE_POOL_COUNTS,
+        retainedBatches = FEATURE_INTERACTION_RETAINED_BATCHES,
+        selectionAttributePrefixes = listOf("binding_sources:"),
+        selectionMinimumCases = 5,
+        selectionMinimumBatches = 15,
+        selectionMinimumCombinationCases = 2,
         config = FEATURE_INTERACTION_CONFIG,
     ),
     RESOLUTION_FEATURE_INTERACTION(
@@ -427,8 +474,13 @@ enum class ResolverTestSuiteDefinition(
     ),
     CONSTRUCTION_WITNESS(
         id = "construction-witness",
+        counts = COVERAGE_POOL_COUNTS,
+        retainedBatches = CONSTRUCTION_WITNESS_RETAINED_BATCHES,
+        selectionAttributePrefixes = listOf("binding_sources:"),
+        selectionMinimumCases = 5,
+        selectionMinimumBatches = 15,
+        selectionMinimumCombinationCases = 2,
         seed = 1L,
-        counts = TestCaseCount(schemas = 24, queriesPerSchema = 4),
         config =
             Config.default +
                 (SchemaObjectCount to 4..6) +
@@ -443,8 +495,13 @@ enum class ResolverTestSuiteDefinition(
     ),
     LIST_PASSIVE_DEEPENING(
         id = "list-passive-deepening",
+        counts = COVERAGE_POOL_COUNTS,
+        retainedBatches = LIST_PASSIVE_DEEPENING_RETAINED_BATCHES,
+        selectionAttributePrefixes = listOf("binding_sources:"),
+        selectionMinimumCases = 5,
+        selectionMinimumBatches = 15,
+        selectionMinimumCombinationCases = 2,
         seed = 817_206L,
-        counts = TestCaseCount(schemas = 24, queriesPerSchema = 4),
         config =
             Config.default +
                 (SchemaObjectCount to 4..6) +
@@ -644,6 +701,271 @@ private val SELECTION_POOL_COUNTS = GENERATED_PROFILE_COUNTS.copy(schemas = 500)
 private val COVERAGE_POOL_COUNTS = GENERATED_PROFILE_COUNTS.copy(schemas = 200)
 
 private val PROPERTY_TEST_BENCHMARK_RUN = ResolutionBroadStressCampaign.round(46).run(ResolutionBroadStressProfile.SYMBOLIC_IDENTITY)
+
+// StoredSuiteSelectionExperimentTest's iterative removal kept these from a 200-schema pool to keep vector D0 high while meeting every coverage goal.
+private val CONSTRUCTION_WITNESS_RETAINED_BATCHES =
+    listOf(
+        "b010",
+        "b012",
+        "b018",
+        "b022",
+        "b027",
+        "b054",
+        "b057",
+        "b074",
+        "b075",
+        "b081",
+        "b103",
+        "b110",
+        "b118",
+        "b120",
+        "b144",
+        "b150",
+        "b151",
+        "b153",
+        "b161",
+        "b173",
+        "b189",
+        "b191",
+        "b200",
+    )
+
+// StoredSuiteSelectionExperimentTest's iterative removal kept these from a 200-schema pool to keep vector D0 high while meeting every coverage goal.
+private val LIST_PASSIVE_DEEPENING_RETAINED_BATCHES =
+    listOf(
+        "b027",
+        "b074",
+        "b131",
+        "b187",
+        "b188",
+        "b189",
+        "b191",
+        "b192",
+        "b193",
+        "b194",
+        "b195",
+        "b196",
+        "b197",
+        "b198",
+        "b199",
+        "b200",
+    )
+
+// StoredSuiteSelectionExperimentTest's iterative removal kept these from a 200-schema pool to keep vector D0 high while meeting every coverage goal.
+private val EMPTY_OBJECT_FRAGMENT_RETAINED_BATCHES =
+    listOf(
+        "b017",
+        "b057",
+        "b064",
+        "b065",
+        "b066",
+        "b067",
+        "b079",
+        "b089",
+        "b104",
+        "b107",
+        "b124",
+        "b125",
+        "b127",
+        "b150",
+        "b153",
+        "b154",
+        "b164",
+        "b179",
+        "b181",
+        "b192",
+    )
+
+// StoredSuiteSelectionExperimentTest's iterative removal kept these from a 200-schema pool to keep vector D0 high while meeting every coverage goal.
+private val SOMETIMES_PASSIVE_RETAINED_BATCHES =
+    listOf(
+        "b004",
+        "b008",
+        "b013",
+        "b040",
+        "b044",
+        "b067",
+        "b081",
+        "b085",
+        "b086",
+        "b089",
+        "b119",
+        "b131",
+        "b137",
+        "b170",
+        "b172",
+        "b174",
+        "b178",
+        "b181",
+        "b184",
+        "b197",
+    )
+
+// StoredSuiteSelectionExperimentTest's iterative removal kept these from a 200-schema pool to keep vector D0 high while meeting every coverage goal.
+private val ROOT_FIELD_REFERENCE_RETAINED_BATCHES =
+    listOf(
+        "b044",
+        "b054",
+        "b067",
+        "b075",
+        "b083",
+        "b108",
+        "b111",
+        "b117",
+        "b131",
+        "b138",
+        "b140",
+        "b157",
+        "b164",
+        "b181",
+        "b195",
+    )
+
+// StoredSuiteSelectionExperimentTest's iterative removal kept these from a 200-schema pool to keep vector D0 high while meeting every coverage goal.
+private val NODE_RETAINED_BATCHES =
+    listOf(
+        "b024",
+        "b027",
+        "b048",
+        "b057",
+        "b060",
+        "b065",
+        "b083",
+        "b087",
+        "b108",
+        "b116",
+        "b146",
+        "b155",
+        "b159",
+        "b180",
+        "b186",
+        "b191",
+        "b199",
+    )
+
+// StoredSuiteSelectionExperimentTest's iterative removal kept these from a 200-schema pool to keep vector D0 high while meeting every coverage goal.
+private val SELECTIVE_NODE_RETAINED_BATCHES =
+    listOf(
+        "b024",
+        "b027",
+        "b048",
+        "b057",
+        "b060",
+        "b065",
+        "b083",
+        "b087",
+        "b108",
+        "b116",
+        "b146",
+        "b155",
+        "b159",
+        "b180",
+        "b186",
+        "b191",
+        "b199",
+    )
+
+// StoredSuiteSelectionExperimentTest's iterative removal kept these from a 200-schema pool to keep vector D0 high while meeting every coverage goal.
+private val QUERY_FRAGMENT_RETAINED_BATCHES =
+    listOf(
+        "b007",
+        "b014",
+        "b027",
+        "b042",
+        "b054",
+        "b058",
+        "b060",
+        "b068",
+        "b070",
+        "b073",
+        "b085",
+        "b097",
+        "b101",
+        "b120",
+        "b126",
+        "b129",
+        "b134",
+        "b152",
+        "b160",
+        "b171",
+        "b175",
+        "b179",
+        "b181",
+        "b183",
+        "b190",
+        "b191",
+    )
+
+// StoredSuiteSelectionExperimentTest's iterative removal kept these from a 200-schema pool to keep vector D0 high while meeting every coverage goal.
+private val OBJECT_FRAGMENT_FROM_ARGUMENT_RETAINED_BATCHES =
+    listOf(
+        "b008",
+        "b012",
+        "b017",
+        "b018",
+        "b030",
+        "b051",
+        "b065",
+        "b067",
+        "b081",
+        "b087",
+        "b089",
+        "b094",
+        "b095",
+        "b098",
+        "b101",
+        "b106",
+        "b110",
+        "b111",
+        "b113",
+        "b117",
+        "b118",
+        "b127",
+        "b129",
+        "b131",
+        "b138",
+        "b141",
+        "b151",
+        "b152",
+        "b160",
+        "b162",
+        "b166",
+        "b170",
+        "b190",
+        "b194",
+        "b198",
+        "b199",
+    )
+
+// StoredSuiteSelectionExperimentTest's iterative removal kept these from a 200-schema pool to keep vector D0 high while meeting every coverage goal.
+private val FEATURE_INTERACTION_RETAINED_BATCHES =
+    listOf(
+        "b008",
+        "b024",
+        "b025",
+        "b033",
+        "b035",
+        "b043",
+        "b046",
+        "b064",
+        "b066",
+        "b092",
+        "b113",
+        "b123",
+        "b130",
+        "b143",
+        "b152",
+        "b153",
+        "b154",
+        "b161",
+        "b170",
+        "b171",
+        "b187",
+        "b188",
+        "b189",
+        "b192",
+        "b198",
+    )
 
 // StoredSuiteSelectionExperimentTest chose these to keep every pool obligation combination.
 private val PROPERTY_TEST_BENCHMARK_RETAINED_BATCHES =
