@@ -84,17 +84,28 @@ class AccessCheckExecutionContractTest : AccessCheckExecutionContract, Engine1Qu
     @EnumSource(CheckerInputSource::class)
     fun `parent denial does not strand a late checker read of a selective object`(inputSource: CheckerInputSource) {
         val checkerRead = AtomicReference<Int>()
+        val parentRelease = CompletableDeferred<Unit>()
         EngineTestModule(
             """
-            extend type Query { parent: Parent, lookup: Details }
+            extend type Query { parent: Parent, releaseParent: Boolean, lookup: Details }
             type Parent { label: String, details: Details }
             type Details { status: Int }
             """.trimIndent(),
         ) {
             val detailsType = schema.schema.getObjectType("Details")
+            val parentType = schema.schema.getObjectType("Parent")
             field("Query" to "parent") {
-                value(createEngineObjectData(schema.schema.getObjectType("Parent"), mapOf("label" to "value")))
+                // Resolving only after a later sibling starts keeps Parent.label's checker out of the query job, which the details resolver joins.
+                resolver {
+                    fn { _, _, _, _, _ ->
+                        parentRelease.await()
+                        createEngineObjectData(parentType, mapOf("label" to "value"))
+                    }
+                }
                 checker { fn { _, _ -> noAccess("parent denied") } }
+            }
+            field("Query" to "releaseParent") {
+                resolver { fn { _, _, _, _, _ -> parentRelease.complete(Unit) } }
             }
             field("Parent" to "label") {
                 checker {
@@ -129,9 +140,9 @@ class AccessCheckExecutionContractTest : AccessCheckExecutionContract, Engine1Qu
                 fieldSelectivityProvider = { it == ("Parent" to "details") || it == ("Query" to "lookup") },
             ),
         ) {
-            val result = runQueryWithin("{ parent { label } }", timeoutMillis = 5_000)
+            val result = runQueryWithin("{ parent { label } releaseParent }", timeoutMillis = 5_000)
 
-            assertEquals(mapOf("parent" to null), result.toSpecification()["data"])
+            assertEquals(mapOf("parent" to null, "releaseParent" to true), result.toSpecification()["data"])
             val error = result.errors.single()
             assertEquals(listOf("parent"), error.path)
             assertTrue(error.message.contains("parent denied"))
