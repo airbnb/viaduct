@@ -94,7 +94,7 @@ runs:
     - name: Retry rate-limited dependency requests
       shell: bash
       run: |
-        # Gradle gives up on a Maven Central 429 after three attempts within about 3 s.
+        # Internal Gradle property; the default of 3 attempts backs off only 3 s in total.
         user_home="${GRADLE_USER_HOME:-$HOME/.gradle}"
         mkdir -p "$user_home"
         echo "systemProp.org.gradle.internal.repository.max.tentatives=8" >> "$user_home/gradle.properties"
