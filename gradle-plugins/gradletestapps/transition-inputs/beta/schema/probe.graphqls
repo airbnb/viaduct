@@ -1,0 +1,2 @@
+extend type Query { probeJava: String @resolver }
+type ProbeTypeJava { value: String }
