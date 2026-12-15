@@ -180,6 +180,11 @@ val demoappsStandaloneTest by tasks.registering {
                 )
             }
 
+            execOperations.exec {
+                commandLine("python3", layout.projectDirectory.file("_infra/scripts/check_plugin_markers.py").asFile.absolutePath,
+                    mavenLocalRepo.absolutePath, layout.projectDirectory.file("VERSION").asFile.readText().trim())
+            }
+
             for (demoapp in demoappsStandaloneList) {
                 logger.lifecycle("Testing demoapp '$demoapp' standalone against the isolated Maven local repo")
 

@@ -76,7 +76,9 @@ jobs:
         shell: bash
 
       - name: Publish to Maven Local
-        run: ./gradlew publishToMavenLocal -PpublishMinimal --no-daemon
+        run: |
+          ./gradlew publishToMavenLocal -PpublishMinimal --no-daemon
+          python3 _infra/scripts/check_plugin_markers.py ~/.m2/repository "$(cat VERSION)"
         shell: bash
 
       - name: Upload Maven Local repository
@@ -86,6 +88,31 @@ jobs:
           path: ~/.m2/repository
           compression-level: 0
           retention-days: 1
+
+  published-plugin-rebuilds:
+    needs: publish-to-maven-local
+    runs-on: ubuntu-latest
+    name: Published Plugin Rebuild Checks (Linux, Java 17)
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: ./.github/actions/setup-build
+        with:
+          java-version: '17'
+          cache-read-only: 'true'
+          cache-demoapp-distributions: 'true'
+
+      - name: Download Maven Local repository
+        uses: actions/download-artifact@v7
+        with:
+          name: maven-local-repo
+          path: ~/.m2/repository
+
+      - name: Check isolated-project rebuilds
+        run: |
+          python3 _infra/scripts/test_demoapp.py demoapps/cli-starter ~/.m2/repository --no-daemon
+          python3 _infra/scripts/test_demoapp.py demoapps/starwars-java ~/.m2/repository --no-daemon
+        shell: bash
 
   test-starters:
     needs: publish-to-maven-local
