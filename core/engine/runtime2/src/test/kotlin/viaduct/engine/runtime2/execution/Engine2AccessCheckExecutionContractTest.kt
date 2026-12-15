@@ -18,8 +18,6 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
-import org.junit.jupiter.params.ParameterizedTest
-import org.junit.jupiter.params.provider.ValueSource
 import viaduct.engine.api.CheckerResult
 import viaduct.engine.api.EngineExecutionContext
 import viaduct.engine.api.EngineObjectData
@@ -43,15 +41,13 @@ import viaduct.service.runtime.StandardViaduct
 
 @ExperimentalCoroutinesApi
 class Engine2AccessCheckExecutionContractTest : AccessCheckExecutionContract, Engine2QueryExecutionContract {
-    @ParameterizedTest(name = "ENGINE2_BATCHING={0}")
-    @ValueSource(booleans = [false, true])
-    fun `the second mutation checker sees the first mutation's write`(batchingEnabled: Boolean): Unit =
+    @Test
+    fun `the second mutation checker sees the first mutation's write`(): Unit =
         runTest(timeout = 10.seconds) {
             var productVersion = 7
             val versionsSeenByCheckers = mutableListOf<Int>()
 
             val viaduct = runtime2WithVersionedProduct(
-                batchingEnabled = batchingEnabled,
                 dispatcher = StandardTestDispatcher(testScheduler),
                 productId = "p1",
                 resolveProductVersion = { productVersion },
@@ -501,7 +497,6 @@ class Engine2AccessCheckExecutionContractTest : AccessCheckExecutionContract, En
         }
 
     private fun runtime2WithVersionedProduct(
-        batchingEnabled: Boolean,
         dispatcher: CoroutineDispatcher,
         productId: String,
         resolveProductVersion: () -> Int,
@@ -545,7 +540,7 @@ class Engine2AccessCheckExecutionContractTest : AccessCheckExecutionContract, En
                 }
                 resolver { fn { _, _, _, _, _ -> incrementVersion() } }
             }
-        }.engine2Viaduct(dispatcher, batchingEnabled)
+        }.engine2Viaduct(dispatcher)
 
     private suspend fun EngineExecutionContext.queryProductVersion(): Int {
         val query = engineSelectionSetFactory.engineSelectionSet("Query", "product { version }", emptyMap())
@@ -568,10 +563,7 @@ class Engine2AccessCheckExecutionContractTest : AccessCheckExecutionContract, En
         }
     }
 
-    private fun EngineTestModule.engine2Viaduct(
-        dispatcher: CoroutineDispatcher,
-        batchingEnabled: Boolean = false,
-    ): StandardViaduct =
+    private fun EngineTestModule.engine2Viaduct(dispatcher: CoroutineDispatcher): StandardViaduct =
         StandardViaduct.Builder()
             .withSchemaConfiguration(SchemaConfiguration.fromSchema(fullSchema))
             .withTenantModuleInjectorFactory(MockExecutorCodeInjector(mockExecutorRegistry))
@@ -579,9 +571,7 @@ class Engine2AccessCheckExecutionContractTest : AccessCheckExecutionContract, En
             .withCheckerExecutorFactory(MockCheckerExecutorFactory(checkerExecutors, typeCheckerExecutors))
             .withLenientResolverValidation()
             .withFlagManager(object : FlagManager {
-                override fun isEnabled(flag: FlagManager.Flag): Boolean =
-                    flag == FlagManager.Flags.ENGINE2_ENABLED ||
-                        (flag == FlagManager.Flags.ENGINE2_BATCHING && batchingEnabled)
+                override fun isEnabled(flag: FlagManager.Flag): Boolean = flag == FlagManager.Flags.ENGINE2_ENABLED
             })
             .withCoroutineInterop(object : CoroutineInterop by DefaultCoroutineInterop {
                 override fun <T> enterThreadLocalCoroutineContext(

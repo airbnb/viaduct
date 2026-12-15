@@ -91,20 +91,20 @@ class Engine2FieldBatchingTest {
             }
         }
 
-        module.withBatchedEngine { service ->
+        module.withRuntime2 { service ->
             service.executeQuery("{ outer }").assertJson("""{data: {outer: 30}}""")
         }
         assertEquals(listOf(1, 2), resolvedKeys.sorted())
     }
 
     @Test
-    fun `unhandled child failure stops other request work with batching off`() {
+    fun `unhandled child failure stops other request work`() {
         val fail = CompletableDeferred<Unit>()
         val slowStarted = CompletableDeferred<Unit>()
         val slowStopped = CompletableDeferred<Unit>()
         val module = requestWithUnhandledChildFailure(fail, slowStarted, slowStopped)
 
-        module.withEngine(batchingEnabled = false) { service ->
+        module.withRuntime2 { service ->
             supervisorScope {
                 val response = async { service.executeQuery("{ broken slow }") }
                 slowStarted.await()
@@ -119,13 +119,13 @@ class Engine2FieldBatchingTest {
     }
 
     @Test
-    fun `unhandled deferred child failure terminates the stream with batching off`() {
+    fun `unhandled deferred child failure terminates the stream`() {
         val fail = CompletableDeferred<Unit>()
         val slowStarted = CompletableDeferred<Unit>()
         val slowStopped = CompletableDeferred<Unit>()
         val module = requestWithUnhandledChildFailure(fail, slowStarted, slowStopped)
 
-        module.withEngine(batchingEnabled = false) { service ->
+        module.withRuntime2 { service ->
             val initial = service.executeIncrementally("{ fast ... @defer { broken slow } }")
             assertEquals(mapOf("fast" to 7), initial.getData())
             val subscription = initial.subscribeToNextPayload()
@@ -174,8 +174,9 @@ class Engine2FieldBatchingTest {
         }
     }
 
-    @Test
-    fun `enabled batching supports an IO resolver dispatcher`() {
+    @ParameterizedTest(name = "unconfined={0}")
+    @ValueSource(booleans = [false, true])
+    fun `field batching works with IO and unconfined resolver contexts`(unconfined: Boolean) {
         val module = EngineTestModule("extend type Query { value: String @resolver }") {
             field("Query" to "value") {
                 resolverExecutor {
@@ -191,25 +192,22 @@ class Engine2FieldBatchingTest {
                 block: suspend CoroutineScope.() -> T,
             ): CompletableFuture<T> =
                 DefaultCoroutineInterop.enterThreadLocalCoroutineContext(callerContext) {
-                    withContext(Dispatchers.IO, block)
+                    val dispatcher = if (unconfined) Dispatchers.Unconfined else Dispatchers.IO
+                    withContext(dispatcher, block)
                 }
         }
         module.runStandardViaductFeatureTest(
             engine2Enabled = true,
             engineConfig = EngineConfiguration.featureTestDefault.copy(
                 coroutineInterop = interop,
-                flagManager = object : FlagManager {
-                    override fun isEnabled(flag: FlagManager.Flag): Boolean = flag == FlagManager.Flags.ENGINE2_BATCHING
-                },
             ),
         ) {
             runQueryWithin("{ value }").assertJson("""{data: {value: "resolved"}}""")
         }
     }
 
-    @ParameterizedTest(name = "ENGINE2_BATCHING={0}")
-    @ValueSource(booleans = [false, true])
-    fun `service batching flag preserves item demand and reports batch rounds`(batchingEnabled: Boolean) {
+    @Test
+    fun `field batching preserves item demand and reports batch rounds`() {
         val calls = mutableListOf<List<Pair<Int, Set<String>>>>()
         val module = EngineTestModule(
             """
@@ -243,9 +241,6 @@ class Engine2FieldBatchingTest {
             }
         }
         val defaults = EngineConfiguration.featureTestDefault
-        val flags = object : FlagManager by defaults.flagManager {
-            override fun isEnabled(flag: FlagManager.Flag): Boolean = if (flag == FlagManager.Flags.ENGINE2_BATCHING) batchingEnabled else defaults.flagManager.isEnabled(flag)
-        }
 
         Executors.newSingleThreadExecutor().asCoroutineDispatcher().use { dispatcher ->
             val serviceOwner = Job()
@@ -262,7 +257,7 @@ class Engine2FieldBatchingTest {
             try {
                 module.runStandardViaductFeatureTest(
                     engine2Enabled = true,
-                    engineConfig = defaults.copy(flagManager = flags, coroutineInterop = interop),
+                    engineConfig = defaults.copy(coroutineInterop = interop),
                 ) {
                     runQueryWithin(
                         """
@@ -278,7 +273,7 @@ class Engine2FieldBatchingTest {
                     )
                 }
                 assertTrue(serviceDispatcher.flushCount > 0)
-                assertEquals(batchingEnabled, serviceDispatcher.batchRoundCount > 0, "Service metrics must include field batches")
+                assertTrue(serviceDispatcher.batchRoundCount > 0, "Service metrics must include field batches")
             } finally {
                 serviceOwner.cancel()
             }
@@ -288,11 +283,7 @@ class Engine2FieldBatchingTest {
             listOf(1 to setOf("url", "caption"), 2 to setOf("url")),
             calls.flatten().sortedBy { it.first },
         )
-        if (batchingEnabled) {
-            assertTrue(calls.any { it.size > 1 }, "Enabled batching must call the executor with multiple items: $calls")
-        } else {
-            assertTrue(calls.all { it.size == 1 }, "Disabled batching must call the executor with single items: $calls")
-        }
+        assertTrue(calls.any { it.size > 1 }, "Field batching must call the executor with multiple items: $calls")
     }
 
     @Test
@@ -315,7 +306,7 @@ class Engine2FieldBatchingTest {
             fieldWithValue("Query" to "healthy", "healthy")
         }
 
-        module.withBatchedEngine { service ->
+        module.withRuntime2 { service ->
             val result = service.executeQuery("{ first: value(key: 1) middle: value(key: 2) last: value(key: 3) healthy }")
 
             assertEquals(mapOf("first" to 10, "middle" to null, "last" to 30, "healthy" to "healthy"), result.getData())
@@ -344,7 +335,7 @@ class Engine2FieldBatchingTest {
             fieldWithValue("Query" to "healthy", "healthy")
         }
 
-        module.withBatchedEngine { service ->
+        module.withRuntime2 { service ->
             val result = service.executeQuery("{ first: broken(key: 1) second: broken(key: 2) healthy }")
 
             assertEquals(mapOf("first" to null, "second" to null, "healthy" to "healthy"), result.getData())
@@ -382,7 +373,7 @@ class Engine2FieldBatchingTest {
             }
         }
 
-        module.withBatchedEngine { service ->
+        module.withRuntime2 { service ->
             val result = service.executeQuery("{ first: value(key: 1) second: value(key: 2) }")
 
             assertTrue(result.errors.isEmpty(), result.errors.toString())
@@ -420,7 +411,7 @@ class Engine2FieldBatchingTest {
             }
         }
 
-        module.withBatchedEngine { service ->
+        module.withRuntime2 { service ->
             runBlocking {
                 withTimeout(5_000) {
                     val first = async {
@@ -464,7 +455,7 @@ class Engine2FieldBatchingTest {
             },
         )
 
-        module.withBatchedEngine { service ->
+        module.withRuntime2 { service ->
             val result = async {
                 service.executeQuery(
                     """mutation {
@@ -513,7 +504,7 @@ class Engine2FieldBatchingTest {
             },
         )
 
-        mutations.withBatchedEngine { viaduct ->
+        mutations.withRuntime2 { viaduct ->
             val response = async {
                 viaduct.executeQuery(
                     """
@@ -589,7 +580,7 @@ class Engine2FieldBatchingTest {
             }
         }
 
-        module.withBatchedEngine { service ->
+        module.withRuntime2 { service ->
             val initial = service.executeIncrementally("""{ fast ... @defer(label: "items") { items { value } } }""")
             assertTrue(initial.errors.isEmpty())
             assertEquals(mapOf("fast" to 7), initial.getData())
@@ -625,7 +616,7 @@ class Engine2FieldBatchingTest {
             }
         }
 
-        module.withBatchedEngine { service ->
+        module.withRuntime2 { service ->
             val initial = service.executeIncrementally("""{ fast ... @defer(label: "items") { items { value } } }""")
             assertTrue(initial.errors.isEmpty())
             assertEquals(mapOf("fast" to 7), initial.getData())
@@ -717,13 +708,7 @@ internal suspend fun IncrementalExecutionResult.subscribeToNextPayload(): Payloa
     return PayloadSubscription(next, completed, subscribed.await())
 }
 
-internal fun EngineTestModule.withBatchedEngine(
-    configure: StandardViaduct.Builder.() -> Unit = {},
-    block: suspend CoroutineScope.(StandardViaduct) -> Unit,
-) = withEngine(batchingEnabled = true, configure = configure, block = block)
-
-private fun EngineTestModule.withEngine(
-    batchingEnabled: Boolean,
+internal fun EngineTestModule.withRuntime2(
     configure: StandardViaduct.Builder.() -> Unit = {},
     block: suspend CoroutineScope.(StandardViaduct) -> Unit,
 ) {
@@ -740,7 +725,7 @@ private fun EngineTestModule.withEngine(
             .withExecutorRegistryConfigSources(listOf(toModuleConfigSource()))
             .withCoroutineInterop(interop)
             .withFlagManager(object : FlagManager {
-                override fun isEnabled(flag: FlagManager.Flag): Boolean = flag == FlagManager.Flags.ENGINE2_ENABLED || (batchingEnabled && flag == FlagManager.Flags.ENGINE2_BATCHING)
+                override fun isEnabled(flag: FlagManager.Flag): Boolean = flag == FlagManager.Flags.ENGINE2_ENABLED
             })
             .apply(configure)
             .build()

@@ -24,9 +24,6 @@ import viaduct.graphql.test.assertJson
 
 @ExperimentalCoroutinesApi
 interface BatchNodeResolverContract : QueryExecutionContract {
-    /** Whether ready lookups of one node type share a batch resolver call and its results. */
-    val sharesNodeBatches: Boolean get() = true
-
     companion object {
         val schemaSDL = """
             extend type Query {
@@ -194,7 +191,7 @@ interface BatchNodeResolverContract : QueryExecutionContract {
             runQuery("{ first: product(key: 1) { url } second: product(key: 2) { url } }")
                 .assertJson("""{"data": {"first": {"url": "shared-url"}, "second": {"url": "shared-url"}}}""")
         }
-        if (sharesNodeBatches) assertEquals(listOf("same-product"), calls.toList())
+        assertEquals(listOf("same-product"), calls.toList())
     }
 
     @Test
@@ -264,7 +261,7 @@ interface BatchNodeResolverContract : QueryExecutionContract {
             assertEquals(listOf(listOf("middle")), result.errors.map { it.path })
             assertTrue(result.errors.single().message.contains("node 2 failed"))
         }
-        if (sharesNodeBatches) assertTrue(calls.any { "2" in it && it.toSet().size > 1 }, "The failing node must belong to a shared call: $calls")
+        assertTrue(calls.any { "2" in it && it.toSet().size > 1 }, "The failing node must belong to a shared call: $calls")
     }
 
     @ParameterizedTest(name = "cancellation thrown by the resolver={0}")
@@ -298,7 +295,7 @@ interface BatchNodeResolverContract : QueryExecutionContract {
             assertEquals(2, result.errors.size)
             assertTrue(result.errors.all { it.message.contains(requireNotNull(failure.message)) })
         }
-        if (sharesNodeBatches) assertTrue(calls.any { it.toSet().size > 1 }, "The failure must originate in a shared call: $calls")
+        assertTrue(calls.any { it.toSet().size > 1 }, "The failure must originate in a shared call: $calls")
     }
 
     @Test
@@ -335,12 +332,10 @@ interface BatchNodeResolverContract : QueryExecutionContract {
         assertEquals(listOf("camp-kit", "compass", "lantern", "trail-kit"), resolverCalls.flatten().sorted())
         assertNotSame(kitExecutionHandles.getValue("trail-kit"), kitExecutionHandles.getValue("camp-kit"))
 
-        if (sharesNodeBatches) {
-            assertTrue(
-                resolverCalls.any { it.containsAll(listOf("trail-kit", "camp-kit")) },
-                "Both kit lookups should reach the resolver in one call",
-            )
-        }
+        assertTrue(
+            resolverCalls.any { it.containsAll(listOf("trail-kit", "camp-kit")) },
+            "Both kit lookups should reach the resolver in one call",
+        )
     }
 
     @ParameterizedTest(name = "selective={0}")
@@ -376,13 +371,11 @@ interface BatchNodeResolverContract : QueryExecutionContract {
                 .assertJson("""{data: {kit: {price: 18}, directCompass: {price: 18}}}""")
         }
 
-        if (sharesNodeBatches) {
-            val outerQueryBatch = setOf("trail-kit", "compass")
-            val innerQueryBatch = setOf("compass")
-            val actualBatchCounts = nodeBatches.groupingBy { it }.eachCount()
+        val outerQueryBatch = setOf("trail-kit", "compass")
+        val innerQueryBatch = setOf("compass")
+        val actualBatchCounts = nodeBatches.groupingBy { it }.eachCount()
 
-            assertEquals(mapOf(outerQueryBatch to 1, innerQueryBatch to 1), actualBatchCounts)
-        }
+        assertEquals(mapOf(outerQueryBatch to 1, innerQueryBatch to 1), actualBatchCounts)
     }
 
     @ParameterizedTest(name = "selective={0}")
@@ -478,12 +471,10 @@ interface BatchNodeResolverContract : QueryExecutionContract {
             )
         }
 
-        if (sharesNodeBatches) {
-            assertTrue(
-                nodeBatches.any { it.containsAll(listOf("trail-map", "compass")) },
-                "The wide lookup and the other product should reach the node resolver in one call",
-            )
-        }
+        assertTrue(
+            nodeBatches.any { it.containsAll(listOf("trail-map", "compass")) },
+            "The wide lookup and the other product should reach the node resolver in one call",
+        )
     }
 
     @Test
@@ -554,13 +545,11 @@ interface BatchNodeResolverContract : QueryExecutionContract {
             ).assertJson("""{data: {directNodeRead: 47, batchedNodeRead: 47}}""")
         }
 
-        if (sharesNodeBatches) {
-            assertEquals(
-                setOf(FieldValueSource.READ_NODE, FieldValueSource.RETURN_CONSTANT),
-                sourcesInEachBatch.first(),
-                "The node read and the value it depends on should be in the same field batch",
-            )
-        }
+        assertEquals(
+            setOf(FieldValueSource.READ_NODE, FieldValueSource.RETURN_CONSTANT),
+            sourcesInEachBatch.first(),
+            "The node read and the value it depends on should be in the same field batch",
+        )
     }
 
     @Test
@@ -597,10 +586,8 @@ interface BatchNodeResolverContract : QueryExecutionContract {
             second.assertJson("""{"data": {"one": {"label": "B-1"}, "two": {"label": "B-2"}}}""")
         }
         assertTrue(calls.all { call -> call.map { it.first }.toSet().size == 1 }, "Node tenant calls must contain one request: $calls")
-        if (sharesNodeBatches) {
-            assertTrue(calls.any { call -> call.size > 1 && call.all { it.first == "A" } }, "Request A must form a node batch: $calls")
-            assertTrue(calls.any { call -> call.size > 1 && call.all { it.first == "B" } }, "Request B must form a node batch: $calls")
-        }
+        assertTrue(calls.any { call -> call.size > 1 && call.all { it.first == "A" } }, "Request A must form a node batch: $calls")
+        assertTrue(calls.any { call -> call.size > 1 && call.all { it.first == "B" } }, "Request B must form a node batch: $calls")
     }
 
     private fun withProductNodeBatch(

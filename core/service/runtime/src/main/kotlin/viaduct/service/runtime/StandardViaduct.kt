@@ -346,7 +346,6 @@ class StandardViaduct
                             builder.flagManager ?: flagManager,
                             FlagManager.Flags.ENGINE2_ENABLED,
                             FlagManager.Flags.ENGINE2_PER_REQUEST,
-                            FlagManager.Flags.ENGINE2_BATCHING,
                         )
                     copy(
                         coroutineInterop = builder.coroutineInterop ?: coroutineInterop,

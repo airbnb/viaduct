@@ -58,9 +58,6 @@ interface OperationCancellationContract {
     /** Kinds of work the engine under test is known not to cancel; a runner that overrides this states why. */
     val sitesNotCancelled: Set<CancellationSite> get() = emptySet()
 
-    /** Whether the engine under test queues batched fields and dispatches them together once no other work is running. */
-    val queuesBatches: Boolean get() = true
-
     @Test
     fun `cancelling the calling coroutine stops an entered resolver and produces no result`() {
         val work = TenantWork()
@@ -293,7 +290,6 @@ interface OperationCancellationContract {
     @ParameterizedTest
     @ValueSource(booleans = [true, false])
     fun `a batch not yet dispatched when its operation is cancelled is never dispatched`(cancel: Boolean) {
-        assumeTrue(queuesBatches)
         val blockerEntered = CompletableDeferred<Unit>()
         val releaseBlocker = CountDownLatch(1)
         val batchEntered = CompletableDeferred<Unit>()
@@ -577,7 +573,7 @@ interface OperationCancellationContract {
         }
         runCancellationTest(module) { engine ->
             val result = engine.execute(input("{ items { x batched } sibling }"))
-            assertEquals(if (queuesBatches) listOf(3) else listOf(1, 1, 1), batchSizes.toList())
+            assertEquals(listOf(3), batchSizes.toList())
             assertEquals(
                 mapOf("items" to (1..3).map { mapOf("x" to it, "batched" to null) }, "sibling" to "sibling"),
                 result.getData<Map<String, Any?>>()
@@ -619,7 +615,7 @@ interface OperationCancellationContract {
         }
         runCancellationTest(module) { engine ->
             val result = engine.execute(input("{ widgets { x } sibling }"))
-            assertEquals(if (queuesBatches) listOf(3) else listOf(1, 1, 1), batchSizes.toList())
+            assertEquals(listOf(3), batchSizes.toList())
             assertEquals(
                 mapOf("widgets" to listOf(null, null, null), "sibling" to "sibling"),
                 result.getData<Map<String, Any?>>()

@@ -8,7 +8,6 @@ import graphql.execution.preparsed.PreparsedDocumentEntry
 import graphql.execution.preparsed.PreparsedDocumentProvider
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.Executors
-import kotlin.coroutines.ContinuationInterceptor
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CoroutineName
 import kotlinx.coroutines.CoroutineScope
@@ -85,7 +84,7 @@ class Engine2CoroutineContextTest : CoroutineContextContract() {
             },
         )
 
-        module.withBatchedEngine { service ->
+        module.withRuntime2 { service ->
             service.executeQuery("{ first: value(key: 1) second: value(key: 2) }")
                 .assertJson("""{data: {first: 10, second: 20}}""")
         }
@@ -120,7 +119,7 @@ class Engine2CoroutineContextTest : CoroutineContextContract() {
                 },
             )
 
-            module.withBatchedEngine { service ->
+            module.withRuntime2 { service ->
                 withContext(requestIdentity.asContextElement("request-A") + CoroutineName("batch-request")) {
                     service.executeQuery("{ first: value(key: 1) second: value(key: 2) }")
                         .assertJson("""{data: {first: 10, second: 20}}""")
@@ -226,6 +225,7 @@ class Engine2CoroutineContextTest : CoroutineContextContract() {
     fun `engine2 inherits the service dispatcher independently of registry factory`(customFactory: Boolean): Unit =
         runBlocking {
             Executors.newSingleThreadExecutor().asCoroutineDispatcher().use { dispatcher ->
+                val resolverThread = withContext(dispatcher) { Thread.currentThread() }
                 val interop = object : CoroutineInterop by DefaultCoroutineInterop {
                     override fun <T> enterThreadLocalCoroutineContext(
                         callerContext: CoroutineContext,
@@ -242,7 +242,7 @@ class Engine2CoroutineContextTest : CoroutineContextContract() {
                         extend type Mutation { requestIdentity: String @resolver }
                         """.trimIndent(),
                     resolveField = {
-                        assertSame(dispatcher, currentCoroutineContext()[ContinuationInterceptor])
+                        assertSame(resolverThread, Thread.currentThread())
                         "resolved"
                     },
                     documentProvider = NoOpPreparsedDocumentProvider(),
@@ -269,6 +269,7 @@ class Engine2CoroutineContextTest : CoroutineContextContract() {
     fun `fragment execution honors its requested dispatcher independently of registry factory`(customFactory: Boolean): Unit =
         runBlocking {
             Executors.newSingleThreadExecutor().asCoroutineDispatcher().use { dispatcher ->
+                val resolverThread = withContext(dispatcher) { Thread.currentThread() }
                 val viaduct = createViaduct(
                     schemaSDL =
                         """
@@ -276,7 +277,7 @@ class Engine2CoroutineContextTest : CoroutineContextContract() {
                         extend type Mutation { requestIdentity: String @resolver }
                         """.trimIndent(),
                     resolveField = {
-                        assertSame(dispatcher, currentCoroutineContext()[ContinuationInterceptor])
+                        assertSame(resolverThread, Thread.currentThread())
                         "resolved"
                     },
                     documentProvider = NoOpPreparsedDocumentProvider(),
@@ -310,6 +311,7 @@ class Engine2CoroutineContextTest : CoroutineContextContract() {
     fun `engine2 inherits the configured service dispatcher across suspension`(): Unit =
         runBlocking {
             Executors.newSingleThreadExecutor().asCoroutineDispatcher().use { dispatcher ->
+                val resolverThread = withContext(dispatcher) { Thread.currentThread() }
                 val interop = object : CoroutineInterop by DefaultCoroutineInterop {
                     override fun <T> enterThreadLocalCoroutineContext(
                         callerContext: CoroutineContext,
@@ -326,9 +328,9 @@ class Engine2CoroutineContextTest : CoroutineContextContract() {
                         extend type Mutation { requestIdentity: String @resolver }
                         """.trimIndent(),
                     resolveField = {
-                        assertSame(dispatcher, currentCoroutineContext()[ContinuationInterceptor])
+                        assertSame(resolverThread, Thread.currentThread())
                         yield()
-                        assertSame(dispatcher, currentCoroutineContext()[ContinuationInterceptor])
+                        assertSame(resolverThread, Thread.currentThread())
                         "resolved"
                     },
                     documentProvider = NoOpPreparsedDocumentProvider(),
@@ -349,6 +351,7 @@ class Engine2CoroutineContextTest : CoroutineContextContract() {
             withTimeout(30_000) {
                 val executor = Executors.newSingleThreadExecutor()
                 executor.asCoroutineDispatcher().use { dispatcher ->
+                    val resolverThread = withContext(dispatcher) { Thread.currentThread() }
                     val requestIdentity = ThreadLocal<String>()
                     val parsedDocument = CompletableFuture<PreparsedDocumentEntry>()
                     val pendingDocument = CompletableFuture<PreparsedDocumentEntry>()
@@ -368,11 +371,11 @@ class Engine2CoroutineContextTest : CoroutineContextContract() {
                             extend type Mutation { requestIdentity: String @resolver }
                             """.trimIndent(),
                         resolveField = {
-                            assertSame(dispatcher, currentCoroutineContext()[ContinuationInterceptor])
+                            assertSame(resolverThread, Thread.currentThread())
                             assertEquals("request-context", requestIdentity.get())
                             assertEquals("async-document-request", currentCoroutineContext()[CoroutineName]?.name)
                             yield()
-                            assertSame(dispatcher, currentCoroutineContext()[ContinuationInterceptor])
+                            assertSame(resolverThread, Thread.currentThread())
                             assertEquals("request-context", requestIdentity.get())
                             assertEquals("async-document-request", currentCoroutineContext()[CoroutineName]?.name)
                             requestIdentity.get()

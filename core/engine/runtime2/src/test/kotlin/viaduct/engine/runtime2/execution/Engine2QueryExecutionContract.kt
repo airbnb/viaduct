@@ -11,12 +11,8 @@ import viaduct.engine.runtime.execution.QueryExecutionContract
 import viaduct.engine.runtime.execution.QueryRunner
 import viaduct.engine.runtime2.execution.testing.runRuntime2FeatureTest
 import viaduct.graphql.test.assertJson
-import viaduct.service.api.spi.FlagManager
 
 interface Engine2QueryExecutionContract : QueryExecutionContract {
-    /** Whether `runContractTest` cases run with ENGINE2_BATCHING enabled. */
-    val batchingEnabled: Boolean get() = false
-
     @Test
     fun `alternates are paired with disabled tests`() {
         assertEquals(emptyList<String>(), alternatePairingViolations(collectAlternateMarks(this::class.java)))
@@ -81,10 +77,7 @@ interface Engine2QueryExecutionContract : QueryExecutionContract {
         block: (QueryRunner) -> Unit,
     ) {
         val config = engineConfig ?: EngineConfiguration.featureTestDefault
-        val flags = object : FlagManager by config.flagManager {
-            override fun isEnabled(flag: FlagManager.Flag): Boolean = (batchingEnabled && flag == FlagManager.Flags.ENGINE2_BATCHING) || config.flagManager.isEnabled(flag)
-        }
-        module.runRuntime2FeatureTest(withoutDefaultQueryNodeResolvers, schema, config.copy(flagManager = flags)) {
+        module.runRuntime2FeatureTest(withoutDefaultQueryNodeResolvers, schema, config) {
             block(
                 QueryRunner(
                     { query, variables -> runQuery(query, variables) },

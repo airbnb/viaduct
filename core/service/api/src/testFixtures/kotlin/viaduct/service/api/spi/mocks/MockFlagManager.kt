@@ -24,7 +24,6 @@ class MockFlagManager(
             setOf(
                 FlagManager.Flags.ENGINE2_ENABLED,
                 FlagManager.Flags.ENGINE2_PER_REQUEST,
-                FlagManager.Flags.ENGINE2_BATCHING,
             )
 
         /** Returns a [MockFlagManager] that enables exactly the specified [flag] values. */

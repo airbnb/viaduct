@@ -648,7 +648,7 @@ class EngineTestModuleRuntime2FeatureTest {
     }
 
     @Test
-    fun `built in Query nodes dispatches each node in a singleton batch`() {
+    fun `built in Query nodes batches local node lookups`() {
         val calls = AtomicInteger()
         val firstId = java.util.Base64.getEncoder().encodeToString("User:u1".toByteArray())
         val secondId = java.util.Base64.getEncoder().encodeToString("User:u2".toByteArray())
@@ -663,7 +663,7 @@ class EngineTestModuleRuntime2FeatureTest {
             type("User") {
                 nodeBatchedExecutor { selectors, _ ->
                     calls.incrementAndGet()
-                    assertEquals(1, selectors.size)
+                    assertEquals(2, selectors.size)
                     selectors.associateWith { selector ->
                         Result.success(
                             createEngineObjectData(
@@ -677,7 +677,7 @@ class EngineTestModuleRuntime2FeatureTest {
                     }
                 }
             }
-        }.runRuntime2FeatureTest {
+        }.runWithSingleThreadedRuntime2 {
             val result =
                 runQuery(
                     """
@@ -703,11 +703,11 @@ class EngineTestModuleRuntime2FeatureTest {
                 result.getData(),
             )
         }
-        assertEquals(2, calls.get())
+        assertEquals(1, calls.get())
     }
 
     @Test
-    fun `adapts batching executors through the production immediate dispatcher`() {
+    fun `feature harness batches field lookups`() {
         val calls = AtomicInteger()
         val module =
             EngineTestModule(
@@ -723,7 +723,7 @@ class EngineTestModuleRuntime2FeatureTest {
                             resolverId = resolverId,
                             batchResolveFn = { selectors, _ ->
                                 calls.incrementAndGet()
-                                assertEquals(1, selectors.size)
+                                assertEquals(2, selectors.size)
                                 selectors.associateWith { Result.success(it.arguments["input"]) }
                             },
                         )
@@ -731,11 +731,11 @@ class EngineTestModuleRuntime2FeatureTest {
                 }
             }
 
-        module.runRuntime2FeatureTest {
+        module.runWithSingleThreadedRuntime2 {
             runQuery("{ first: value(input: 7) second: value(input: 8) }")
                 .assertJson("{data: {first: 7, second: 8}}")
         }
-        assertEquals(2, calls.get())
+        assertEquals(1, calls.get())
     }
 
     companion object {

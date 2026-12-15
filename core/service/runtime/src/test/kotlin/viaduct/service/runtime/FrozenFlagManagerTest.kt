@@ -43,15 +43,15 @@ class FrozenFlagManagerTest {
             FrozenFlagManager(
                 delegate,
                 FlagManager.Flags.ENGINE2_ENABLED,
-                FlagManager.Flags.ENGINE2_BATCHING,
+                FlagManager.Flags.ENGINE2_PER_REQUEST,
             )
 
         enabled.remove(FlagManager.Flags.ENGINE2_ENABLED)
-        enabled.add(FlagManager.Flags.ENGINE2_BATCHING)
+        enabled.add(FlagManager.Flags.ENGINE2_PER_REQUEST)
         enabled.remove(FlagManager.Flags.ENABLE_MAT_RESOLUTION)
 
         assertTrue(subject.isEnabled(FlagManager.Flags.ENGINE2_ENABLED))
-        assertFalse(subject.isEnabled(FlagManager.Flags.ENGINE2_BATCHING))
+        assertFalse(subject.isEnabled(FlagManager.Flags.ENGINE2_PER_REQUEST))
         assertFalse(subject.isEnabled(FlagManager.Flags.ENABLE_MAT_RESOLUTION))
 
         enabled.add(FlagManager.Flags.ENABLE_MAT_RESOLUTION)

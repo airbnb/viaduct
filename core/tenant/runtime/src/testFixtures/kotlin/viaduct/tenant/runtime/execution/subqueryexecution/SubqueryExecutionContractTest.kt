@@ -223,7 +223,7 @@ abstract class SubqueryExecutionContractTest : KotlinFeatureAppTestContractBase(
     private fun selectEngine(runtime2: Boolean) {
         withViaductBuilder {
             withFlagManager(object : FlagManager {
-                override fun isEnabled(flag: FlagManager.Flag): Boolean = runtime2 && (flag == FlagManager.Flags.ENGINE2_ENABLED || flag == FlagManager.Flags.ENGINE2_BATCHING)
+                override fun isEnabled(flag: FlagManager.Flag): Boolean = runtime2 && flag == FlagManager.Flags.ENGINE2_ENABLED
             })
         }
     }

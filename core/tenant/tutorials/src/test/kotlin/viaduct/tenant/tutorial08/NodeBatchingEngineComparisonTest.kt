@@ -23,7 +23,7 @@ import viaduct.service.api.spi.mocks.MockFlagManager
 
 class NodeBatchingEngineComparisonTest : BatchNodeResolverContractTest() {
     @Test
-    fun `single product responses match Runtime with batching off and on`() {
+    fun `single product responses match Runtime`() {
         val responses = executeInEachEngine(
             query = "query One(\$id: String!) { product(id: \$id) { name price category } }",
             variables = mapOf("id" to "chair-101"),
@@ -33,7 +33,7 @@ class NodeBatchingEngineComparisonTest : BatchNodeResolverContractTest() {
     }
 
     @Test
-    fun `different product selections match Runtime with batching off and on`() {
+    fun `different product selections match Runtime`() {
         val responses = executeInEachEngine(
             """{
                 first: product(id: "laptop-123") { name price }
@@ -47,7 +47,7 @@ class NodeBatchingEngineComparisonTest : BatchNodeResolverContractTest() {
     }
 
     @Test
-    fun `same product with different selections matches Runtime with batching off and on`() {
+    fun `same product with different selections matches Runtime`() {
         val responses = executeInEachEngine(
             """{
                 name: product(id: "laptop-123") { name }
@@ -60,7 +60,7 @@ class NodeBatchingEngineComparisonTest : BatchNodeResolverContractTest() {
     }
 
     @Test
-    fun `covering product selections match Runtime with batching off and on`() {
+    fun `covering product selections match Runtime`() {
         val responses = executeInEachEngine(
             """{
                 wide: product(id: "laptop-123") { name price }
@@ -90,9 +90,7 @@ class NodeBatchingEngineComparisonTest : BatchNodeResolverContractTest() {
                 "$mode must route the three distinct products correctly",
             )
             assertEquals(3, response.batchSizes.sum(), "$mode must resolve three distinct products")
-            if (mode != EngineMode.RUNTIME2_BATCHING_OFF) {
-                assertTrue(response.batchSizes.any { it > 1 }, "$mode must form a multi-item tenant invocation: ${response.batchSizes}")
-            }
+            assertTrue(response.batchSizes.any { it > 1 }, "$mode must form a multi-item tenant invocation: ${response.batchSizes}")
         }
     }
 
@@ -115,12 +113,6 @@ class NodeBatchingEngineComparisonTest : BatchNodeResolverContractTest() {
                 "$mode errors differ from Runtime apart from parentType",
             )
         }
-        assertEquals(
-            responses.getValue(EngineMode.RUNTIME2_BATCHING_OFF).result.errors,
-            responses.getValue(EngineMode.RUNTIME2_BATCHING_ON).result.errors,
-            "Runtime2 must preserve complete errors when batching is enabled",
-        )
-        assertTrue(responses.getValue(EngineMode.RUNTIME2_BATCHING_OFF).batchSizes.all { it == 1 })
     }
 
     private fun assertSuccessfulResponsesMatchRuntime(responses: Map<EngineMode, Response>) {
@@ -130,13 +122,11 @@ class NodeBatchingEngineComparisonTest : BatchNodeResolverContractTest() {
             assertTrue(response.result.errors.isEmpty(), "$mode errors: ${response.result.errors}")
             assertEquals(runtime.getData(), response.result.getData(), "$mode data differs from Runtime")
         }
-        assertTrue(responses.getValue(EngineMode.RUNTIME2_BATCHING_OFF).batchSizes.all { it == 1 })
     }
 
     private enum class EngineMode(val flags: Set<FlagManager.Flag>) {
         RUNTIME(emptySet()),
-        RUNTIME2_BATCHING_OFF(setOf(FlagManager.Flags.ENGINE2_ENABLED)),
-        RUNTIME2_BATCHING_ON(setOf(FlagManager.Flags.ENGINE2_ENABLED, FlagManager.Flags.ENGINE2_BATCHING)),
+        RUNTIME2(setOf(FlagManager.Flags.ENGINE2_ENABLED)),
     }
 
     private data class Response(val result: ExecutionResult.Standard, val batchSizes: List<Int>)

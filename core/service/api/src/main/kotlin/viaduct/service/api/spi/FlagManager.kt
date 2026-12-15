@@ -71,9 +71,6 @@ interface FlagManager {
         @InternalApi
         USE_ENGINE2("use_engine2"),
 
-        /** Enables field- and node-resolver batching in engine2. */
-        ENGINE2_BATCHING("engine2_batching"),
-
         /** Enables the Mat-based resolver workflow, which differentially executes resolvers */
         ENABLE_MAT_RESOLUTION("enable_mat_resolution"),
 

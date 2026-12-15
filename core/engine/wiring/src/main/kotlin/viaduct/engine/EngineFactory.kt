@@ -60,7 +60,6 @@ class EngineFactory(
                 additionalInstrumentation = config.additionalInstrumentation,
                 coroutineInterop = config.coroutineInterop,
                 resolverRegistryFactory = config.engine2ResolverRegistryFactory,
-                flagManager = config.flagManager,
                 loweredSchemas = loweredSchemas,
             )
             EngineKind.CURRENT -> EngineImpl(

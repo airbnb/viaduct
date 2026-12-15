@@ -72,7 +72,6 @@ import viaduct.engine.runtime2.execution.runtime2RootFieldReferenceOf
 import viaduct.engine.runtime2.model.registry.Assumptions
 import viaduct.engine.runtime2.model.registry.ResolutionExecutionContext
 import viaduct.engine.runtime2.schema.ViaductAndGJSchema
-import viaduct.service.api.spi.FlagManager
 import viaduct.service.api.spi.GlobalIDCodec
 
 /** Dispatcher-backed implementation of the Engine API using runtime2 Resolution. */
@@ -89,7 +88,6 @@ class Engine2(
     private val coroutineInterop: CoroutineInterop = DefaultCoroutineInterop,
     resolverRegistryFactory: Engine2ResolverRegistryFactory = DispatcherResolverRegistryFactory,
     usePrecomputedConstructionDemand: Boolean = true,
-    private val flagManager: FlagManager = FlagManager.Disabled,
     loweredSchemas: ViaductAndGJSchema,
 ) : Engine, EngineGraphQLJavaCompat {
     private val schemas = loweredSchemas.also { require(it.graphQLSchema === fullSchema.schema) { "loweredSchemas must be built from fullSchema" } }
@@ -132,15 +130,13 @@ class Engine2(
                         parameters: ExecutionStrategyParameters,
                     ): CompletableFuture<ExecutionResult> =
                         coroutineInterop.scopedFuture {
-                            val batchingEnabled = flagManager.isEnabled(FlagManager.Flags.ENGINE2_BATCHING)
                             // Capture the context after the wrapper selects the request's dispatcher.
                             Runtime2ExecutionStrategy(
                                 world = world,
                                 sourceSchema = schemas.graphQLSchema,
                                 resolverCoroutineContext = coroutineContext,
-                                engineExecutionContextFactory = { invocationContext(it, batchingEnabled) },
+                                engineExecutionContextFactory = ::invocationContext,
                                 dataFetcherExceptionHandler = dataFetcherExceptionHandler,
-                                batchingEnabled = batchingEnabled,
                             ).execute(context, parameters).await()
                         }
                 },
@@ -169,10 +165,7 @@ class Engine2(
         incrementalExecution: Boolean,
     ): EngineExecutionContext = RequestEngineExecutionContext(requestContext)
 
-    private fun invocationContext(
-        invocation: ExecutionContext,
-        batchingEnabled: Boolean
-    ): DispatcherExecutionContext {
+    private fun invocationContext(invocation: ExecutionContext): DispatcherExecutionContext {
         // GraphQL Java substitutes its GraphQLContext when no legacy context was supplied.
         val legacyRequestContext = invocation.getContext<Any?>()?.takeUnless { it === invocation.graphQLContext }
         val request = invocation.graphQLContext.get<RequestContext?>(requestContextKey)?.engineExecutionContext
@@ -181,7 +174,7 @@ class Engine2(
                 ?.takeIf { it.engine === this }
             ?: RequestEngineExecutionContext(legacyRequestContext)
         val fieldLoaders = ConcurrentHashMap<FieldResolverExecutor, FieldDataLoader>()
-        val nodeLoaders = if (batchingEnabled) Runtime2NodeLoaders() else null
+        val nodeLoaders = Runtime2NodeLoaders()
         return object : DispatcherExecutionContext by request, Engine2ExecutionContext, Runtime2NodeLoaderContext {
             override val graphQLExecutionContext = invocation
             override val fieldScope = object : EngineExecutionContext.FieldExecutionScope by request.fieldScope {
@@ -190,7 +183,7 @@ class Engine2(
             }
 
             override fun fieldDataLoader(resolver: FieldResolverExecutor): FieldDataLoader =
-                if (batchingEnabled && resolver.isBatching) {
+                if (resolver.isBatching) {
                     fieldLoaders.computeIfAbsent(resolver) { FieldDataLoader(it) }
                 } else {
                     request.fieldDataLoader(resolver)
@@ -199,16 +192,16 @@ class Engine2(
             override fun nodeDataLoader(
                 resolver: NodeResolverExecutor,
                 invocation: ResolutionExecutionContext,
-            ): NodeDataLoader = nodeLoaders?.loaderFor(resolver, invocation) ?: request.nodeDataLoader(resolver)
+            ): NodeDataLoader = nodeLoaders.loaderFor(resolver, invocation) ?: request.nodeDataLoader(resolver)
 
             override fun sharesNodeLookups(
                 isBatching: Boolean,
                 metadata: ResolverMetadata,
                 invocation: ResolutionExecutionContext,
-            ): Boolean = nodeLoaders?.shares(isBatching, metadata, invocation) == true
+            ): Boolean = nodeLoaders.shares(isBatching, metadata, invocation)
 
             override fun discardNodeLoaders() {
-                nodeLoaders?.discard()
+                nodeLoaders.discard()
             }
         }
     }

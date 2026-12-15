@@ -439,29 +439,6 @@ class DispatcherRegistryTest {
     }
 
     @Test
-    fun `engine2 batching flag is accepted regardless of engine selection`() {
-        listOf(
-            MockFlagManager.create(FlagManager.Flags.ENGINE2_BATCHING),
-            MockFlagManager.create(
-                FlagManager.Flags.ENGINE2_ENABLED,
-                FlagManager.Flags.ENGINE2_BATCHING,
-            ),
-        ).forEach { flagManager ->
-            val factory = dispatcherRegistryFactory(
-                listOf(Samples.mockTenantModule),
-                Validator.Unvalidated,
-                MockCheckerExecutorFactory(),
-                flagManager = flagManager,
-            )
-
-            val registry = factory.create(Samples.testSchema)
-
-            assertNotNull(registry.getFieldResolverDispatcher("TestType", "batchField"))
-            assertNotNull(registry.getNodeResolverDispatcher("TestBatchNode"))
-        }
-    }
-
-    @Test
     fun `empty tenant modules handling`() {
         val registry = dispatcherRegistryFactory(emptyList(), Validator.Unvalidated, MockCheckerExecutorFactory()).create(Samples.testSchema) as DispatcherRegistry.Impl
 

@@ -36,8 +36,7 @@ class FieldBatchingEngineComparisonTest : SimpleBatchResolverContractTest() {
             )
             val modes = linkedMapOf(
                 "Runtime" to emptySet<FlagManager.Flag>(),
-                "Runtime2 batching off" to setOf(FlagManager.Flags.ENGINE2_ENABLED),
-                "Runtime2 batching on" to setOf(FlagManager.Flags.ENGINE2_ENABLED, FlagManager.Flags.ENGINE2_BATCHING),
+                "Runtime2" to setOf(FlagManager.Flags.ENGINE2_ENABLED),
             )
             val referenceResponses = mutableMapOf<String, Map<String, Any?>?>()
 
@@ -77,9 +76,6 @@ class FieldBatchingEngineComparisonTest : SimpleBatchResolverContractTest() {
                         } else {
                             assertEquals(referenceResponses.getValue(case.name), result.getData(), "$label response differs from Runtime")
                         }
-                        if (mode == "Runtime2 batching off") {
-                            assertTrue(batchSizes.all { it == 1 }, "$label must use singleton calls: $batchSizes")
-                        }
                         when (case.name) {
                             "Names", "Missing", "Conditional false" -> assertTrue(batchSizes.isEmpty(), "$label must not resolve departments")
                             "List" -> {
@@ -93,9 +89,7 @@ class FieldBatchingEngineComparisonTest : SimpleBatchResolverContractTest() {
                                     "$label must route each user's department correctly",
                                 )
                                 assertEquals(3, batchSizes.sum(), "$label must resolve three departments")
-                                if (mode != "Runtime2 batching off") {
-                                    assertTrue(batchSizes.any { it > 1 }, "$label must form a multi-item tenant call: $batchSizes")
-                                }
+                                assertTrue(batchSizes.any { it > 1 }, "$label must form a multi-item tenant call: $batchSizes")
                             }
                         }
                     }

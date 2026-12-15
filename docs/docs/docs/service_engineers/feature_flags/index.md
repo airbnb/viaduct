@@ -17,7 +17,6 @@ All flags are defined in `FlagManager.Flags`.
 |---|---|---|
 | `KILLSWITCH_NON_BLOCKING_ENQUEUE_FLUSH` | disabled | Reverts the data-loader coroutine dispatcher to blocking enqueue flush. Enable to recover from a regression introduced by the non-blocking implementation. |
 | `ENGINE2_ENABLED` | disabled | Selects the engine2 runtime. |
-| `ENGINE2_BATCHING` | disabled | Lets Runtime2 dispatch ready calls together for batching-capable field resolvers and local node resolvers. |
 | `ENABLE_MAT_RESOLUTION` | disabled | Enables differential resolver execution through the Mat workflow. |
 | `ENABLE_RESOLVER_OUTPUT_MISSING_FIELD_ERRORS` | disabled | Adds field errors when resolver output omits a requested field. |
 | `ENABLE_CACHE_KEY_LOOKUP_PARTITIONING` | disabled | Deprecated compatibility flag; partitioning is always enabled. |

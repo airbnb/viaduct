@@ -53,7 +53,6 @@ class Runtime2ExecutionStrategy(
     private val engineExecutionContextFactory: (ExecutionContext) -> EngineExecutionContext? = { null },
     dataFetcherExceptionHandler: DataFetcherExceptionHandler =
         SimpleDataFetcherExceptionHandler(),
-    private val batchingEnabled: Boolean = false,
 ) : AsyncExecutionStrategy(dataFetcherExceptionHandler) {
     private val resolverExceptionHandler = dataFetcherExceptionHandler
 
@@ -72,6 +71,7 @@ class Runtime2ExecutionStrategy(
                 fragmentsByName = executionContext.fragmentsByName,
             )
 
+        val engineExecutionContext = engineExecutionContextFactory(executionContext)
         val requestJob = Job()
         executionContext.graphQLContext
             .get<Runtime2CallerCancellation>(Runtime2CallerCancellationKey)
@@ -81,8 +81,9 @@ class Runtime2ExecutionStrategy(
             requestFailure.complete(throwable)
             requestJob.cancel(requestCancellation("QPlan request failed", throwable))
         }
-        val executionCoroutineContext = if (batchingEnabled) {
-            val resolverDispatcher = resolverCoroutineContext[ContinuationInterceptor] as? CoroutineDispatcher ?: Dispatchers.Default
+        val executionCoroutineContext = if (engineExecutionContext is Runtime2NodeLoaderContext) {
+            val resolverDispatcher = (resolverCoroutineContext[ContinuationInterceptor] as? CoroutineDispatcher)
+                ?.takeUnless { it === Dispatchers.Unconfined } ?: Dispatchers.Default
             val requestDispatcher = if (resolverDispatcher is NextTickDispatcher) {
                 resolverDispatcher.forRequest(requestJob, requestExceptionHandler)
             } else {
@@ -116,7 +117,7 @@ class Runtime2ExecutionStrategy(
             try {
                 SharedOperationContext.create(
                     world,
-                    engineExecutionContext = engineExecutionContextFactory(executionContext),
+                    engineExecutionContext = engineExecutionContext,
                     resolutionObserver = executionContext.graphQLContext.getOrDefault<ResolutionObserver>(
                         ResolutionObserver::class.java,
                         ResolutionObserver.NOP,

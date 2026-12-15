@@ -19,7 +19,6 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
-import org.junit.jupiter.params.provider.ValueSource
 import viaduct.engine.EngineConfiguration
 import viaduct.engine.api.EngineExecutionContext
 import viaduct.engine.api.ResolveSelectionSetOptions
@@ -38,13 +37,11 @@ import viaduct.engine.runtime2.airbnb.Engine2ResolverRegistryFactory
 import viaduct.engine.runtime2.bootstrap.dispatcherRegistryInputs
 import viaduct.engine.runtime2.bootstrap.resolverRegistryOf
 import viaduct.graphql.test.assertJson
-import viaduct.service.api.spi.FlagManager
 import viaduct.service.runtime.StandardViaduct
 
 class Engine2NodeBatchingTest {
-    @ParameterizedTest(name = "ENGINE2_BATCHING={0}")
-    @ValueSource(booleans = [false, true])
-    fun `node batching preserves each product's selections and result`(batchingEnabled: Boolean) {
+    @Test
+    fun `node batching preserves each product's selections and result`() {
         val products = mapOf(
             "p17" to mapOf("url" to "/maps/coastal", "caption" to "Coastal trails"),
             "p42" to mapOf("url" to "/gear/flask"),
@@ -52,7 +49,6 @@ class Engine2NodeBatchingTest {
         val resolverCalls = mutableListOf<List<ProductRequest>>()
 
         withSelectiveProductService(
-            batchingEnabled = batchingEnabled,
             labelFromCaption = { caption -> "Featured: $caption" },
             resolveBatch = { requests ->
                 resolverCalls += requests
@@ -80,8 +76,7 @@ class Engine2NodeBatchingTest {
             ),
             resolverCalls.flatten().sortedBy { it.id },
         )
-        val expectedBatchSizes = if (batchingEnabled) listOf(2) else listOf(1, 1)
-        assertEquals(expectedBatchSizes, resolverCalls.map { it.size })
+        assertEquals(listOf(2), resolverCalls.map { it.size })
     }
 
     @Test
@@ -103,7 +98,7 @@ class Engine2NodeBatchingTest {
             }
         }
 
-        module.withBatchedEngine { service ->
+        module.withRuntime2 { service ->
             service.executeQuery("{ first: product(key: 1) { url } second: product(key: 2) { url } }")
                 .assertJson("""{data: {first: {url: "url"}, second: {url: "url"}}}""")
         }
@@ -139,7 +134,7 @@ class Engine2NodeBatchingTest {
     }
 
     @Test
-    fun `remote node resolvers wait for their query callbacks with batching enabled`() {
+    fun `remote node resolvers wait for their query callbacks`() {
         val priceLookupStarted = CompletableDeferred<Unit>()
         val releasePriceLookup = CompletableDeferred<Unit>()
         val pricesByProductId = mapOf("camp-mug" to 17, "headlamp" to 29)
@@ -265,13 +260,12 @@ class Engine2NodeBatchingTest {
             fullSchema = fields.fullSchema,
             fieldResolverExecutors = fields.fieldResolverExecutors,
             nodeResolverExecutors = listOf("Product" to executor),
-        ).withBatchedEngine(configure = { withEngine2ResolverRegistryFactory(factory) }, block = test)
+        ).withRuntime2(configure = { withEngine2ResolverRegistryFactory(factory) }, block = test)
     }
 
     private data class ProductRequest(val id: String, val fields: Set<String>)
 
     private fun withSelectiveProductService(
-        batchingEnabled: Boolean,
         labelFromCaption: (String) -> String,
         resolveBatch: (List<ProductRequest>) -> Map<ProductRequest, Map<String, Any?>>,
         test: FeatureTest.() -> Unit,
@@ -305,7 +299,7 @@ class Engine2NodeBatchingTest {
                     fn { _, product, _, _, _ -> labelFromCaption(product.get("caption") as String) }
                 }
             }
-        }.withNodeBatching(batchingEnabled, test)
+        }.runWithSingleThreadedRuntime2(test)
     }
 
     private fun withProductAndPriceService(
@@ -343,7 +337,7 @@ class Engine2NodeBatchingTest {
             fullSchema = fields.fullSchema,
             fieldResolverExecutors = fields.fieldResolverExecutors,
             nodeResolverExecutors = listOf("Product" to remoteExecutor),
-        ).withBatchedEngine(block = test)
+        ).withRuntime2(block = test)
     }
 
     private suspend fun EngineExecutionContext.awaitQuery(query: String) =
@@ -376,7 +370,7 @@ class Engine2NodeBatchingTest {
                         .mapValues { (_, fields) -> Result.success(createEngineObjectData(objectType, fields)) }
                 }
             }
-        }.withBatchedEngine(block = test)
+        }.withRuntime2(block = test)
     }
 
     private fun IncrementalExecutionResult.assertDataAndNoErrors(data: Map<String, Any?>) {
@@ -396,26 +390,20 @@ class Engine2NodeBatchingTest {
         assertEquals(data, payload.getData<Map<String, Any?>>())
         assertFalse(hasNext())
     }
+}
 
-    private fun EngineTestModule.withNodeBatching(
-        batchingEnabled: Boolean,
-        block: FeatureTest.() -> Unit,
-    ) {
-        val defaults = EngineConfiguration.featureTestDefault
-        val flags = object : FlagManager by defaults.flagManager {
-            override fun isEnabled(flag: FlagManager.Flag): Boolean = if (flag == FlagManager.Flags.ENGINE2_BATCHING) batchingEnabled else defaults.flagManager.isEnabled(flag)
+internal fun EngineTestModule.runWithSingleThreadedRuntime2(block: FeatureTest.() -> Unit) {
+    val defaults = EngineConfiguration.featureTestDefault
+    Executors.newSingleThreadExecutor().asCoroutineDispatcher().use { dispatcher ->
+        val interop = object : CoroutineInterop by DefaultCoroutineInterop {
+            override fun <T> enterThreadLocalCoroutineContext(
+                callerContext: CoroutineContext,
+                block: suspend CoroutineScope.() -> T,
+            ): CompletableFuture<T> = DefaultCoroutineInterop.enterThreadLocalCoroutineContext(dispatcher.executor, callerContext, block)
         }
-        Executors.newSingleThreadExecutor().asCoroutineDispatcher().use { dispatcher ->
-            val interop = object : CoroutineInterop by DefaultCoroutineInterop {
-                override fun <T> enterThreadLocalCoroutineContext(
-                    callerContext: CoroutineContext,
-                    block: suspend CoroutineScope.() -> T,
-                ): CompletableFuture<T> = DefaultCoroutineInterop.enterThreadLocalCoroutineContext(dispatcher.executor, callerContext, block)
-            }
-            runStandardViaductFeatureTest(
-                engine2Enabled = true,
-                engineConfig = defaults.copy(flagManager = flags, coroutineInterop = interop),
-            ) { block() }
-        }
+        runStandardViaductFeatureTest(
+            engine2Enabled = true,
+            engineConfig = defaults.copy(coroutineInterop = interop),
+        ) { block() }
     }
 }
