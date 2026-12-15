@@ -91,6 +91,14 @@ runs:
         mkdir -p "$user_home"
         echo "kotlin.daemon.jvmargs=$jvmargs -Xmx3g" >> "$user_home/gradle.properties"
 
+    - name: Retry rate-limited dependency requests
+      shell: bash
+      run: |
+        # Gradle gives up on a Maven Central 429 after three attempts within about 3 s.
+        user_home="${GRADLE_USER_HOME:-$HOME/.gradle}"
+        mkdir -p "$user_home"
+        echo "systemProp.org.gradle.internal.repository.max.tentatives=8" >> "$user_home/gradle.properties"
+
     # Distributions pinned by the demo app wrappers, keyed on those wrapper properties so
     # a version bump invalidates the entry. The key is deliberately not OS-scoped: a
     # distribution unpacks to a URL-derived path that is identical on every platform and
