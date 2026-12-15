@@ -170,6 +170,11 @@ jobs:
           fi
         shell: bash
 
+      - name: Verify mixed fixture build transitions
+        if: matrix.os == 'ubuntu-latest' && matrix.java == '17'
+        run: bash gradle-plugins/gradletestapps/check-transitions.sh
+        shell: bash
+
       - name: Report test results
         if: always()
         uses: ./.github/actions/report-test-results

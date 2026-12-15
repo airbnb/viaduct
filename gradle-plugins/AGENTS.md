@@ -28,6 +28,6 @@ The included build under `gradle-plugins/gradletestapps/` contains small Viaduct
 
 These fixtures exercise task-execution paths of the plugins, including codegen execution, schema assembly behavior, and direct end-to-end execution against a real `Viaduct` instance. The `:multi-project` fixture is where we keep the richer cross-project generated-output assertions.
 
-These fixtures are intended to run only as part of the OSS composite build. Standalone published-artifact coverage belongs to the demoapps instead.
+These fixtures run in the OSS composite; published-artifact coverage belongs to the demoapps. After the source build, run `bash gradle-plugins/gradletestapps/check-transitions.sh` for the mixed fixture's add/delete and compile/runtime dependency-isolation scenarios. The script uses temporary source inputs and build outputs, preserving logs on failure.
 
 Note that the demoapps represent an additional source of task-execution testing. The gradle test apps here are a deliberately designed test suite; the demoapps supplement that with less surgical, real-worldish test cases.

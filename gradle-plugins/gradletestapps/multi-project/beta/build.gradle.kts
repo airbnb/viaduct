@@ -14,3 +14,11 @@ dependencies {
 configurations.consumable("fixtureResolverBases") {
     outgoing.artifact(tasks.named<GenerateJavaResolverBasesTask>("generateViaductResolverBases").flatMap { it.outputDirectory })
 }
+
+providers.gradleProperty("viaductFixtureTransitionSources").orNull?.let { sources ->
+    sourceSets.main { java.srcDir(file(sources).resolve("beta/java")) }
+    extensions.getByType<viaduct.gradle.ViaductModuleConventions>().schemaSources.srcDir(file(sources).resolve("beta/schema"))
+}
+if (providers.gradleProperty("viaductFixtureInvalidRuntime").isPresent) {
+    dependencies { runtimeOnly("unavailable.example:runtime:1") }
+}

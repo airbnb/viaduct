@@ -85,6 +85,14 @@ class PluginExecutionSmokeTest {
         assertTrue(alphaPartitionSchemaFile.readText().contains("secretGreeting: String @tenantLocal"))
         assertTrue(betaPartitionSchemaFile.readText().contains("author: String"))
         assertTrue(betaPartitionSchemaFile.readText().contains("echo(message: String!): String"))
+        listOf(
+            "viaduct/api/grts/ProbeTypeKotlin.class",
+            "viaduct/java/grts/ProbeTypeJava.class",
+            "com/example/execution/multiproject/alpha/ProbeResolver.class",
+            "com/example/execution/multiproject/beta/ProbeResolver.class"
+        ).forEach { path ->
+            assertEquals(java.lang.Boolean.getBoolean("fixtureProbes"), javaClass.classLoader.getResource(path) != null, path)
+        }
     }
 
     @Test
@@ -103,6 +111,8 @@ class PluginExecutionSmokeTest {
         assertTrue(betaContents.contains("AuthorResolver"))
         assertTrue(betaContents.contains("EchoMutationResolver"))
         assertTrue(betaContents.contains("viaduct.java.runtime.bootstrap.ViaductJavaExecutorFactory"))
+        assertEquals(java.lang.Boolean.getBoolean("fixtureProbes"), alphaConfigFile.readText().contains("ProbeResolver"))
+        assertEquals(java.lang.Boolean.getBoolean("fixtureProbes"), betaContents.contains("ProbeResolver"))
     }
 
     @Test
@@ -136,16 +146,22 @@ class PluginExecutionSmokeTest {
     @Test
     fun kotlinAndJavaResolversExecuteThroughViaduct() {
         val viaduct = BasicViaductFactory.create()
+        val probes = java.lang.Boolean.getBoolean("fixtureProbes")
+        val extraFields = if (probes) " probeKotlin probeJava" else ""
 
         val queryResult = viaduct.executeAsync(
-            ExecutionInput.create("query { greeting author }")
+            ExecutionInput.create("query { greeting author" + extraFields + " }")
         ).join()
         assertTrue(queryResult.errors.isEmpty(), "Expected query execution without errors: ${queryResult.errors}")
         assertEquals(
-            mapOf(
-                "greeting" to "hello from multi-project alpha",
-                "author" to "hello from multi-project beta",
-            ),
+            buildMap {
+                put("greeting", "hello from multi-project alpha")
+                put("author", "hello from multi-project beta")
+                if (probes) {
+                    put("probeKotlin", "probe")
+                    put("probeJava", "probe")
+                }
+            },
             queryResult.getData(),
         )
 
