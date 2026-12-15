@@ -171,7 +171,7 @@ val demoappsStandaloneTest by tasks.registering {
             }
 
             execOperations.exec {
-                commandLine("python3", layout.projectDirectory.file("_infra/scripts/check_plugin_markers.py").asFile.absolutePath,
+                commandLine("python3", layout.projectDirectory.file(".github/scripts/check_plugin_markers.py").asFile.absolutePath,
                     mavenLocalRepo.absolutePath, layout.projectDirectory.file("VERSION").asFile.readText().trim())
             }
 

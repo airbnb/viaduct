@@ -78,7 +78,7 @@ jobs:
       - name: Publish to Maven Local
         run: |
           ./gradlew publishToMavenLocal -PpublishMinimal --no-daemon
-          python3 _infra/scripts/check_plugin_markers.py ~/.m2/repository "$(cat VERSION)"
+          python3 .github/scripts/check_plugin_markers.py ~/.m2/repository "$(cat VERSION)"
         shell: bash
 
       - name: Upload Maven Local repository
@@ -110,8 +110,8 @@ jobs:
 
       - name: Check isolated-project rebuilds
         run: |
-          python3 _infra/scripts/test_demoapp.py demoapps/cli-starter ~/.m2/repository --no-daemon
-          python3 _infra/scripts/test_demoapp.py demoapps/starwars-java ~/.m2/repository --no-daemon
+          python3 .github/scripts/test_demoapp.py demoapps/cli-starter ~/.m2/repository --no-daemon
+          python3 .github/scripts/test_demoapp.py demoapps/starwars-java ~/.m2/repository --no-daemon
         shell: bash
 
   test-starters:
