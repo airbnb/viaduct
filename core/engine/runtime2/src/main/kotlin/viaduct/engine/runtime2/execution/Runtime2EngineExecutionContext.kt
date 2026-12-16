@@ -19,7 +19,7 @@ import viaduct.engine.api.RootFieldReference
 import viaduct.engine.api.spi.FieldResolverExecutor
 import viaduct.engine.api.spi.NodeResolverExecutor
 import viaduct.engine.runtime.DispatcherExecutionContext
-import viaduct.engine.runtime.FieldDataLoader
+import viaduct.engine.runtime.FieldLoader
 import viaduct.engine.runtime.InternalEngineExecutionContext
 import viaduct.engine.runtime.NodeDataLoader
 import viaduct.engine.runtime2.model.RootFieldReferenceData
@@ -50,7 +50,7 @@ internal class Runtime2EngineExecutionContext(
         Runtime2ExecutionHandle(delegate.engine, schemas, resolutionContext, delegate as? Runtime2NodeLoaderContext)
     }
 
-    override fun fieldDataLoader(resolver: FieldResolverExecutor): FieldDataLoader =
+    override fun fieldDataLoader(resolver: FieldResolverExecutor): FieldLoader =
         requireNotNull(delegate as? DispatcherExecutionContext) {
             "Dispatcher invocation requires a DispatcherExecutionContext"
         }.fieldDataLoader(resolver)
@@ -93,7 +93,7 @@ private class Runtime2BatchExecutionContext(
     override val executionHandle: EngineExecutionContext.ExecutionHandle? = null
     override val fieldScope: EngineExecutionContext.FieldExecutionScope = EmptyFieldExecutionScope
 
-    override fun fieldDataLoader(resolver: FieldResolverExecutor): FieldDataLoader = delegate.fieldDataLoader(resolver)
+    override fun fieldDataLoader(resolver: FieldResolverExecutor): FieldLoader = delegate.fieldDataLoader(resolver)
 
     override fun nodeDataLoader(resolver: NodeResolverExecutor): NodeDataLoader = delegate.nodeDataLoader(resolver)
 

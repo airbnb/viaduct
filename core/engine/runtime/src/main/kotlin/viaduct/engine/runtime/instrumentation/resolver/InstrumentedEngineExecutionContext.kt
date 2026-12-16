@@ -9,7 +9,7 @@ import viaduct.engine.api.spi.FieldResolverExecutor
 import viaduct.engine.api.spi.NodeResolverExecutor
 import viaduct.engine.runtime.DispatcherExecutionContext
 import viaduct.engine.runtime.EngineExecutionContextImpl
-import viaduct.engine.runtime.FieldDataLoader
+import viaduct.engine.runtime.FieldLoader
 import viaduct.engine.runtime.NodeDataLoader
 import viaduct.engine.runtime.Runtime1EngineExecutionContext
 
@@ -29,7 +29,7 @@ internal class InstrumentedEngineExecutionContext(
     private val instrumentationState: ViaductResolverInstrumentation.InstrumentationState,
 ) : Runtime1EngineExecutionContext by impl,
     DispatcherExecutionContext {
-    override fun fieldDataLoader(resolver: FieldResolverExecutor): FieldDataLoader = impl.fieldDataLoader(resolver)
+    override fun fieldDataLoader(resolver: FieldResolverExecutor): FieldLoader = impl.fieldDataLoader(resolver)
 
     override fun nodeDataLoader(resolver: NodeResolverExecutor): NodeDataLoader = impl.nodeDataLoader(resolver)
 

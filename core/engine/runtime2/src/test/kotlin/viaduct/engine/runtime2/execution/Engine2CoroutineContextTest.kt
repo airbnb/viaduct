@@ -427,7 +427,7 @@ class Engine2CoroutineContextTest : CoroutineContextContract() {
             syncQueryValueGetter = { error("No Query input required") },
         )
         FieldDataLoader(resolver, dispatchStrategy = dispatchStrategy)
-            .loadByKey(selector, ContextMocks().engineExecutionContext).getOrThrow()
+            .loadByKey(selector, ContextMocks().engineExecutionContext, null).getOrThrow()
     }
 
     private suspend fun loadBatchingNode(

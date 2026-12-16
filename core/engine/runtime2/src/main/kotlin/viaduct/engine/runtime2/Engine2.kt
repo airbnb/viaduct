@@ -45,6 +45,7 @@ import viaduct.engine.api.spi.NodeResolverExecutor
 import viaduct.engine.runtime.DispatcherExecutionContext
 import viaduct.engine.runtime.DispatcherRegistry
 import viaduct.engine.runtime.FieldDataLoader
+import viaduct.engine.runtime.FieldLoader
 import viaduct.engine.runtime.NodeDataLoader
 import viaduct.engine.runtime.SelectiveNodeReuse
 import viaduct.engine.runtime.context.CompositeLocalContext
@@ -173,7 +174,7 @@ class Engine2(
                 ?.get<RequestEngineExecutionContext>()
                 ?.takeIf { it.engine === this }
             ?: RequestEngineExecutionContext(legacyRequestContext)
-        val fieldLoaders = ConcurrentHashMap<FieldResolverExecutor, FieldDataLoader>()
+        val fieldLoaders = ConcurrentHashMap<FieldResolverExecutor, FieldLoader>()
         val nodeLoaders = Runtime2NodeLoaders()
         return object : DispatcherExecutionContext by request, Engine2ExecutionContext, Runtime2NodeLoaderContext {
             override val graphQLExecutionContext = invocation
@@ -182,7 +183,7 @@ class Engine2(
                 override val variables = invocation.coercedVariables.toMap()
             }
 
-            override fun fieldDataLoader(resolver: FieldResolverExecutor): FieldDataLoader =
+            override fun fieldDataLoader(resolver: FieldResolverExecutor): FieldLoader =
                 if (resolver.isBatching) {
                     fieldLoaders.computeIfAbsent(resolver) { FieldDataLoader(it) }
                 } else {
@@ -307,7 +308,7 @@ class Engine2(
          * Fallback for disabled batching and non-batching fields. Enabled batching uses the
          * invocation-local registry so independent GraphQL executions cannot share loaders.
          */
-        override fun fieldDataLoader(resolver: FieldResolverExecutor): FieldDataLoader = FieldDataLoader(resolver, dispatchStrategy = Runtime2DispatchStrategy)
+        override fun fieldDataLoader(resolver: FieldResolverExecutor): FieldLoader = FieldDataLoader(resolver, dispatchStrategy = Runtime2DispatchStrategy)
 
         /** Nodes retain immediate dispatch with a fresh loader per invocation. */
         override fun nodeDataLoader(resolver: NodeResolverExecutor): NodeDataLoader = NodeDataLoader(resolver, SelectiveNodeReuse.COVERING, dispatchStrategy = Runtime2DispatchStrategy)

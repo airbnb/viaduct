@@ -66,6 +66,7 @@ import viaduct.engine.runtime.DispatcherExecutionContext
 import viaduct.engine.runtime.DispatcherRegistry
 import viaduct.engine.runtime.EngineExecutionContextImpl
 import viaduct.engine.runtime.FieldDataLoader
+import viaduct.engine.runtime.FieldLoader
 import viaduct.engine.runtime.FieldResolverDispatcherImpl
 import viaduct.engine.runtime.NodeDataLoader
 import viaduct.engine.runtime.QueryPlanExecutionCondition
@@ -2261,10 +2262,10 @@ class ExecutorRegistryInputsTest {
         var sharesNodeLookups = false
         val dispatcherContext: Runtime2NodeLoaderContext =
             object : Runtime2NodeLoaderContext, EngineExecutionContext by context {
-                private val fieldLoaders = ConcurrentHashMap<String, FieldDataLoader>()
+                private val fieldLoaders = ConcurrentHashMap<String, FieldLoader>()
                 private val nodeLoaders = ConcurrentHashMap<String, NodeDataLoader>()
 
-                override fun fieldDataLoader(resolver: FieldResolverExecutor): FieldDataLoader =
+                override fun fieldDataLoader(resolver: FieldResolverExecutor): FieldLoader =
                     fieldLoaders.computeIfAbsent(resolver.resolverId) { FieldDataLoader(resolver, dispatchStrategy = Runtime2DispatchStrategy) }
 
                 override fun nodeDataLoader(resolver: NodeResolverExecutor): NodeDataLoader =

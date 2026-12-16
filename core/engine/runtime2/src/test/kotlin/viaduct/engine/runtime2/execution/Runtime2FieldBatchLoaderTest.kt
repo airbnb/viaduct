@@ -47,10 +47,10 @@ class Runtime2FieldBatchLoaderTest {
             val secondSelector = selector("B")
             var firstReturned = false
             val first = requestScope.async(start = CoroutineStart.UNDISPATCHED) {
-                loader.loadByKey(firstSelector, context).getOrThrow().also { firstReturned = true }
+                loader.loadByKey(firstSelector, context, null).getOrThrow().also { firstReturned = true }
             }
             val second = requestScope.async(start = CoroutineStart.UNDISPATCHED) {
-                loader.loadByKey(secondSelector, context).getOrThrow()
+                loader.loadByKey(secondSelector, context, null).getOrThrow()
             }
             assertEquals(setOf(firstSelector, secondSelector), batchStarted.await().toSet())
 
@@ -77,8 +77,8 @@ class Runtime2FieldBatchLoaderTest {
             }
             val loader = FieldDataLoader(resolver)
             val context = ContextMocks().engineExecutionContext
-            val first = requestScope.async(start = CoroutineStart.UNDISPATCHED) { loader.loadByKey(selector("A"), context) }
-            val second = requestScope.async(start = CoroutineStart.UNDISPATCHED) { loader.loadByKey(selector("B"), context) }
+            val first = requestScope.async(start = CoroutineStart.UNDISPATCHED) { loader.loadByKey(selector("A"), context, null) }
+            val second = requestScope.async(start = CoroutineStart.UNDISPATCHED) { loader.loadByKey(selector("B"), context, null) }
             assertEquals(2, batchStarted.await())
 
             requestScope.cancel()
@@ -101,7 +101,7 @@ class Runtime2FieldBatchLoaderTest {
             val loader = FieldDataLoader(resolver)
             val context = ContextMocks().engineExecutionContext
             // The undispatched start returns once the key is queued. The queue is flushed only after this coroutine suspends.
-            val load = requestScope.async(start = CoroutineStart.UNDISPATCHED) { loader.loadByKey(selector("A"), context) }
+            val load = requestScope.async(start = CoroutineStart.UNDISPATCHED) { loader.loadByKey(selector("A"), context, null) }
             assertFalse(load.isCompleted)
 
             requestScope.cancel()

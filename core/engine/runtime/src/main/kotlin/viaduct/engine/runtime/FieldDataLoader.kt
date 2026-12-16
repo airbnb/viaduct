@@ -13,11 +13,12 @@ import viaduct.engine.api.spi.FieldResolverExecutor
 class FieldDataLoader(
     private val resolver: FieldResolverExecutor,
     private val dispatchStrategy: ResolverDispatchStrategy = RuntimeDispatchStrategy,
-) : DataLoader<FieldResolverExecutor.Selector, Result<Any?>, FieldResolverExecutor.Selector>() {
-    suspend fun loadByKey(
+) : DataLoader<FieldResolverExecutor.Selector, Result<Any?>, FieldResolverExecutor.Selector>(),
+    FieldLoader {
+    override suspend fun loadByKey(
         key: FieldResolverExecutor.Selector,
         context: EngineExecutionContext,
-        instrumentationContext: ResolverInstrumentationContext? = null,
+        instrumentationContext: ResolverInstrumentationContext?,
     ): Result<Any?> {
         return internalDataLoader.load(
             key,

@@ -229,7 +229,7 @@ class Runtime2JavaBatchScopeTest {
                 handles.mapValues { (_, handle) ->
                     val context = mocks.invocationContext(EngineExecutionContextImpl.FieldExecutionScopeImpl(), null, handle)
                     val selector = FieldResolverExecutor.Selector(emptyMap(), null, { error("No object input") }, { error("No Query input") })
-                    async { loader.loadByKey(selector, context) }
+                    async { loader.loadByKey(selector, context, null) }
                 }.mapValues { (_, result) -> result.await() }
             }
             return JavaFieldBatchResult(callbackSize, results, requestJob.isActive)

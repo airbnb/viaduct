@@ -11,7 +11,7 @@ import viaduct.engine.api.spi.NodeResolverExecutor
  * dispatchers without requiring their contexts to be [EngineExecutionContextImpl].
  */
 interface DispatcherExecutionContext : EngineExecutionContext {
-    fun fieldDataLoader(resolver: FieldResolverExecutor): FieldDataLoader
+    fun fieldDataLoader(resolver: FieldResolverExecutor): FieldLoader
 
     fun nodeDataLoader(resolver: NodeResolverExecutor): NodeDataLoader
 }

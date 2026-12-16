@@ -89,7 +89,7 @@ class EngineExecutionContextFactory(
             engineSelectionSetFactory,
             dispatcherRegistry,
             resolverInstrumentation,
-            ConcurrentHashMap<FieldDataLoaderKey, FieldDataLoader>(),
+            ConcurrentHashMap<FieldDataLoaderKey, FieldLoader>(),
             ConcurrentHashMap<String, NodeDataLoader>(),
             flagManager.isEnabled(FlagManager.Flags.KILLSWITCH_FIELD_RSS_ORIGIN_FILTERING),
             flagManager.isEnabled(FlagManager.Flags.ENABLE_MAT_RESOLUTION),
@@ -136,7 +136,7 @@ class EngineExecutionContextImpl internal constructor(
     override val engineSelectionSetFactory: EngineSelectionSet.Factory,
     val dispatcherRegistry: DispatcherRegistry,
     val resolverInstrumentation: Instrumentation,
-    internal val fieldDataLoaders: ConcurrentHashMap<FieldDataLoaderKey, FieldDataLoader>,
+    internal val fieldDataLoaders: ConcurrentHashMap<FieldDataLoaderKey, FieldLoader>,
     internal val nodeDataLoaders: ConcurrentHashMap<String, NodeDataLoader>,
     val fieldRssOriginFilteringKillSwitchEnabled: Boolean,
     val matResolutionEnabled: Boolean,
@@ -333,11 +333,11 @@ class EngineExecutionContextImpl internal constructor(
     }
 
     /**
-     * Gets the [FieldDataLoader] for the given field coordinate if it already exists, otherwise
+     * Gets the [FieldLoader] for the given field coordinate if it already exists, otherwise
      * creates and returns a new one. The loader is request-scoped since it has the same
      * lifecycle as the [EngineExecutionContext].
      */
-    override fun fieldDataLoader(resolver: FieldResolverExecutor): FieldDataLoader =
+    override fun fieldDataLoader(resolver: FieldResolverExecutor): FieldLoader =
         fieldDataLoaders.computeIfAbsent(FieldDataLoaderKey(resolver.resolverId, matBatchDepth)) {
             FieldDataLoader(resolver, dispatchStrategy = RuntimeDispatchStrategy)
         }
@@ -453,7 +453,7 @@ private class BatchEngineExecutionContext(
 ) : BatchExecutionContext,
     Runtime1EngineExecutionContext by impl,
     DispatcherExecutionContext {
-    override fun fieldDataLoader(resolver: FieldResolverExecutor): FieldDataLoader = impl.fieldDataLoader(resolver)
+    override fun fieldDataLoader(resolver: FieldResolverExecutor): FieldLoader = impl.fieldDataLoader(resolver)
 
     override fun nodeDataLoader(resolver: NodeResolverExecutor): NodeDataLoader = impl.nodeDataLoader(resolver)
 
