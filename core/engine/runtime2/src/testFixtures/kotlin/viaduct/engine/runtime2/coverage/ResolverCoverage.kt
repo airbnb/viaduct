@@ -184,6 +184,8 @@ data class ResolverCoverageRecords(
     val checkerOccurrences: List<CheckerCoverageOccurrence> = emptyList(),
     /** All activated field occurrences, including checker-only fields, for the occurrence CSV. */
     val csvOccurrences: List<ResolverCoverageRow> = occurrences,
+    /** Resolves each owner digest embedded in a coordinate back to the full coordinate it identifies. */
+    val ownerCoordinates: Map<String, String> = emptyMap(),
 )
 
 /** One checker call, with runtime binding sources and any matching field-resolver role. */

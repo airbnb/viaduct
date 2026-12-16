@@ -1,5 +1,6 @@
 package viaduct.engine.runtime2.coverage
 
+import java.security.MessageDigest
 import java.util.IdentityHashMap
 import viaduct.apiannotations.VisibleForTest
 import viaduct.engine.api.CheckerResult
@@ -141,7 +142,7 @@ private class ResolverCoverageExtractor(
             )
         }
         val dependencies = dependencyRows(rootsByResult, paths)
-        return ResolverCoverageRecords(occurrences, dependencies, checkerOccurrences, csvOccurrences)
+        return ResolverCoverageRecords(occurrences, dependencies, checkerOccurrences, csvOccurrences, ownerCoordinates = paths.ownerCoordinates())
     }
 
     /** Prefer the more specific query-fragment label when one result appears in both collections. */
@@ -213,11 +214,11 @@ private class ResolverCoverageExtractor(
         PropertyTestJson.write(
             listOf(
                 mapOf(
-                    "root" to rootsByResult.getValue(read.provider.root).stableSignature,
+                    "root" to rootsByResult.getValue(read.provider.root).signatureDigest,
                     "occurrence" to stableOccurrenceKey(read.provider.path, read.provider.field),
                 ),
                 mapOf(
-                    "root" to rootsByResult.getValue(read.consumer.root).stableSignature,
+                    "root" to rootsByResult.getValue(read.consumer.root).signatureDigest,
                     "occurrence" to stableOccurrenceKey(read.consumer.path, read.consumer.field),
                 ),
                 read.variableName,
@@ -548,6 +549,7 @@ private class CoveragePathEncoder(
     private val coordinates = linkedMapOf<ResolverOccurrenceId, String>()
     private val occurrencesById = occurrences.associateBy { ResolverOccurrenceId.at(it.root.result, it.path) }
     private val coordinatesInProgress = mutableSetOf<ResolverOccurrenceId>()
+    private val ownersByDigest = linkedMapOf<String, String>()
 
     init {
         occurrencesById.keys.forEach(::id)
@@ -598,12 +600,28 @@ private class CoveragePathEncoder(
             )
         ).trimEnd()
 
+    /**
+     * Identifies an owner by a digest of its coordinate rather than embedding the coordinate itself.
+     * An owner's coordinate already contains the coordinates of its own owners, so embedding it
+     * grew exponentially with the depth of an owner chain (and re-escaped the JSON at every level),
+     * which overran Jackson's maximum string length on deep generated schemas.
+     */
+    private fun digest(coordinate: String): String {
+        val digest = MessageDigest.getInstance("SHA-256").digest(coordinate.toByteArray(Charsets.UTF_8)).take(8).joinToString("") { "%02x".format(it) }
+        val previous = ownersByDigest.putIfAbsent(digest, coordinate)
+        check(previous == null || previous == coordinate) { "Owner coordinate digest $digest collides for distinct coordinates" }
+        return digest
+    }
+
+    /** Maps each owner digest written into a coordinate back to the coordinate it stands for, so a digest can be resolved when diagnosing a failure. */
+    fun ownerCoordinates(): Map<String, String> = ownersByDigest.toMap()
+
     private fun expression(value: Any?): Any? =
         when (value) {
             is Arguments.Variable -> mapOf(
                 "variable" to value.variableName,
                 "target" to value.target.render(),
-                "owner" to value.instanceId?.resolverOccurrenceId?.let(::coordinateFor),
+                "owner" to value.instanceId?.resolverOccurrenceId?.let(::coordinateFor)?.let(::digest),
             )
             is Map<*, *> -> value.entries.associate { it.key.toString() to expression(it.value) }
             is List<*> -> value.map(::expression)
@@ -632,8 +650,13 @@ private class CoverageRoot(
     private val indices = mutableMapOf<CoverageRootKind, Int>()
     private val sortSegments = mutableListOf<String>()
 
+    private var cachedSortKey: String? = null
+    private var cachedSignature: String? = null
+    private var cachedSignatureDigest: String? = null
+
     fun addRole(role: CoverageRootRole) {
         roles.getOrPut(role.kind) { linkedSetOf() } += role.stableKey
+        cachedSortKey = null
     }
 
     fun setIndex(
@@ -645,16 +668,33 @@ private class CoverageRoot(
 
     fun addSortSegment(segment: String) {
         sortSegments += segment
+        cachedSignature = null
+        cachedSignatureDigest = null
     }
 
     val kinds: Set<CoverageRootKind> get() = roles.keys
     val stableLabel: String get() = kinds.sortedBy(CoverageRootKind::priority).joinToString("+") { it.prefix }
     val stableSortPriority: Int get() = roles.keys.minOf(CoverageRootKind::priority)
-    val stableSignature: String get() = sortSegments.joinToString("\u0000")
+
+    /** Every cell under the root, so it grows with the root's result tree; built once because the root sort and every provider read use it. */
+    val stableSignature: String
+        get() = cachedSignature ?: sortSegments.joinToString("\u0000").also { cachedSignature = it }
+
+    /**
+     * A fixed-size stand-in for [stableSignature]. A provider-read key names two roots, and embedding their
+     * signatures made each key as large as a result tree: a batch with a root of 1.7 MB and 972 reads held
+     * about 3.6 GB of keys until they were sorted.
+     */
+    val signatureDigest: String
+        get() = cachedSignatureDigest ?: MessageDigest.getInstance(
+            "SHA-256"
+        ).digest(stableSignature.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }.also { cachedSignatureDigest = it }
+
     val stableSortKey: String
-        get() = roles.flatMap { (kind, stableKeys) -> stableKeys.map { "${kind.priority}:$it" } }
+        get() = cachedSortKey ?: roles.flatMap { (kind, stableKeys) -> stableKeys.map { "${kind.priority}:$it" } }
             .sorted()
             .joinToString("\u0000")
+            .also { cachedSortKey = it }
 
     val label: String
         get() =
