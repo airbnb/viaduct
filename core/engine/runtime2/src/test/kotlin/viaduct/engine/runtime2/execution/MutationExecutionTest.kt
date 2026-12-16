@@ -2,6 +2,10 @@
 
 package viaduct.engine.runtime2.execution
 
+import graphql.execution.instrumentation.InstrumentationState
+import graphql.execution.instrumentation.SimplePerformantInstrumentation
+import graphql.execution.instrumentation.parameters.InstrumentationFieldFetchParameters
+import graphql.schema.DataFetcher
 import java.util.concurrent.CompletableFuture
 import kotlin.coroutines.CoroutineContext
 import kotlin.time.Duration.Companion.seconds
@@ -131,11 +135,26 @@ class MutationExecutionTest {
         }
 
     @Test
-    fun `the first payload read finishes before the next mutation writes to the same node`() =
+    fun `reads in the first large payload finish before the next mutation writes to the same node`(): Unit =
         runTest(timeout = 10.seconds) {
             var storedVersion = 0
             var readCount = 0
             val writtenVersions = mutableListOf<Int>()
+            val resolvedPayloadVersions = mutableSetOf<Int>()
+            val payloadVersionsAtFetch = mutableListOf<Set<Int>>()
+            val completionObserver = object : SimplePerformantInstrumentation() {
+                override fun instrumentDataFetcher(
+                    dataFetcher: DataFetcher<*>,
+                    parameters: InstrumentationFieldFetchParameters,
+                    state: InstrumentationState?,
+                ): DataFetcher<*> {
+                    if (parameters.field.name != "setVersion") return dataFetcher
+                    return DataFetcher { environment ->
+                        payloadVersionsAtFetch += resolvedPayloadVersions.toSet()
+                        dataFetcher.get(environment)
+                    }
+                }
+            }
             val firstPayloadReadStarted = CompletableDeferred<Unit>()
             val allowFirstPayloadRead = CompletableDeferred<Unit>()
             val module = versionedProductMutations(
@@ -151,11 +170,11 @@ class MutationExecutionTest {
                         firstPayloadReadStarted.complete(Unit)
                         allowFirstPayloadRead.await()
                     }
-                    storedVersion
+                    storedVersion.also { resolvedPayloadVersions.add(it) }
                 },
             )
             val execution = backgroundScope.async {
-                module.engine2Viaduct(StandardTestDispatcher(testScheduler)).execute(
+                module.engine2Viaduct(StandardTestDispatcher(testScheduler), instrumentation = completionObserver).execute(
                     ExecutionInput.create(
                         """
                         mutation {
@@ -168,21 +187,29 @@ class MutationExecutionTest {
                 )
             }
 
-            firstPayloadReadStarted.await()
-            runCurrent()
-            assertEquals(listOf(1), writtenVersions, "The second mutation must wait for the first payload")
-            assertFalse(execution.isCompleted)
-
-            allowFirstPayloadRead.complete(Unit)
+            try {
+                firstPayloadReadStarted.await()
+                runCurrent()
+                assertEquals(listOf(1), writtenVersions, "The second mutation must wait for the first payload")
+                assertEquals(emptyList<Set<Int>>(), payloadVersionsAtFetch, "GraphQL fetched a mutation field during Resolution")
+                assertFalse(execution.isCompleted)
+            } finally {
+                allowFirstPayloadRead.complete(Unit)
+            }
             val result = execution.await()
-            result.assertJson(
-                """
-                {"data": {
-                    "first": {"version": 1},
-                    "second": {"version": 2}
-                }}
-                """.trimIndent(),
+            assertEquals(
+                listOf(setOf(1, 2), setOf(1, 2)),
+                payloadVersionsAtFetch,
+                "Both payload versions must be resolved before GraphQL fetches either mutation field",
             )
+            assertEquals(
+                mapOf(
+                    "first" to List(COMPLETION_LIST_FAN_OUT_MIN_SIZE) { mapOf("version" to 1) },
+                    "second" to List(COMPLETION_LIST_FAN_OUT_MIN_SIZE) { mapOf("version" to 2) },
+                ),
+                result.getData(),
+            )
+            assertEquals(0, result.errors.size, result.errors.toString())
             assertEquals(listOf(1, 2), writtenVersions)
         }
 
@@ -745,7 +772,7 @@ class MutationExecutionTest {
         EngineTestModule(
             """
             extend type Mutation {
-                setVersion(value: Int!): Product @resolver
+                setVersion(value: Int!): [Product!]! @resolver
             }
             type Product implements Node {
                 id: ID!
@@ -762,7 +789,7 @@ class MutationExecutionTest {
                                 nodeId,
                                 schema.schema.getObjectType("Product"),
                             )
-                            Result.success(productReference)
+                            Result.success(List(COMPLETION_LIST_FAN_OUT_MIN_SIZE) { productReference })
                         }
                     }
                 }
@@ -776,12 +803,16 @@ class MutationExecutionTest {
             }
         }
 
-    private fun EngineTestModule.engine2Viaduct(dispatcher: CoroutineDispatcher): StandardViaduct =
+    private fun EngineTestModule.engine2Viaduct(
+        dispatcher: CoroutineDispatcher,
+        instrumentation: SimplePerformantInstrumentation? = null,
+    ): StandardViaduct =
         StandardViaduct.Builder()
             .withSchemaConfiguration(SchemaConfiguration.fromSchema(fullSchema))
             .withTenantModuleInjectorFactory(MockExecutorCodeInjector(mockExecutorRegistry))
             .withExecutorRegistryConfigSources(listOf(toModuleConfigSource()))
             .withLenientResolverValidation()
+            .withInstrumentation(instrumentation)
             .withFlagManager(object : FlagManager {
                 override fun isEnabled(flag: FlagManager.Flag): Boolean = flag == FlagManager.Flags.ENGINE2_ENABLED
             })

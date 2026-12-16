@@ -6,6 +6,7 @@ import graphql.execution.DataFetcherExceptionHandlerParameters
 import graphql.execution.DataFetcherResult
 import graphql.execution.ResultPath
 import graphql.execution.SimpleDataFetcherExceptionHandler
+import graphql.language.OperationDefinition
 import graphql.schema.DataFetcher
 import graphql.schema.DataFetchingEnvironment
 import graphql.schema.DataFetchingEnvironmentImpl
@@ -24,6 +25,7 @@ import java.util.concurrent.CancellationException
 import java.util.concurrent.CompletableFuture
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -100,6 +102,12 @@ internal data class Runtime2ExecutionSource(
 )
 
 /**
+ * Smallest list of objects eligible to complete on its own request task.
+ * A pending future lets GraphQL Java continue list completion on the worker that completes it.
+ */
+internal const val COMPLETION_LIST_FAN_OUT_MIN_SIZE = 16
+
+/**
  * Lets instrumentation retain the DataFetcher that obtains field values from runtime2 results.
  * This helper lives beside [Runtime2ExecutionSource] because that class is internal to runtime2;
  * instrumentation in other modules cannot reference it directly to perform this type check.
@@ -160,8 +168,7 @@ private fun EngineResultCell.toGraphQLJavaValue(
     return source.requestScope.asCompletableFuture(
         preferredFailure = this::preferredTerminalFailureOrNull,
     ) {
-        awaitCheckedValue { true }
-            .toGraphQLJavaValueAwaiting(source, environment, path)
+        awaitGraphQLJavaValue(source, environment, path)
     }
 }
 
@@ -177,17 +184,31 @@ private fun EngineResult?.toGraphQLJavaValue(
             if (result.isDone) result.join() else result
         }
         is ObjectEngineResult -> toGraphQLJavaObject(source, environment, path)
-        is ListEngineResult -> {
-            val ready = if (source.requestScope.isActive) toGraphQLJavaListIfReady(source, environment, path) else null
-            ready?.takeIf { source.requestScope.isActive } ?: source.requestScope.asCompletableFuture(
-                preferredFailure = this::preferredTerminalFailureOrNull,
-            ) {
-                this@toGraphQLJavaValue.toGraphQLJavaListAwaiting(source, environment, path)
+        is ListEngineResult ->
+            if (completesOnOwnTask(environment)) {
+                source.requestScope.asCompletableFuture(
+                    preferredFailure = this::preferredTerminalFailureOrNull,
+                ) {
+                    this@toGraphQLJavaValue.toGraphQLJavaListOnOwnTask(source, environment, path)
+                }
+            } else {
+                val ready = if (source.requestScope.isActive) toGraphQLJavaListIfReady(source, environment, path) else null
+                ready?.takeIf { source.requestScope.isActive } ?: source.requestScope.asCompletableFuture(
+                    preferredFailure = this::preferredTerminalFailureOrNull,
+                ) {
+                    this@toGraphQLJavaValue.toGraphQLJavaListAwaiting(source, environment, path)
+                }
             }
-        }
         is ViaductSchema.EnumValue -> name
         else -> scalarResultValue()
     }
+
+private fun ListEngineResult.completesOnOwnTask(environment: DataFetchingEnvironment): Boolean {
+    val operation = environment.operationDefinition?.operation
+    return size >= COMPLETION_LIST_FAN_OUT_MIN_SIZE &&
+        typeExpr.baseTypeDef is ViaductSchema.CompositeTypeDef &&
+        (operation == OperationDefinition.Operation.QUERY || operation == OperationDefinition.Operation.MUTATION)
+}
 
 private suspend fun EngineResult?.toGraphQLJavaValueAwaiting(
     source: Runtime2ExecutionSource,
@@ -230,22 +251,70 @@ private fun ListEngineResult.toGraphQLJavaListIfReady(
 ): List<Any?>? {
     val values = ArrayList<Any?>(size)
     forEachIndexed { index, cell ->
-        val attempt = try {
-            cell.materializeCheckedValue { true }
-        } catch (_: Exception) {
-            // Preserve terminal-failure selection and cancellation in the asynchronous path.
-            return null
-        }
-        val value = when (attempt) {
-            // Error handling can suspend and must only run once, in the asynchronous path.
-            EngineResultIsPending, is ErrorEngineResult -> return null
-            is ListEngineResult ->
-                attempt.toGraphQLJavaListIfReady(source, environment, path.segment(index)) ?: return null
-            else -> attempt.toGraphQLJavaValue(source, environment, path.segment(index))
-        }
+        val value = cell.toGraphQLJavaListElementIfReady(source, environment, path, index)
+        if (value is PendingListElement) return null
         values.add(value)
     }
     return values
+}
+
+private fun EngineResultCell.toGraphQLJavaListElementIfReady(
+    source: Runtime2ExecutionSource,
+    environment: DataFetchingEnvironment,
+    listPath: ResultPath,
+    index: Int,
+): Any? {
+    val attempt = try {
+        materializeCheckedValue { true }
+    } catch (failure: Exception) {
+        // The async path applies list-wide failure selection.
+        return PendingListElement(index, failure)
+    }
+    return when (attempt) {
+        // Error handling can suspend and must only run once, in the asynchronous path.
+        EngineResultIsPending, is ErrorEngineResult -> PendingListElement(index)
+        is ListEngineResult -> attempt.toGraphQLJavaListIfReady(source, environment, listPath.segment(index)) ?: PendingListElement(index)
+        else -> attempt.toGraphQLJavaValue(source, environment, listPath.segment(index))
+    }
+}
+
+private suspend fun EngineResultCell.awaitGraphQLJavaValue(
+    source: Runtime2ExecutionSource,
+    environment: DataFetchingEnvironment,
+    path: ResultPath,
+): Any? = awaitCheckedValue { true }.toGraphQLJavaValueAwaiting(source, environment, path)
+
+private data class PendingListElement(val index: Int, val failure: Exception? = null)
+
+private suspend fun ListEngineResult.toGraphQLJavaListOnOwnTask(
+    source: Runtime2ExecutionSource,
+    environment: DataFetchingEnvironment,
+    path: ResultPath,
+): List<Any?> {
+    val values = arrayOfNulls<Any?>(size)
+    var pendingElements: MutableList<PendingListElement>? = null
+    forEachIndexed { index, cell ->
+        val value = cell.toGraphQLJavaListElementIfReady(source, environment, path, index)
+        if (value is PendingListElement) {
+            val pending = pendingElements ?: mutableListOf<PendingListElement>().also { pendingElements = it }
+            pending.add(value)
+        } else {
+            values[index] = value
+        }
+    }
+
+    pendingElements?.let { pending ->
+        coroutineScope {
+            val awaiting = pending.map { (index, failure) ->
+                async(start = CoroutineStart.UNDISPATCHED) {
+                    if (failure != null) throw failure
+                    values[index] = get(index).awaitGraphQLJavaValue(source, environment, path.segment(index))
+                }
+            }
+            awaitConvertedElements(awaiting)
+        }
+    }
+    return values.asList()
 }
 
 private suspend fun ListEngineResult.toGraphQLJavaListAwaiting(
@@ -257,17 +326,17 @@ private suspend fun ListEngineResult.toGraphQLJavaListAwaiting(
         val elements =
             mapIndexed { index, cell ->
                 async(start = CoroutineStart.UNDISPATCHED) {
-                    cell
-                        .awaitCheckedValue { true }
-                        .toGraphQLJavaValueAwaiting(source, environment, path.segment(index))
+                    cell.awaitGraphQLJavaValue(source, environment, path.segment(index))
                 }
             }
-        try {
-            elements.awaitAll()
-        } catch (failure: Exception) {
-            preferredTerminalFailureOrNull()?.let { throw it }
-            throw failure
-        }
+        awaitConvertedElements(elements)
+    }
+
+private suspend fun <T> ListEngineResult.awaitConvertedElements(elements: List<Deferred<T>>): List<T> =
+    try {
+        elements.awaitAll()
+    } catch (failure: Exception) {
+        throw (preferredTerminalFailureOrNull() ?: failure)
     }
 
 private fun Promise<*>.terminalFailureOrNull(): Exception? {

@@ -4,6 +4,7 @@ import graphql.execution.DataFetcherExceptionHandler
 import graphql.execution.DataFetcherExceptionHandlerResult
 import graphql.execution.ExecutionStepInfo
 import graphql.execution.ResultPath
+import graphql.language.OperationDefinition
 import graphql.schema.DataFetcher
 import graphql.schema.DataFetchingEnvironment
 import graphql.schema.DataFetchingEnvironmentImpl
@@ -50,7 +51,7 @@ open class Runtime2ListConversionBenchmark {
     @JvmField
     var size: Int = 0
 
-    @Param("SCALARS", "NESTED", "OBJECTS", "ERROR")
+    @Param("SCALARS", "NESTED", "OBJECTS", "OBJECTS_FAN_OUT", "ERROR")
     @JvmField
     var shape: String = "SCALARS"
 
@@ -63,7 +64,7 @@ open class Runtime2ListConversionBenchmark {
     fun setup() {
         val fieldType = when (shape) {
             "NESTED" -> "[[String]]"
-            "OBJECTS" -> "[Item]"
+            "OBJECTS", "OBJECTS_FAN_OUT" -> "[Item]"
             else -> "[String]"
         }
         val sourceSchema = UnExecutableSchemaGenerator.makeUnExecutableSchema(
@@ -77,7 +78,7 @@ open class Runtime2ListConversionBenchmark {
         val elements = List(size) { index ->
             when (shape) {
                 "NESTED" -> ListEngineResult.of(elementType.unwrapList()!!, listOf("first", null, "last"))
-                "OBJECTS" -> if (index % 5 == 4) null else item
+                "OBJECTS", "OBJECTS_FAN_OUT" -> if (index % 5 == 4) null else item
                 "ERROR" -> if (index == size / 2) failure else "value"
                 else -> if (index % 5 == 4) null else "value"
             }
@@ -93,10 +94,17 @@ open class Runtime2ListConversionBenchmark {
         val executableSchema = Runtime2WiringFactory(schema).wire(sourceSchema)
         val fieldDefinition = executableSchema.queryType.getFieldDefinition("values")
         fetcher = executableSchema.codeRegistry.getDataFetcher(executableSchema.queryType, fieldDefinition)
+        val fanOutShape = shape == "OBJECTS_FAN_OUT"
         environment = DataFetchingEnvironmentImpl.newDataFetchingEnvironment()
             .source(Runtime2ExecutionSource(root, requestScope, handler))
             .arguments(emptyMap())
             .fieldDefinition(fieldDefinition)
+            .apply {
+                // The inline control omits the operation to bypass fan-out.
+                if (fanOutShape) {
+                    operationDefinition(OperationDefinition.newOperationDefinition().operation(OperationDefinition.Operation.QUERY).build())
+                }
+            }
             .executionStepInfo(
                 ExecutionStepInfo.newExecutionStepInfo()
                     .type(fieldDefinition.type)
@@ -104,6 +112,10 @@ open class Runtime2ListConversionBenchmark {
                     .build(),
             )
             .build()
+        val expectsFuture = (fanOutShape && size >= COMPLETION_LIST_FAN_OUT_MIN_SIZE) || (shape == "ERROR" && size > 0)
+        check((fetcher.get(environment) is CompletableFuture<*>) == expectsFuture) {
+            "Unexpected fetch result for shape=$shape, size=$size, expectedFuture=$expectsFuture"
+        }
         check((convert() as List<*>).size == size)
     }
 

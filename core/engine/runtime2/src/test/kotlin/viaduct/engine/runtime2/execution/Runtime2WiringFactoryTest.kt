@@ -6,17 +6,33 @@ import graphql.GraphqlErrorBuilder
 import graphql.execution.DataFetcherExceptionHandler
 import graphql.execution.DataFetcherExceptionHandlerParameters
 import graphql.execution.DataFetcherExceptionHandlerResult
+import graphql.execution.ExecutionId
 import graphql.execution.ExecutionStepInfo
+import graphql.execution.MergedField
 import graphql.execution.ResultPath
+import graphql.execution.instrumentation.InstrumentationState
+import graphql.execution.instrumentation.SimplePerformantInstrumentation
+import graphql.execution.instrumentation.parameters.InstrumentationFieldFetchParameters
+import graphql.incremental.DeferPayload
+import graphql.incremental.IncrementalExecutionResult
+import graphql.language.Field
+import graphql.language.OperationDefinition
+import graphql.schema.DataFetcher
 import graphql.schema.DataFetchingEnvironmentImpl
 import graphql.schema.idl.RuntimeWiring
 import graphql.schema.idl.SchemaGenerator
 import graphql.schema.idl.SchemaParser
 import graphql.schema.idl.UnExecutableSchemaGenerator
+import java.util.concurrent.CancellationException
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CompletionException
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.future.await
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -27,6 +43,7 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.ValueSource
 import viaduct.engine.api.CheckerResult
 import viaduct.engine.api.CheckerResultContext
@@ -37,6 +54,7 @@ import viaduct.engine.runtime2.model.ListEngineResult
 import viaduct.engine.runtime2.model.ObjectEngineResult
 import viaduct.engine.runtime2.model.Promise
 import viaduct.engine.runtime2.model.outputType
+import viaduct.engine.runtime2.model.registry.Assumptions
 import viaduct.engine.runtime2.model.requireObjectField
 import viaduct.engine.runtime2.model.requireQueryTypeDef
 import viaduct.engine.runtime2.model.requireType
@@ -98,6 +116,217 @@ class Runtime2WiringFactoryTest {
         }
 
     @Test
+    fun `a query moves a ready list of objects of the minimum size to a request task`() =
+        runTest {
+            val world = TestWorld.fromSDL(ITEMS_SCHEMA).assumptions
+            val items = world.items(COMPLETION_LIST_FAN_OUT_MIN_SIZE)
+            val root = world.engineResultOf("Query") { "values" resolvesTo items }
+
+            val result = fetchValues(ITEMS_SCHEMA, world.schema, root, backgroundScope)
+
+            val future = assertInstanceOf(CompletableFuture::class.java, result)
+            assertFalse(future.isDone)
+            testScheduler.runCurrent()
+            assertEquals(items, future.await().completedObjects())
+        }
+
+    @Test
+    fun `sibling lists overlap even when one future finishes before GraphQL sees it`() {
+        val sdl = "type Query { first: [Item] second: [Item] } type Item { name: String }"
+        val world = TestWorld.fromSDL(sdl).assumptions
+        val items = world.items(COMPLETION_LIST_FAN_OUT_MIN_SIZE)
+        val firstField = world.schema.requireObjectField("Query", "first")
+        val firstList = ListEngineResult.ofPendingValues(firstField.outputType.unwrapList()!!, items.size)
+        items.dropLast(1).forEachIndexed { index, item -> firstList[index].value.set(item) }
+        val root = world.engineResultOf("Query") {
+            "first" resolvesTo firstList
+            "second" resolvesTo items
+        }
+        val bothListsCompleting = CountDownLatch(2)
+        val instrumentation = object : SimplePerformantInstrumentation() {
+            override fun instrumentDataFetcher(
+                dataFetcher: DataFetcher<*>,
+                parameters: InstrumentationFieldFetchParameters,
+                state: InstrumentationState?,
+            ): DataFetcher<*> =
+                DataFetcher { environment ->
+                    val path = environment.executionStepInfo.path.toString()
+                    if (path == "/second[0]/name") firstList.last().value.set(items.last())
+                    if (path == "/first[0]/name" || path == "/second[0]/name") {
+                        bothListsCompleting.countDown()
+                        check(bothListsCompleting.await(10, TimeUnit.SECONDS)) { "The sibling list did not start completing" }
+                    }
+                    val value = dataFetcher.get(environment)
+                    if (path == "/second") {
+                        // Exercise a future that finishes before graphql-java can attach its completion callback.
+                        assertInstanceOf(CompletableFuture::class.java, value).get(10, TimeUnit.SECONDS)
+                    }
+                    value
+                }
+        }
+        val sourceSchema = UnExecutableSchemaGenerator.makeUnExecutableSchema(SchemaParser().parse(sdl))
+        val graphql = GraphQL.newGraphQL(Runtime2WiringFactory(world.schema).wire(sourceSchema))
+            .instrumentation(instrumentation)
+            .build()
+
+        Executors.newFixedThreadPool(2).asCoroutineDispatcher().use { dispatcher ->
+            val requestScope = CoroutineScope(dispatcher)
+            try {
+                val input = ExecutionInput.newExecutionInput()
+                    .query("{ first { name } second { name } }")
+                    .root(Runtime2ExecutionSource(root, requestScope))
+                    .build()
+                val result = graphql.executeAsync(input).get(20, TimeUnit.SECONDS)
+
+                val expected = items.indices.map { index -> mapOf("name" to "item-$index") }
+                assertEquals(mapOf("data" to mapOf("first" to expected, "second" to expected)), result.toSpecification())
+            } finally {
+                requestScope.cancel()
+            }
+        }
+    }
+
+    @Test
+    fun `a partially ready list on a request task completes in list order`(): Unit =
+        runTest {
+            val world = TestWorld.fromSDL(ITEMS_SCHEMA).assumptions
+            val items = world.items(COMPLETION_LIST_FAN_OUT_MIN_SIZE)
+            val firstPending = 2
+            val lastPending = items.lastIndex - 1
+            val field = world.schema.requireObjectField("Query", "values")
+            val list = ListEngineResult.ofPendingValues(field.outputType.unwrapList()!!, items.size)
+            items.forEachIndexed { index, item ->
+                if (index != firstPending && index != lastPending) list[index].value.set(item)
+            }
+            val root = world.engineResultOf("Query") { "values" resolvesTo list }
+
+            val future = fetchValues(ITEMS_SCHEMA, world.schema, root, backgroundScope) as CompletableFuture<*>
+            testScheduler.runCurrent()
+            assertFalse(future.isDone)
+            list[lastPending].value.set(items[lastPending])
+            testScheduler.runCurrent()
+            assertFalse(future.isDone)
+            list[firstPending].value.set(items[firstPending])
+
+            assertEquals(items, future.await().completedObjects())
+        }
+
+    @ParameterizedTest(name = "size={0}, operation={1}")
+    @CsvSource(
+        "${COMPLETION_LIST_FAN_OUT_MIN_SIZE - 1}, QUERY",
+        "${COMPLETION_LIST_FAN_OUT_MIN_SIZE - 1}, MUTATION",
+        "$COMPLETION_LIST_FAN_OUT_MIN_SIZE, SUBSCRIPTION",
+    )
+    fun `a ready list of objects converts inline below the minimum size or in a subscription`(
+        size: Int,
+        operation: OperationDefinition.Operation,
+    ) = runTest {
+        val world = TestWorld.fromSDL(ITEMS_SCHEMA).assumptions
+        val items = world.items(size)
+        val root = world.engineResultOf("Query") { "values" resolvesTo items }
+
+        val result = fetchValues(ITEMS_SCHEMA, world.schema, root, backgroundScope, operation)
+
+        assertEquals(items, result.completedObjects())
+    }
+
+    @Test
+    fun `a query converts a ready list of scalars inline`() =
+        runTest {
+            val sdl = "type Query { values: [String] }"
+            val world = TestWorld.fromSDL(sdl).assumptions
+            val expected = List(COMPLETION_LIST_FAN_OUT_MIN_SIZE) { index -> "value-$index" }
+            val root = world.engineResultOf("Query") { "values" resolvesTo expected }
+
+            val result = fetchValues(sdl, world.schema, root, backgroundScope)
+
+            assertEquals(expected, result)
+        }
+
+    @Test
+    fun `a query applies the minimum size to the outermost list of nested lists of objects`() =
+        runTest {
+            val sdl = "type Query { values: [[Item]] } type Item { name: String }"
+            val world = TestWorld.fromSDL(sdl).assumptions
+            val rows = List(COMPLETION_LIST_FAN_OUT_MIN_SIZE) { world.items(1) }
+            val root = world.engineResultOf("Query") { "values" resolvesTo rows }
+
+            val result = fetchValues(sdl, world.schema, root, backgroundScope) as CompletableFuture<*>
+            testScheduler.runCurrent()
+
+            assertEquals(rows, (result.await() as List<*>).map { row -> row.completedObjects() })
+        }
+
+    @Test
+    fun `a list of objects on a request task respects request cancellation`() =
+        runTest {
+            val world = TestWorld.fromSDL(ITEMS_SCHEMA).assumptions
+            val root = world.engineResultOf("Query") { "values" resolvesTo world.items(COMPLETION_LIST_FAN_OUT_MIN_SIZE) }
+            val requestJob = Job().apply { cancel() }
+            val requestScope = CoroutineScope(coroutineContext + requestJob)
+
+            val result = fetchValues(ITEMS_SCHEMA, world.schema, root, requestScope) as CompletableFuture<*>
+            testScheduler.runCurrent()
+
+            val failure = assertThrows<CompletionException> { result.join() }
+            assertInstanceOf(CoroutineCancellationBridgeException::class.java, failure.cause)
+        }
+
+    @Test
+    fun `a list of objects on a request task keeps nulls, element errors and type checker denials in list order`() =
+        runTest {
+            val world = TestWorld.fromSDL(CHECKER_SCHEMA).assumptions
+            val protectedType = world.schema.requireType("Protected") as ViaductSchema.Object
+            val textKey = ObjectEngineResult.GroundKey.of(world.schema.requireObjectField("Protected", "text"), emptyMap())
+            val failed = 3
+            val denied = 5
+            val values = List(COMPLETION_LIST_FAN_OUT_MIN_SIZE) { index ->
+                when (index) {
+                    1 -> null
+                    failed -> ErrorEngineResult.of(EngineErrorData.of(IllegalStateException("element failed")))
+                    else -> ObjectEngineResult.of(
+                        type = protectedType,
+                        typeCheckerResult = Promise.of(if (index == denied) TestCheckerError("list item denied") else null),
+                        values = mapOf(textKey to "text-$index"),
+                    )
+                }
+            }
+            val list = ListEngineResult.of(world.schema.requireObjectField("Query", "listTypeDenied").outputType.unwrapList()!!, values)
+            val root = world.engineResultOf("Query") { "listTypeDenied" resolvesTo list }
+
+            val fixture = ExecutionTestFixture.fromResolvedRoot(CHECKER_SCHEMA, world.schema, root, backgroundScope)
+
+            val result = fixture.runQueryAsync("{ listTypeDenied { text } }").await()
+
+            assertEquals(
+                mapOf("listTypeDenied" to values.indices.map { index -> if (index in setOf(1, failed, denied)) null else mapOf("text" to "text-$index") }),
+                result.getData(),
+            )
+            assertEquals(listOf(listOf("listTypeDenied", failed), listOf("listTypeDenied", denied)), result.errors.map { it.path })
+        }
+
+    @Test
+    fun `a list of objects on a request task completes inside a deferred fragment`() =
+        runTest {
+            val sdl = "type Query { fast: Int values: [Item] } type Item { name: String }"
+            val world = TestWorld.fromSDL(sdl).assumptions
+            val root = world.engineResultOf("Query") {
+                "fast" resolvesTo 1
+                "values" resolvesTo world.items(COMPLETION_LIST_FAN_OUT_MIN_SIZE)
+            }
+            val fixture = ExecutionTestFixture.fromResolvedRoot(sdl, world.schema, root, backgroundScope)
+
+            val initial = fixture.runQueryAsync("{ fast ... @defer { values { name } } }", incrementalSupport = true).await()
+
+            val incremental = assertInstanceOf(IncrementalExecutionResult::class.java, initial)
+            assertEquals(mapOf("fast" to 1), incremental.getData())
+            val delayed = incremental.incrementalItemPublisher.nextIncrementalResult().await()
+            val payload = assertInstanceOf(DeferPayload::class.java, delayed.incremental.single())
+            assertTrue(payload.errors.isEmpty(), payload.errors.joinToString { it.message })
+            assertEquals(mapOf("values" to List(COMPLETION_LIST_FAN_OUT_MIN_SIZE) { index -> mapOf("name" to "item-$index") }), payload.getData())
+        }
+
+    @Test
     fun `list objects wait for their type checker before exposing data`() =
         runTest {
             val sdl = "type Query { values: [Item] } type Item { name: String }"
@@ -121,8 +350,17 @@ class Runtime2WiringFactoryTest {
             assertEquals(mapOf("values" to listOf(mapOf("name" to "visible"))), completed.getData())
         }
 
-    @Test
-    fun `a failed type checker terminates a list with an earlier pending element`() =
+    @ParameterizedTest(name = "size={0}, earlierElementCancelled={1}")
+    @CsvSource(
+        "2, false",
+        "2, true",
+        "$COMPLETION_LIST_FAN_OUT_MIN_SIZE, false",
+        "$COMPLETION_LIST_FAN_OUT_MIN_SIZE, true",
+    )
+    fun `a failed type checker wins over an earlier pending or cancelled element`(
+        size: Int,
+        earlierElementCancelled: Boolean,
+    ): Unit =
         runTest {
             val sdl = "type Query { values: [Item] } type Item { name: String }"
             val schema = TestWorld.fromSDL(sdl).assumptions.schema
@@ -131,7 +369,10 @@ class Runtime2WiringFactoryTest {
             val failure = IllegalStateException("checker failed")
             checker.fail(failure)
             val item = ObjectEngineResult.of(schema.requireType("Item") as ViaductSchema.Object, typeCheckerResult = checker)
-            val list = ListEngineResult.ofPendingValues(field.outputType.unwrapList()!!, 2)
+            val list = ListEngineResult.ofPendingValues(field.outputType.unwrapList()!!, size)
+            if (earlierElementCancelled) {
+                list[0].value.claim().fail(CancellationException("sibling cancelled"))
+            }
             list[1].value.set(item)
             val root = ObjectEngineResult.of(
                 schema.requireQueryTypeDef(),
@@ -143,7 +384,7 @@ class Runtime2WiringFactoryTest {
 
             val thrown = assertThrows<CompletionException> { result.join() }
             assertSame(failure, thrown.cause)
-            assertFalse(list[0].value.isCompleted)
+            assertEquals(earlierElementCancelled, list[0].value.isCompleted)
         }
 
     @Test
@@ -499,11 +740,16 @@ class Runtime2WiringFactoryTest {
             )
         }
 
+    private fun Assumptions.items(size: Int): List<ObjectEngineResult> = List(size) { index -> engineResultOf("Item") { "name" resolvesTo "item-$index" } }
+
+    private fun Any?.completedObjects(): List<ObjectEngineResult> = (this as List<*>).map { (it as Runtime2ExecutionSource).objectResult }
+
     private fun fetchValues(
         sdl: String,
         schema: ViaductSchema,
         root: ObjectEngineResult,
         requestScope: CoroutineScope,
+        operation: OperationDefinition.Operation = OperationDefinition.Operation.QUERY,
     ): Any? {
         val sourceSchema = UnExecutableSchemaGenerator.makeUnExecutableSchema(SchemaParser().parse(sdl))
         val executable = Runtime2WiringFactory(schema).wire(sourceSchema)
@@ -512,6 +758,10 @@ class Runtime2WiringFactoryTest {
             .source(Runtime2ExecutionSource(root, requestScope))
             .arguments(emptyMap())
             .fieldDefinition(field)
+            .graphQLSchema(executable)
+            .executionId(ExecutionId.generate())
+            .mergedField(MergedField.newMergedField(Field.newField(field.name).build()).build())
+            .operationDefinition(OperationDefinition.newOperationDefinition().operation(operation).build())
             .executionStepInfo(
                 ExecutionStepInfo.newExecutionStepInfo()
                     .type(field.type)
@@ -523,6 +773,8 @@ class Runtime2WiringFactoryTest {
     }
 
     private companion object {
+        const val ITEMS_SCHEMA = "type Query { values: [Item] } type Item { name: String }"
+
         val SCHEMA =
             """
             enum Role {

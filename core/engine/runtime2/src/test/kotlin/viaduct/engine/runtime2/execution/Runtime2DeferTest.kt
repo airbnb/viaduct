@@ -517,7 +517,7 @@ class Runtime2DeferTest : ExecutionTestFixtureResource {
     }
 }
 
-private fun Publisher<DelayedIncrementalPartialResult>.nextIncrementalResult(): CompletableFuture<DelayedIncrementalPartialResult> =
+internal fun Publisher<DelayedIncrementalPartialResult>.nextIncrementalResult(): CompletableFuture<DelayedIncrementalPartialResult> =
     CompletableFuture<DelayedIncrementalPartialResult>().also { result ->
         subscribe(
             object : Subscriber<DelayedIncrementalPartialResult> {
