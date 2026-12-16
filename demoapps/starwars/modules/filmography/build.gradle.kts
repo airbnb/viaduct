@@ -1,5 +1,4 @@
 plugins {
-    `java-library`
     alias(libs.plugins.kotlinJvm)
     alias(libs.plugins.kotlinKapt)
     alias(libs.plugins.ksp)

@@ -82,11 +82,19 @@ Concrete examples (filmography):
 
     The Java module language plugin uses the application’s Java GRTs and generates resolver base classes before Java compilation. Its annotation processor records resolver and document metadata for runtime discovery.
 
-The Kotlin module language plugin generates the **resolver base classes** you extend.
+Each module language plugin generates the **resolver base classes** you extend and writes them to the module's build directory:
 
-```
-modules/<module>/build/generated-sources/viaduct/resolverBases/...
-```
+=== "Kotlin"
+
+    ```text
+    modules/<module>/build/generated/sources/viaduct/resolver-bases/kotlin/main/...
+    ```
+
+=== "Java"
+
+    ```text
+    modules/<module>/build/generated/sources/viaduct/resolver-bases/java/main/...
+    ```
 
 For example, Kotlin generates `CharacterResolvers.kt`, `FilmResolvers.kt`, `QueryResolvers.kt`, and `NodeResolvers.kt`. Java generates corresponding `.java` base classes in each configured module package, such as `com.example.starwars.filmography.resolverbases`.
 
@@ -106,6 +114,6 @@ See the **Schemas** and **Scope** pages for runtime selection and visibility rul
 
 - **SDL files** (`*.graphqls`) for the domain’s types, queries, and directives (use `@scope`, `@idOf`, `@oneOf` where appropriate).
 - **Resolvers** implementing the domain’s behavior (`queryresolvers`, `fieldresolvers`, `batchresolvers`, `mutations`).
-- **Tests** providing integration coverage for the module’s surface.
+- **Tests** for the module’s resolvers, in the module’s own test source set (see [Testing](../testing/index.md)).
 
 > For the full multi-tenancy model — how tenant modules register schemas and resolvers in a shared Viaduct instance — see the [Multi-tenancy service engineer docs](../../../docs/service_engineers/multi_tenancy/index.md).

@@ -161,6 +161,7 @@ nav:
     - docs/service_engineers/index.md
     - Server Integration: docs/service_engineers/server_integration/index.md
     - Viaduct API: docs/developers/viaduct_api/index.md
+    - Gradle Build: docs/service_engineers/gradle_build/index.md
     - Schema Extensions: docs/service_engineers/schema_extensions/index.md
     - Dependency Injection: docs/service_engineers/dependency_injection/index.md
     - Observability:
@@ -171,6 +172,18 @@ nav:
     - Scope Schemas: docs/service_engineers/scope_schemas/index.md
     - Feature Flags: docs/service_engineers/feature_flags/index.md
     - Demonstration Apps: docs/service_engineers/demonstration_apps/index.md
+  - Plugin Authors:
+    - docs/plugin_authors/index.md
+    - Your First Plugin: docs/plugin_authors/first_plugin/index.md
+    - Conventions and Contributions: docs/plugin_authors/conventions/index.md
+    - Extending the Central Schema: docs/plugin_authors/central_schema/index.md
+    - Validating Schemas: docs/plugin_authors/schema_validation/index.md
+    - Extending the Final Schema: docs/plugin_authors/final_schema/index.md
+    - Artifact Exchanges: docs/plugin_authors/artifact_exchanges/index.md
+    - Generated Code: docs/plugin_authors/generated_code/index.md
+    - Tenant APIs and Manifests: docs/plugin_authors/tenant_apis/index.md
+    - Testing and Distribution: docs/plugin_authors/testing_distribution/index.md
+    - API Reference: docs/plugin_authors/reference/index.md
   - Contributors:
     - docs/contributors/index.md
     - Architecture: docs/contributors/architecture/index.md

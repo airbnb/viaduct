@@ -249,22 +249,22 @@ object ViaductPluginCommon {
     fun buildFlagFileContent(flags: Map<String, String>): String = BuildFlags.toFileContent(flags)
 
     fun Project.validateApplicationProjectPlacement(): ViaductApplicationTopology {
-        val topology = requireViaductTopology("Viaduct application conventions")
+        val topology = requireViaductTopology("application")
         if (!topology.isApplicationProject(path)) {
             throw GradleException(
-                "Project ${prettyPath()} cannot apply 'Viaduct application conventions' " +
-                    "because the Viaduct settings topology declares it as a module of application " +
+                "Project ${prettyPath()} applies a Viaduct application plugin, but the Viaduct " +
+                    "settings topology declares it as a module of application " +
                     "'${topology.applicationProjectPath}', not as an application project.",
             )
         }
         return topology
     }
 
-    fun Project.validateModuleProjectPlacement(requester: String): ViaductApplicationTopology {
-        val topology = requireViaductTopology(requester)
+    fun Project.validateModuleProjectPlacement(): ViaductApplicationTopology {
+        val topology = requireViaductTopology("module")
         if (!topology.isModuleProject(path)) {
             throw GradleException(
-                "Project ${prettyPath()} cannot apply '$requester' because the Viaduct settings " +
+                "Project ${prettyPath()} applies a Viaduct module plugin, but the Viaduct settings " +
                     "topology declares it as an application project, not as a module project. " +
                     "For a self-contained application module, add includeModule { project(\"$path\") } " +
                     "to the includeViaductApplication declaration.",
@@ -274,7 +274,7 @@ object ViaductPluginCommon {
     }
 
     fun Project.requireModuleLanguageBinding(language: ViaductGRTLanguage) {
-        val topology = validateModuleProjectPlacement(language.modulePluginId)
+        val topology = validateModuleProjectPlacement()
         if (language.settingsPluginId !in topology.enabledPluginIds) {
             throw GradleException(
                 "Project ${prettyPath()} requires the Viaduct ${language.configurationPrefix} language binding " +
@@ -285,11 +285,11 @@ object ViaductPluginCommon {
         }
     }
 
-    fun Project.requireViaductTopology(requester: String): ViaductApplicationTopology =
+    fun Project.requireViaductTopology(pluginKind: String): ViaductApplicationTopology =
         requireViaductTopologyService().topologyFor(path)
             ?: throw GradleException(
-                "Project ${prettyPath()} applies '$requester' but is not declared in the Viaduct " +
-                    "settings topology. Apply 'com.airbnb.viaduct.settings-gradle-plugin' in " +
+                "Project ${prettyPath()} applies a Viaduct $pluginKind plugin but is not part of a " +
+                    "Viaduct application. Apply 'com.airbnb.viaduct.settings-gradle-plugin' in " +
                     "settings.gradle.kts and declare the project with includeViaductApplication { ... }.",
             )
 

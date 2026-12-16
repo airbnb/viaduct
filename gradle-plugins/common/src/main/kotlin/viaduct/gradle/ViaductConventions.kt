@@ -1,6 +1,7 @@
 package viaduct.gradle
 
 import org.gradle.api.NamedDomainObjectProvider
+import org.gradle.api.Project
 import org.gradle.api.artifacts.Configuration
 import org.gradle.api.attributes.Attribute
 import org.gradle.api.file.Directory
@@ -9,6 +10,8 @@ import org.gradle.api.file.FileTree
 import org.gradle.api.file.SourceDirectorySet
 import org.gradle.api.provider.Provider
 import viaduct.apiannotations.StableApi
+import viaduct.gradle.ViaductPluginCommon.validateApplicationProjectPlacement
+import viaduct.gradle.ViaductPluginCommon.validateModuleProjectPlacement
 
 @StableApi
 object ViaductArtifacts {
@@ -52,6 +55,24 @@ interface ViaductApplicationConventions {
     val schemaScopingManifestFiles: FileCollection
     val modules: NamedDomainObjectProvider<Configuration>
     val modulePackagePrefix: String
+}
+
+/** Checks the conventions' preconditions before returning the extension. */
+@StableApi
+fun Project.viaductModuleConventions(): ViaductModuleConventions {
+    validateModuleProjectPlacement()
+    return checkNotNull(extensions.findByType(ViaductModuleConventions::class.java)) {
+        "Viaduct module conventions are not applied to project $path."
+    }
+}
+
+/** Checks the conventions' preconditions before returning the extension. */
+@StableApi
+fun Project.viaductApplicationConventions(): ViaductApplicationConventions {
+    validateApplicationProjectPlacement()
+    return checkNotNull(extensions.findByType(ViaductApplicationConventions::class.java)) {
+        "Viaduct application conventions are not applied to project $path."
+    }
 }
 
 @StableApi

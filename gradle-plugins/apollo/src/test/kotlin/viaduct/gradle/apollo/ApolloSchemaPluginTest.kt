@@ -10,6 +10,7 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import viaduct.apiannotations.InternalApi
+import viaduct.gradle.ViaductApplicationConventionsPlugin
 import viaduct.gradle.ViaductApplicationMap
 import viaduct.gradle.ViaductApplicationTopology
 import viaduct.gradle.ViaductTopologyJson
@@ -35,6 +36,7 @@ class ApolloSchemaPluginTest {
                 )
             )
         }
+        project.pluginManager.apply(ViaductApplicationConventionsPlugin::class.java)
         project.pluginManager.apply(ApolloSchemaApplicationPlugin::class.java)
         val generate = project.tasks.getByName("generateApolloSchema") as GenerateApolloSchema
         val central = project.tasks.getByName("assembleViaductCentralSchema")

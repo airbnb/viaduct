@@ -1,5 +1,5 @@
 import viaduct.gradle.task.GenerateResolverBasesTask
-import viaduct.gradle.ViaductModuleConventions
+import viaduct.gradle.viaductModuleConventions
 plugins {
     id("conventions.kotlin")
     id("conventions.ksp")
@@ -31,7 +31,7 @@ abstract class GenerateLocalSchema : DefaultTask() {
     }
 }
 
-val moduleConventions = extensions.getByType<ViaductModuleConventions>()
+val moduleConventions = viaductModuleConventions()
 val localSchema = tasks.register<GenerateLocalSchema>("generateLocalFixtureSchema") {
     scoping.from(moduleConventions.schemaScopingManifestFiles)
     outputDirectory.set(layout.buildDirectory.dir("fixture-local-schema"))

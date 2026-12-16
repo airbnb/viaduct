@@ -30,8 +30,10 @@ configurations.all {
 }
 
 dependencies {
+    // tag::viaduct_app_dependencies
     implementation(libs.viaduct.api)
     implementation(libs.viaduct.runtime)
+    // end::viaduct_app_dependencies
 
     implementation(libs.jackson.module.kotlin)
     implementation(libs.kotlin.reflect)

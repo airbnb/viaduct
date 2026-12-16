@@ -12,7 +12,8 @@ The main elements of this application's source-code directory are:
 
 === "Kotlin"
 
-    ```
+    ```text
+    settings.gradle.kts
     build.gradle.kts
     src/
        main/viaduct/schema/schema.graphqls

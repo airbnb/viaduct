@@ -9,7 +9,7 @@ Tenant developers mark visibility with the `@scope` directive; see [Developers: 
 
 ## Where `scopes.yaml` lives
 
-Put one `src/main/viaduct/scopes.yaml` in the [application project declared in settings](../multi_tenancy/index.md#settings-topology).
+Put one `src/main/viaduct/scopes.yaml` in the [application project declared in settings](../gradle_build/index.md#settings-topology).
 
 Without the file, or with a file that declares neither `schemaScopes` nor `scopedSchemas`, the build packages no scope definitions and does not check `@scope` names against a declared universe. The runtime then infers the valid scope IDs from the scope directives the schema contains, and `SchemaScopeInfo.fromResources` throws.
 
@@ -69,5 +69,5 @@ For example, a directive whose input type is `@scope(to: ["public"])` builds whi
 
 - [Developers: Scopes](../../developers/scopes/index.md) — authoring `@scope` and the scope validation rules
 - [Viaduct API](../../developers/viaduct_api/index.md) — building a `Viaduct` and selecting a schema per request
-- [Multi-tenancy](../multi_tenancy/index.md) — the application and tenant projects
+- [Gradle Build](../gradle_build/index.md) — the application and module projects
 - [Star Wars: Schemas](../../../getting_started/starwars/architecture/schemas.md) — the demo's two scoped schemas end to end

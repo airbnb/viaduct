@@ -265,6 +265,39 @@ class ViaductApplicationConventionsPluginTest {
     }
 
     @Test
+    fun `accessor returns the conventions of a declared application`() {
+        val project = ProjectBuilder.builder().build()
+        project.registerViaductTopology(":")
+        project.pluginManager.apply(ViaductApplicationConventionsPlugin::class.java)
+
+        assertEquals(
+            project.extensions.getByType(ViaductApplicationConventions::class.java),
+            project.viaductApplicationConventions(),
+        )
+    }
+
+    @Test
+    fun `accessor rejects a project outside the topology`() {
+        val root = ProjectBuilder.builder().build()
+        root.registerViaductTopology(":")
+        val library = ProjectBuilder.builder().withParent(root).withName("library").build()
+
+        val error = assertThrows<GradleException> { library.viaductApplicationConventions() }
+
+        assertTrue(error.message!!.contains("applies a Viaduct application plugin but is not part of a Viaduct application"), error.message)
+    }
+
+    @Test
+    fun `accessor reports conventions missing from a declared application`() {
+        val project = ProjectBuilder.builder().build()
+        project.registerViaductTopology(":")
+
+        val error = assertThrows<IllegalStateException> { project.viaductApplicationConventions() }
+
+        assertTrue(error.message!!.contains("not applied to project"), error.message)
+    }
+
+    @Test
     @Suppress("USELESS_IS_CHECK")
     fun `task should be created successfully`() {
         assertNotNull(task)
@@ -470,7 +503,7 @@ class ViaductApplicationConventionsPluginTest {
             .mapNotNull { it.message }
             .joinToString("\n")
         assertTrue(allMessages.contains(":app:nested"))
-        assertTrue(allMessages.contains("not declared in the Viaduct settings topology"))
+        assertTrue(allMessages.contains("applies a Viaduct application plugin but is not part of a Viaduct application"))
     }
 
     @Test

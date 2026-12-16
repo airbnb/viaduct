@@ -2,7 +2,7 @@
 
 import fixtures.GenerateFinalSchema
 import fixtures.PluginSchemaResources
-import viaduct.gradle.ViaductApplicationConventions
+import viaduct.gradle.viaductApplicationConventions
 import viaduct.gradle.ViaductSchemaValidator
 import viaduct.gradle.task.AssembleCentralSchemaTask
 
@@ -54,7 +54,7 @@ tasks.withType<Test>().configureEach {
 val fixtureSdl = resources.text.fromUri(requireNotNull(
     PluginSchemaResources::class.java.getResource("/dev/example/fixture/schema/directives.graphqls")
 ))
-val conventions = extensions.getByType<ViaductApplicationConventions>()
+val conventions = viaductApplicationConventions()
 val bundledSchema = conventions.pluginSchema.bundled("dev.example.fixture", "directives")
 val copyBundledSchema = tasks.register<Sync>("copyFixturePluginSchema") {
     from(fixtureSdl) { rename { "directives.graphqls" } }
@@ -68,7 +68,7 @@ val generatedFixtureSdl = tasks.register<Sync>("generateFixturePluginSchema") {
 }
 generatedSchema.from(files(generatedFixtureSdl.map { it.destinationDir }))
 
-val applicationConventions = extensions.getByType<ViaductApplicationConventions>()
+val applicationConventions = viaductApplicationConventions()
 @CacheableTask
 abstract class GenerateApplicationManifest : DefaultTask() {
     @get:Input

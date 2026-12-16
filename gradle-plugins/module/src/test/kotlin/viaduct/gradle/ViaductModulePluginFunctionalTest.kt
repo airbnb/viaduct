@@ -74,7 +74,7 @@ class ViaductModulePluginFunctionalTest {
             .buildAndFail()
 
         assertTrue(result.output.contains("not as a module project"), result.output)
-        assertTrue(result.output.contains("cannot apply 'com.airbnb.viaduct.module-kotlin-gradle-plugin'"), result.output)
+        assertTrue(result.output.contains("applies a Viaduct module plugin"), result.output)
     }
 
     @Test

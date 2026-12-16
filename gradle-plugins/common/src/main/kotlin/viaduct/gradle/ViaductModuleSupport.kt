@@ -59,7 +59,7 @@ object ViaductModulePluginSupport {
     }
 
     fun configureDirectModuleDependencyChecks(project: Project) {
-        val topology = project.requireViaductTopology("com.airbnb.viaduct.module-kotlin-gradle-plugin")
+        val topology = project.requireViaductTopology("module")
         configureDirectModuleDependencyChecks(project, topology)
     }
 

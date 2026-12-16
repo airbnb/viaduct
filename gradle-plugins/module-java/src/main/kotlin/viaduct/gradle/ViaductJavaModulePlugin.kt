@@ -21,8 +21,7 @@ class ViaductJavaModulePlugin : Plugin<Project> {
     override fun apply(project: Project): Unit =
         with(project) {
             requireModuleLanguageBinding(ViaductGRTLanguage.JAVA)
-            pluginManager.apply(ViaductModuleConventionsPlugin::class.java)
-            val conventions = extensions.getByType(ViaductModuleConventions::class.java)
+            val conventions = viaductModuleConventions()
             val moduleLayout = conventions.layout
             ViaductGRTSupport.setupModuleDependencies(
                 this,
@@ -71,7 +70,7 @@ class ViaductJavaModulePlugin : Plugin<Project> {
             dependencies.add("annotationProcessor", "com.airbnb.viaduct:javaapi-buildtime:$version")
         }
 
-        val contribution = extensions.getByType(ViaductModuleConventions::class.java).moduleManifests.create(
+        val contribution = viaductModuleConventions().moduleManifests.create(
             AssembleTenantModuleConfigFileTask.JAVA_GENERATOR_PLUGIN_ID,
             AssembleTenantModuleConfigFileTask.CONTRIBUTION_NAME,
         )

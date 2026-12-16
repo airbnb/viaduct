@@ -21,6 +21,11 @@ public final class viaduct/gradle/ViaductArtifacts {
 	public final fun getKIND ()Lorg/gradle/api/attributes/Attribute;
 }
 
+public final class viaduct/gradle/ViaductConventionsKt {
+	public static final fun viaductApplicationConventions (Lorg/gradle/api/Project;)Lviaduct/gradle/ViaductApplicationConventions;
+	public static final fun viaductModuleConventions (Lorg/gradle/api/Project;)Lviaduct/gradle/ViaductModuleConventions;
+}
+
 public abstract interface class viaduct/gradle/ViaductModuleConventions {
 	public abstract fun getApplication ()Lorg/gradle/api/NamedDomainObjectProvider;
 	public abstract fun getCentralSchemaFiles ()Lorg/gradle/api/file/FileTree;

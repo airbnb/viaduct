@@ -14,8 +14,8 @@ pluginManagement {
 plugins {
     id("settings.common")
     id("com.airbnb.viaduct.settings-gradle-plugin")
-    id("com.airbnb.viaduct.foundation-federation") apply false
-    id("com.airbnb.viaduct.apollo-schema") apply false
+    id("com.airbnb.viaduct.foundation-federation")
+    id("com.airbnb.viaduct.apollo-schema")
 }
 
 @Suppress("UnstableApiUsage")

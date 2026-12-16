@@ -4,9 +4,8 @@ import org.gradle.api.Plugin
 import org.gradle.api.Project
 import org.gradle.api.initialization.Settings
 import org.gradle.kotlin.dsl.register
-import viaduct.gradle.ViaductApplicationConventions
-import viaduct.gradle.ViaductApplicationConventionsPlugin
 import viaduct.gradle.registerViaductPlugin
+import viaduct.gradle.viaductApplicationConventions
 
 class ApolloSchemaSettingsPlugin : Plugin<Settings> {
     override fun apply(settings: Settings) {
@@ -16,8 +15,7 @@ class ApolloSchemaSettingsPlugin : Plugin<Settings> {
 
 class ApolloSchemaApplicationPlugin : Plugin<Project> {
     override fun apply(project: Project) {
-        project.pluginManager.apply(ViaductApplicationConventionsPlugin::class.java)
-        val viaduct = project.extensions.getByType(ViaductApplicationConventions::class.java)
+        val viaduct = project.viaductApplicationConventions()
         val contribution = viaduct.pluginFinalSchema.create(PLUGIN_ID, "protocol")
         val generate = project.tasks.register<GenerateApolloSchema>("generateApolloSchema") {
             group = "viaduct"

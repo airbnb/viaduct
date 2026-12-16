@@ -14,7 +14,7 @@ For build-script changes, see [Migrating an Existing Build](../../docs/docs/docs
 
 ## Enabling tenant APIs
 
-Apply the Viaduct settings plugin, then enable each capability inside its application declaration. The Kotlin and Java language plugins ship with the settings plugin, so they need no declaration of their own. An extension plugin published as a separate artifact must be declared in the settings `plugins` block with `apply false`, which puts it on the settings classpath:
+Apply the Viaduct settings plugin, then enable each capability inside its application declaration. The Kotlin and Java language plugins ship with the settings plugin, so they need no declaration of their own. An extension plugin published as a separate artifact must be declared in the settings `plugins` block, which puts it on the settings classpath and applies it to the build as a whole. A settings plugin therefore does nothing in `apply` beyond calling `registerViaductPlugin`; `usePlugin` alone decides which applications it affects:
 
 ```kotlin
 pluginManagement {

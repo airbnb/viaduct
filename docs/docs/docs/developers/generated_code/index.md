@@ -112,7 +112,7 @@ An unresolved node or root-field reference returned by `ctx.ref(...)` cannot be 
 
 ### Strict and soft-failing accessors
 
-For every output field, Viaduct generates two accessors: `getX()` and `getXOrThrow()`. The distinction is about how *errors* are surfaced, not about whether the field is nullable in the schema.
+In both Kotlin and Java, for every output field, Viaduct generates two accessors: `getX()` and `getXOrThrow()`. The distinction is about how *errors* are surfaced, not about whether the field is nullable in the schema.
 
 `getXOrThrow()` is the strict accessor: it throws on any failure, and its return type is non-null when the schema field is non-null. `getX()` is the soft accessor: it returns `null` for data-side failures (upstream resolver errors, field values stored as errors) so callers can degrade gracefully when a dependency fails, and its return type is always nullable. Tenant misuse (such as accessing a field that was not selected), framework bugs (`FrameworkException`), and `CancellationException` still propagate from **both**, so real bugs and coroutine cancellation remain visible. In particular, the soft accessor does not return `null` for a field that was left out of the selection set — it throws, just as the strict accessor does.
 
@@ -135,43 +135,9 @@ For every output field, Viaduct generates two accessors: `getX()` and `getXOrThr
     // Soft: returns null on data-side failures; tenant/framework bugs still throw.
     String displayName = user.getDisplayName();
     ```
-
+    For a non-null field whose type maps to a Java primitive (Int, Float, Boolean, Long, Short, Byte), the strict accessor returns the primitive, such as boolean, while the soft accessor returns the boxed type, such as Boolean, so it can return null. Resolver results and list elements always use boxed types because they appear as generic type arguments.
 
 Because the soft accessor discards the underlying data-side error, a caller that needs to distinguish "field is genuinely null" from "field errored and was swallowed" should use `getXOrThrow()` and handle the exception explicitly.
-
-=== "Kotlin"
-
-    !!! warning "`getX()` changed behavior and `getXOrNull()` was removed"
-
-        `getX()` used to be a second name for `getXOrThrow()`. It is now the soft accessor: it returns
-        `null` on a data-side failure instead of throwing. `getXOrNull()`, which was a second name for
-        the soft accessor, has been removed — replace those call sites with `getX()`. Both are breaking
-        changes to generated code, and call sites that relied on the throwing behavior need
-        `getXOrThrow()`.
-
-        How the `getX()` change surfaces depends on the field:
-
-        - **A non-null field whose type maps to a Kotlin primitive** — `Boolean!`, `Int!`, `Float!` —
-          changes its JVM signature, because the primitive becomes its boxed form: `boolean` becomes
-          `java.lang.Boolean`, `int` becomes `java.lang.Integer`. Kotlin call sites that use the value in a
-          boolean or arithmetic context stop compiling, and a caller compiled against the old signature
-          fails with `NoSuchMethodError`.
-        - **A non-null field of any other type** becomes `T?`. Kotlin call sites that use the value
-          non-nullably stop compiling; Java call sites see only a changed nullability annotation. The JVM
-          signature is unchanged here, so a caller compiled against the previous release keeps linking and
-          propagates an unchecked `null` rather than failing at the call. `Node.id` is in this group:
-          `getId()` now returns `GlobalID<T>?`.
-        - **A field that is already nullable in the schema** keeps its exact signature. These call sites
-          keep compiling and switch from throwing to returning `null` with no diagnostic, so they are the
-          ones to audit by hand.
-
-=== "Java"
-
-    Java generates the same strict and soft accessor pair. `getXOrThrow()` propagates failures; `getX()` returns `null` for data-side failures. Access to an unselected field still throws from both.
-
-    For a non-null primitive field, the strict accessor may return a primitive, such as `boolean`, while the soft accessor returns a boxed type, such as `Boolean`, so it can return `null`. Resolver results and list elements always use boxed types because they appear as generic type arguments.
-
-    Audit code that assumes `getX()` throws or unboxes its result without checking for `null`. Use `getXOrThrow()` when a dependency failure must fail the current resolver.
 
 Interface, union, and input GRTs follow these language-specific patterns:
 

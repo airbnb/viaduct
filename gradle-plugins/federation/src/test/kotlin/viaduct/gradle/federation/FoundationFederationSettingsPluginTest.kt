@@ -9,6 +9,7 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import viaduct.gradle.ViaductApplicationConventions
+import viaduct.gradle.ViaductApplicationConventionsPlugin
 import viaduct.gradle.ViaductApplicationMap
 import viaduct.gradle.ViaductApplicationTopology
 import viaduct.gradle.ViaductTopologyJson
@@ -34,6 +35,7 @@ class FoundationFederationSettingsPluginTest {
             )
         }
 
+        project.pluginManager.apply(ViaductApplicationConventionsPlugin::class.java)
         project.pluginManager.apply(FoundationFederationApplicationPlugin::class.java)
 
         val conventions = project.extensions.getByType(ViaductApplicationConventions::class.java)

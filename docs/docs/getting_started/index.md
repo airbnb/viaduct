@@ -3,7 +3,7 @@ title: Getting Started
 description: Start a Viaduct service and write your first resolver in Kotlin or Java.
 ---
 
-Viaduct is built for teams that want GraphQL to feel easy on day one and solid on day one hundred. This quickstart gets you from `git clone` to a running GraphQL service fast, then shows you the two parts that matter most: writing a resolver and understanding how the service is wired.
+Viaduct is built for teams that want GraphQL to feel easy on day one and solid on day one hundred. This guide quickly gets you from `git clone` of a sample application to a running GraphQL service, then shows you the two parts that matter most: writing a resolver and understanding how the service is wired.
 
 Choose **Kotlin** or **Java** below. Your selection applies to the examples throughout this page and is remembered as you browse the documentation.
 

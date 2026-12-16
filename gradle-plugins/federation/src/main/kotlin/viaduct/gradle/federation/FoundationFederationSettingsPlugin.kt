@@ -5,9 +5,8 @@ import org.gradle.api.Plugin
 import org.gradle.api.Project
 import org.gradle.api.initialization.Settings
 import viaduct.apiannotations.InternalApi
-import viaduct.gradle.ViaductApplicationConventions
-import viaduct.gradle.ViaductApplicationConventionsPlugin
 import viaduct.gradle.registerViaductPlugin
+import viaduct.gradle.viaductApplicationConventions
 
 @InternalApi
 class FoundationFederationSettingsPlugin : Plugin<Settings> {
@@ -22,8 +21,7 @@ class FoundationFederationSettingsPlugin : Plugin<Settings> {
 @InternalApi
 class FoundationFederationApplicationPlugin : Plugin<Project> {
     override fun apply(project: Project) {
-        project.pluginManager.apply(ViaductApplicationConventionsPlugin::class.java)
-        val conventions = project.extensions.getByType(ViaductApplicationConventions::class.java)
+        val conventions = project.viaductApplicationConventions()
         val sdl = project.resources.text.fromUri(requireNotNull(javaClass.getResource("/viaduct/federation/foundation.graphqls")))
         val contribution = conventions.pluginSchema.bundled("com.airbnb.viaduct.foundation-federation", "foundation")
         val copy = project.tasks.register("prepareFoundationSchema", org.gradle.api.tasks.Sync::class.java) {

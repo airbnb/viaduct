@@ -288,7 +288,7 @@ extend type Query {
     Build your application:
 
     ```shell
-    gradle wrapper --gradle-version 8.14
+    gradle wrapper --gradle-version 9.1.0
     ./gradlew build
     ```
 

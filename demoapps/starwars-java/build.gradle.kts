@@ -19,9 +19,11 @@ configurations.all {
 }
 
 dependencies {
+    // tag::viaduct_app_dependencies
     implementation(libs.viaduct.api)
     implementation(libs.viaduct.javaapi.runtime)
     implementation(libs.viaduct.runtime)
+    // end::viaduct_app_dependencies
 
     implementation(libs.kotlinx.coroutines.reactor)
     implementation(libs.reactor.core)

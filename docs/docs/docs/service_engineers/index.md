@@ -8,10 +8,11 @@ As a service engineer, you manage the Viaduct service itself: integrating it int
 ## What's in this section
 
 - **[Server Integration](server_integration/index.md)** — Embed Viaduct into an HTTP framework, message consumer, or other entry point.
+- **[Gradle Build](gradle_build/index.md)** — Understand the stages of a Viaduct build and set up its settings, application project and module projects.
 - **[Schema Extensions](schema_extensions/index.md)** — Define application-wide custom directives and shared types available to all tenants.
 - **[Dependency Injection](dependency_injection/index.md)** — Wire a DI framework (e.g., Guice, Koin, Spring) into Viaduct so resolver classes can declare constructor dependencies.
 - **[Observability](observability/index.md)** — Configure metrics, error reporting, and monitoring.
-- **[Multi-tenancy](multi_tenancy/index.md)** — Compose multiple independently-developed tenant modules into a single unified schema.
+- **[Multi-tenancy](multi_tenancy/index.md)** — Organize an application so multiple teams contribute independently owned tenant modules to a single unified schema.
 - **[Scope Schemas](scope_schemas/index.md)** — Declare the scope IDs and scoped schemas an application can build in `scopes.yaml`.
 - **[Feature Flags](feature_flags/index.md)** — Configure Viaduct feature flags.
 

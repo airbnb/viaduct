@@ -2,6 +2,7 @@ package viaduct.gradle
 
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldContain
 import org.gradle.api.GradleException
 import org.gradle.api.Plugin
 import org.gradle.api.Project
@@ -98,6 +99,48 @@ class ViaductModuleConventionsPluginTest {
         generateSequence<Throwable>(error) { it.cause }
             .mapNotNull { it.message }
             .any { it.contains("not as a module project") } shouldBe true
+    }
+
+    @Test
+    fun `accessor returns the conventions of a declared module`() {
+        val project = ProjectBuilder.builder().build()
+        project.registerViaductTopology(modules = mapOf(":" to "resolvers"))
+        project.pluginManager.apply(ViaductModuleConventionsPlugin::class.java)
+
+        project.viaductModuleConventions() shouldBe
+            project.extensions.getByType(ViaductModuleConventions::class.java)
+    }
+
+    @Test
+    fun `accessor rejects a project that is not a module`() {
+        val project = ProjectBuilder.builder().build()
+        project.registerViaductTopology()
+
+        val error = shouldThrow<GradleException> { project.viaductModuleConventions() }
+
+        error.message shouldContain "applies a Viaduct module plugin"
+        error.message shouldContain "not as a module project"
+    }
+
+    @Test
+    fun `accessor rejects a project outside the topology`() {
+        val root = ProjectBuilder.builder().build()
+        root.registerViaductTopology()
+        val library = ProjectBuilder.builder().withParent(root).withName("library").build()
+
+        val error = shouldThrow<GradleException> { library.viaductModuleConventions() }
+
+        error.message shouldContain "applies a Viaduct module plugin but is not part of a Viaduct application"
+    }
+
+    @Test
+    fun `accessor reports conventions missing from a declared module`() {
+        val project = ProjectBuilder.builder().build()
+        project.registerViaductTopology(modules = mapOf(":" to "resolvers"))
+
+        val error = shouldThrow<IllegalStateException> { project.viaductModuleConventions() }
+
+        error.message shouldContain "not applied to project"
     }
 
     private fun Project.registerViaductTopology(modules: Map<String, String> = emptyMap()) {

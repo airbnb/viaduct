@@ -18,7 +18,7 @@ import viaduct.gradle.ViaductPluginCommon.validateModuleProjectPlacement
 class ViaductModuleConventionsPlugin : Plugin<Project> {
     override fun apply(project: Project): Unit =
         with(project) {
-            val topology = validateModuleProjectPlacement("Viaduct module conventions")
+            val topology = validateModuleProjectPlacement()
             val layout = ViaductModulePluginSupport.modulePackageLayout(this, topology)
 
             ViaductModulePluginSupport.configureDirectModuleDependencyChecks(this, topology)

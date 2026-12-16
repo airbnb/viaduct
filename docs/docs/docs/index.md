@@ -32,6 +32,14 @@ These docs cover how to use Viaduct, including tutorials, how-to guides, and ref
 
     [:octicons-arrow-right-24: Service Engineers](service_engineers/index.md)
 
+-   __Plugin Authors__
+
+    ---
+
+    Extend the build of a Viaduct application: contribute schema, validate it, generate code, and register resolvers from your own Gradle plugins.
+
+    [:octicons-arrow-right-24: Plugin Authors](plugin_authors/index.md)
+
 -   __Contributors__
 
     ---

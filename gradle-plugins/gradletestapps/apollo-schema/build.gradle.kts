@@ -1,4 +1,4 @@
-import viaduct.gradle.ViaductApplicationConventions
+import viaduct.gradle.viaductApplicationConventions
 import viaduct.gradle.apollo.GenerateApolloSchema
 
 plugins {
@@ -14,7 +14,7 @@ tasks.named<GenerateApolloSchema>("generateApolloSchema") {
     keyDirectiveName.set("apollo__key")
 }
 
-val viaduct = extensions.getByType<ViaductApplicationConventions>()
+val viaduct = viaductApplicationConventions()
 viaduct.pluginSchema.bundled("dev.example.apollo", "directives").from(files(layout.projectDirectory.file("directives.graphqls")))
 val duplicateDirectives = viaduct.pluginSchema.create("dev.example.apollo", "duplicate-directives")
 val generateDuplicateDirectives = tasks.register<Sync>("generateDuplicateApolloDirectives") {

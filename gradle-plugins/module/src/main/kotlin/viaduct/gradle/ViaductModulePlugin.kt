@@ -23,8 +23,7 @@ class ViaductModulePlugin : Plugin<Project> {
     override fun apply(project: Project): Unit =
         with(project) {
             requireModuleLanguageBinding(ViaductGRTLanguage.KOTLIN)
-            pluginManager.apply(ViaductModuleConventionsPlugin::class.java)
-            val conventions = extensions.getByType(ViaductModuleConventions::class.java)
+            val conventions = viaductModuleConventions()
             val moduleLayout = conventions.layout
             ViaductGRTSupport.setupModuleDependencies(
                 this,
@@ -97,7 +96,7 @@ class ViaductModulePlugin : Plugin<Project> {
                 dependsOn("kspKotlin")
             }
 
-            val contribution = extensions.getByType(ViaductModuleConventions::class.java).moduleManifests.create(
+            val contribution = viaductModuleConventions().moduleManifests.create(
                 AssembleTenantModuleConfigFileTask.GENERATOR_PLUGIN_ID,
                 AssembleTenantModuleConfigFileTask.CONTRIBUTION_NAME,
             )

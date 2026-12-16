@@ -24,9 +24,11 @@ pluginManagement {
     }
 }
 
+// tag::viaduct_settings_plugins
 plugins {
     id("com.airbnb.viaduct.settings-gradle-plugin")
 }
+// end::viaduct_settings_plugins
 
 val viaductVersion: String by settings
 
@@ -55,6 +57,7 @@ rootProject.name = "starwars-java"
 
 include(":common")
 
+// tag::viaduct_settings_topology
 includeViaductApplication {
     usePlugin("com.airbnb.viaduct.javaapi")
     project(":")
@@ -69,3 +72,4 @@ includeViaductApplication {
         modulePackageSuffix("universe")
     }
 }
+// end::viaduct_settings_topology

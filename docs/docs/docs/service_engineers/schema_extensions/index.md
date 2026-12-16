@@ -10,7 +10,7 @@ The schema format, directory layout and validation tasks on this page apply to b
 
 ## The schemabase directory
 
-Viaduct reads schema extensions from this directory in the [application project declared in settings](../multi_tenancy/index.md#settings-topology):
+Viaduct reads schema extensions from this directory in the [application project declared in settings](../gradle_build/index.md#settings-topology):
 
 ```
 src/main/viaduct/schemabase/
