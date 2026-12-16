@@ -7,22 +7,28 @@ import graphql.language.AstPrinter
 import io.kotest.matchers.collections.shouldBeEmpty
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertSame
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import viaduct.engine.api.ResolutionPolicy
 import viaduct.engine.api.ResolvedEngineObjectData
 import viaduct.engine.api.spi.MaterializedFieldValueReader
+import viaduct.engine.api.spi.MaterializedFieldValueReader.ReadResult
+import viaduct.engine.runtime.HasResolver
 import viaduct.engine.runtime.MatSource
 import viaduct.engine.runtime.ObjectEngineResultImpl
 import viaduct.engine.runtime.mat.KeyTree
 import viaduct.engine.runtime.mat.KeyTreeFilter
 import viaduct.engine.runtime.mat.KeyTreeFilter.Result.DROP
 import viaduct.engine.runtime.mat.KeyTreeFilter.Result.KEEP_AND_RECURSE
+import viaduct.engine.runtime.mat.LedgerReader
 import viaduct.engine.runtime.mat.Mat
 import viaduct.engine.runtime.mat.MatLedger
 import viaduct.engine.runtime.mat.MatPath
+import viaduct.engine.runtime.mat.MatResult
 import viaduct.engine.runtime.result.ObjectEngineResult
 import viaduct.graphql.utils.collectVariableReferences
 import viaduct.graphql.utils.rawValue
@@ -108,8 +114,128 @@ class MatParametersTest {
             ),
         )
 
-        assertNull(MatParameters.createWithoutSuspending(objectResult, KeyTree.empty, parameters))
+        val requested = KeyTree.build(parameters) {
+            field("Query", key("x"))
+        }
+        assertNull(MatParameters.createWithoutSuspending(objectResult, requested, parameters))
     }
+
+    @Test
+    fun `covered parent-managed objects do not inspect returned coverage`() {
+        val parameters = mkExecutionParameters(
+            "extend type Query { x:Int }",
+            "Query" to "x",
+            "{ x }",
+        )
+        val queryType = parameters.engineExecutionContext.activeSchema.schema.queryType
+        val requested = KeyTree.build(parameters) {
+            field("Query", key("x"))
+        }
+        val ledger = MatLedgerImpl(Mat.Null, MaterializedFieldValueReader.Default)
+        var inspections = 0
+        ledger.initialize(
+            MatResult(
+                requested,
+                Result.success(ResolvedEngineObjectData(queryType, mapOf("x" to 1))),
+                returnedCoverage = {
+                    inspections++
+                    requested
+                },
+            )
+        )
+        val objectResult = ObjectEngineResultImpl.newForType(
+            queryType,
+            MatSource.Ledger(ledger, fieldResolutionPolicy = ResolutionPolicy.PARENT_MANAGED),
+        )
+
+        val result = MatParameters.createWithoutSuspending(objectResult, requested, parameters)
+
+        assertNotNull(result)
+        assertEquals(requested, result?.requestedShape)
+        assertEquals(0, inspections)
+    }
+
+    @Test
+    fun `parent-managed descendants retain fields excluded by their standard backing source`(): Unit =
+        runTest {
+            val parameters = mkExecutionParameters(
+                schemaSDL = "extend type Query { child:Child } type Child { value:Int }",
+                coordinate = "Child" to "value",
+                query = "{ child { value } }",
+            ) {
+                fieldWithValue(
+                    "Query" to "child",
+                    ResolvedEngineObjectData(checkNotNull(schema.schema.getObjectType("Child")), mapOf("value" to 7)),
+                )
+            }
+            val queryType = parameters.engineExecutionContext.activeSchema.schema.queryType
+            val childType = parameters.currentObjectEngineResult.type
+            val requested = KeyTree.build(parameters) { field("Child", key("value")) }
+            val ledger = MatLedgerImpl(Mat.Null, MaterializedFieldValueReader.Default).apply {
+                initialize(
+                    MatResult(
+                        coverage = KeyTree.build(parameters) { field("Query", key("child")) { field("Child", key("value")) } },
+                        source = Result.success(ResolvedEngineObjectData(queryType, mapOf("child" to ResolvedEngineObjectData(childType, mapOf("value" to 7))))),
+                    )
+                )
+            }
+            val parent = ObjectEngineResultImpl.newForType(
+                queryType,
+                MatSource.Ledger(
+                    ledger,
+                    FieldOutputSelectionSetFilter(HasResolver { type, name -> type === childType && name == "value" }),
+                ),
+            )
+            val child = ObjectEngineResultImpl.newForType(
+                childType,
+                MatSource.Embedded(parent, MatPath.Segment(childType, ObjectEngineResult.Key("child")), ResolutionPolicy.PARENT_MANAGED),
+            )
+            val prepared = MatParameters.createWithoutSuspending(child, requested, parameters)
+                ?: MatParameters.create(child, requested, parameters)
+            val reader = LedgerReader(prepared.ledger, prepared.path, prepared.requestedShape, MaterializedFieldValueReader.Default)
+
+            assertTrue(reader.canFetch(ObjectEngineResult.Key("value")))
+            assertEquals(ReadResult(7, false), reader.read(ObjectEngineResult.Key("value")))
+        }
+
+    @Test
+    fun `parent-managed reads discover uncovered returned fields`(): Unit =
+        runTest {
+            val parameters = mkExecutionParameters(
+                "extend type Query { x:Int y:Int }",
+                "Query" to "x",
+                "{ x y }",
+            )
+            val queryType = parameters.engineExecutionContext.activeSchema.schema.queryType
+            val covered = KeyTree.build(parameters) {
+                field("Query", key("x"))
+            }
+            val requested = KeyTree.build(parameters) {
+                field("Query", key("x"))
+                field("Query", key("y"))
+            }
+            var inspections = 0
+            val ledger = MatLedgerImpl(Mat.Null, MaterializedFieldValueReader.Default)
+            ledger.initialize(
+                MatResult(
+                    covered,
+                    Result.success(ResolvedEngineObjectData(queryType, mapOf("x" to 1, "y" to 2))),
+                    returnedCoverage = {
+                        inspections++
+                        requested
+                    },
+                )
+            )
+            val objectResult = ObjectEngineResultImpl.newForType(
+                queryType,
+                MatSource.Ledger(ledger, fieldResolutionPolicy = ResolutionPolicy.PARENT_MANAGED),
+            )
+
+            assertNull(MatParameters.createWithoutSuspending(objectResult, requested, parameters))
+            assertEquals(0, inspections)
+            assertEquals(requested, MatParameters.create(objectResult, requested, parameters).requestedShape)
+            assertEquals(1, inspections)
+        }
 
     @Test
     fun `ledger source preserves parameters`() {

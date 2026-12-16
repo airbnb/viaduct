@@ -33,6 +33,26 @@ class KeyTree(
     /** get an immutable view of this [KeyTree] */
     internal fun keysByType(): Map<GraphQLObjectType, Map<ObjectEngineResult.Key, KeyTree>> = byType
 
+    /** Checks coverage without constructing the missing subtree. */
+    internal fun isCoveredBy(other: KeyTree): Boolean = isCoveredBy(other, null)
+
+    private fun isCoveredBy(
+        other: KeyTree,
+        memo: PairMemo<Boolean>?,
+    ): Boolean {
+        if (this === other || isEmpty()) return true
+        if (other.isEmpty()) return false
+        val pairs = memo ?: PairMemo<Boolean>()
+        return pairs.get(this, other) {
+            byType.all { (type, fields) ->
+                val otherFields = other.byType[type]
+                otherFields != null && fields.all { (key, child) ->
+                    otherFields[key]?.let { child.isCoveredBy(it, pairs) } == true
+                }
+            }
+        }
+    }
+
     /** Returns the selections in this [KeyTree] that are not covered by [other] */
     operator fun minus(other: KeyTree): KeyTree = minus(other, PairMemo())
 

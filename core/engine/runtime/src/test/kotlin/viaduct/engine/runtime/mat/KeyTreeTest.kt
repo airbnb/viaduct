@@ -35,6 +35,62 @@ class KeyTreeTest {
     private val barType = checkNotNull(schema.schema.getObjectType("Bar"))
 
     @Nested
+    inner class Coverage {
+        @Test
+        fun `checks exact keys nested selections and empty type branches`() {
+            val trees = listOf(
+                KeyTree.empty,
+                KeyTree(mapOf(fooType to emptyMap())),
+                KeyTree(mapOf(barType to emptyMap())),
+                KeyTree.build(schema) { field("Foo", key("a")) },
+                KeyTree.build(schema) { field("Foo", key("b")) },
+                KeyTree.build(schema) { field("Foo", key("b")) { field("Bar", key("a")) } },
+                KeyTree.build(schema) {
+                    field("Foo", key("b")) {
+                        field("Bar", key("a"))
+                        field("Bar", key("b"))
+                    }
+                },
+                KeyTree.build(schema) { field("Foo", key("x", alias = "first", arguments = mapOf("id" to 1))) },
+                KeyTree.build(schema) { field("Foo", key("x", alias = "second", arguments = mapOf("id" to 1))) },
+                KeyTree.build(schema) { field("Foo", key("x", alias = "first", arguments = mapOf("id" to 2))) },
+            )
+
+            for (requested in trees) {
+                for (covered in trees) {
+                    assertEquals((requested - covered).isEmpty(), requested.isCoveredBy(covered), "$requested covered by $covered")
+                }
+            }
+        }
+
+        @Test
+        fun `deep shared coverage does not expand every path`() {
+            val requestedArgument = CountingArgument("same")
+            val coveredArgument = CountingArgument("same")
+
+            fun leaf(argument: Any) = KeyTree(mapOf(fooType to mapOf(ObjectEngineResult.Key("x", arguments = mapOf("id" to argument)) to KeyTree.empty)))
+            val requested = sharedTree(leaf(requestedArgument), depth = 18)
+            val covered = sharedTree(leaf(coveredArgument), depth = 18)
+
+            assertTrue(requested.isCoveredBy(covered))
+            assertTrue(requestedArgument.equalsCalls > 0)
+        }
+
+        @Test
+        fun `one shared selection can meet differently covered peers`() {
+            val child = KeyTree.build(schema) { field("Bar", key("a")) }
+            val missing = KeyTree.build(schema) { field("Bar", key("b")) }
+            val b = ObjectEngineResult.Key("b")
+            val c = ObjectEngineResult.Key("c")
+            val requested = KeyTree(mapOf(fooType to mapOf(b to child, c to child)))
+            val covered = KeyTree(mapOf(fooType to mapOf(b to child, c to missing)))
+
+            assertFalse(requested.isCoveredBy(covered))
+            assertFalse(covered.isCoveredBy(requested))
+        }
+    }
+
+    @Nested
     inner class Identity {
         @Test
         fun `self`() {

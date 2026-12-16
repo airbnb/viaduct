@@ -5,6 +5,7 @@ import graphql.execution.CoercedVariables
 import graphql.execution.ResultPath
 import graphql.introspection.Introspection
 import graphql.language.SourceLocation
+import graphql.schema.GraphQLCompositeType
 import graphql.schema.GraphQLFieldDefinition
 import graphql.schema.GraphQLObjectType
 import graphql.schema.GraphQLSchema
@@ -191,14 +192,14 @@ internal class KeyTreeBuilder(
     private val mergedSelections = ConcurrentHashMap<SelectionIdentities, QueryPlan.SelectionSet>()
 
     // The same selections can have different coverage when projected onto different concrete types.
-    private val built = ConcurrentHashMap<IdentityPair<QueryPlan.SelectionSet, GraphQLObjectType?>, KeyTree>()
+    private val built = ConcurrentHashMap<IdentityPair<QueryPlan.SelectionSet, GraphQLCompositeType>, KeyTree>()
 
     // Building recurses into this method, which ConcurrentHashMap.computeIfAbsent does not allow.
     fun build(
         selectionSet: QueryPlan.SelectionSet,
         projectionType: GraphQLObjectType?,
     ): KeyTree {
-        val key = IdentityPair(selectionSet, projectionType)
+        val key = IdentityPair(selectionSet, projectionType ?: selectionSet.parentType)
         built[key]?.let { return it }
         val tree = buildUncached(selectionSet, projectionType)
         return built.putIfAbsent(key, tree) ?: tree

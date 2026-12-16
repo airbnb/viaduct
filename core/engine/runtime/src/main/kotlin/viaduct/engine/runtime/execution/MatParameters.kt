@@ -38,8 +38,8 @@ internal data class MatParameters(
         }
 
         /**
-         * Does the work of [create] without suspending. Returns null for parent-managed objects,
-         * whose read shape depends on what the ledger has already materialized.
+         * Does the work of [create] without suspending. Returns null when parent-managed ownership
+         * or coverage needs the suspending path.
          */
         fun createWithoutSuspending(
             objectResult: ObjectEngineResultImpl,
@@ -47,8 +47,9 @@ internal data class MatParameters(
             terminalParameters: ExecutionParameters,
         ): MatParameters? {
             val (source, path) = route(objectResult)
-            if (objectResult.isParentManaged) return null
-            return create(source, path, null, terminalShape, terminalParameters)
+            if (objectResult.isParentManaged && source.fieldResolutionPolicy != ResolutionPolicy.PARENT_MANAGED) return null
+            val prepared = create(source, path, null, terminalShape, terminalParameters)
+            return if (objectResult.isParentManaged && !source.ledger.covers(prepared.requestedShape)) null else prepared
         }
 
         private val ObjectEngineResultImpl.isParentManaged: Boolean

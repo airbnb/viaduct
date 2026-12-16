@@ -178,7 +178,7 @@ internal class MatLedgerImpl(
         }
     }
 
-    override fun covers(requested: KeyTree): Boolean = (requested - state.coverage).isEmpty()
+    override fun covers(requested: KeyTree): Boolean = requested.isCoveredBy(state.coverage)
 
     /** Chooses the next coverage action after the caller has locked [mutex]. */
     private fun buildCoverageActionUnsafe(requested: KeyTree): CoverageAction {

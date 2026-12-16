@@ -108,6 +108,23 @@ class MatHelpersTest {
         }
 
         @Test
+        fun `concrete projections reuse the tree built without narrowing`() {
+            val parameters = mkExecutionParameters(
+                "extend type Query { x:Int }",
+                "Query" to "x",
+                "{ x }",
+            )
+            val first = parameters.queryPlan.keyTree(parameters, selectionSet = parameters.selectionSet)
+            val second = parameters.queryPlan.keyTree(
+                parameters,
+                selectionSet = parameters.selectionSet,
+                projectionType = parameters.currentObjectEngineResult.type,
+            )
+
+            assertSame(first, second)
+        }
+
+        @Test
         fun `trees are not shared across variable bindings`() {
             val parameters = mkExecutionParameters(
                 "extend type Query { x(a:Int):Int }",
