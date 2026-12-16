@@ -41,7 +41,8 @@ internal class Runtime2NodeLoaders {
     ): NodeDataLoader? {
         val scope = sharingScope(resolver.isBatching, resolver.metadata, invocation) ?: return null
         val scopeLoaders = loaders[scope] ?: createScopeLoaders(scope)
-        return scopeLoaders.computeIfAbsent(resolver) { NodeDataLoader(it, SelectiveNodeReuse.EXACT) }
+        // Kept results could predate a write, so a loader under an ordered mutation batches without keeping them.
+        return scopeLoaders.computeIfAbsent(resolver) { NodeDataLoader(it, SelectiveNodeReuse.EXACT, cachingEnabled = !scope.inOrderedMutation) }
     }
 
     fun shares(
@@ -57,8 +58,7 @@ internal class Runtime2NodeLoaders {
     ): ExecutionScope? {
         // Remote node callbacks use one invocation context per RPC.
         if (!isBatching || metadata.isRemote) return null
-        // A shared loader keeps results, so a read inside an ordered mutation could miss an earlier write.
-        return invocation.executionScope?.takeUnless { it.inOrderedMutation }
+        return invocation.executionScope
     }
 
     private fun createScopeLoaders(scope: ExecutionScope): ConcurrentHashMap<NodeResolverExecutor, NodeDataLoader> {

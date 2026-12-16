@@ -12,6 +12,7 @@ import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -26,6 +27,8 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import viaduct.engine.api.EngineExecutionContext
 import viaduct.engine.api.EngineObjectData
 import viaduct.engine.api.invocationContextFor
@@ -48,7 +51,7 @@ import viaduct.service.runtime.StandardViaduct
 @OptIn(ExperimentalCoroutinesApi::class)
 class MutationExecutionTest {
     @Test
-    fun `the next mutation waits for a node resolver's child job`(): Unit =
+    fun `the next mutation waits for an unbatched node resolver's child job`(): Unit =
         runTest(timeout = 10.seconds) {
             val versions = mapOf("compass" to 4, "lantern" to 11)
             val nodeChildStarted = CompletableDeferred<Unit>()
@@ -58,6 +61,7 @@ class MutationExecutionTest {
 
             val viaduct = runtime2WithProductMutations(
                 dispatcher = StandardTestDispatcher(testScheduler),
+                batchNodeLookups = false,
                 productIds = listOf("compass", "lantern"),
                 resolveProductVersion = { id ->
                     if (id == "compass") {
@@ -75,14 +79,14 @@ class MutationExecutionTest {
                         .fetchAs<List<EngineObjectData.Sync>>("products")
                         .sumOf { it.fetchAs<Int>("version") }
                 },
-                checkChildFinished = {
+                checkChild = {
                     nextMutationStarted.complete(Unit)
                     nodeChildFinished.isCompleted
                 },
             )
 
             val response = backgroundScope.async {
-                viaduct.executeQuery("mutation { sumVersions checkChildFinished }")
+                viaduct.executeQuery("mutation { sumVersions childFinished: checkChild }")
             }
 
             try {
@@ -93,7 +97,43 @@ class MutationExecutionTest {
                 allowNodeChildToFinish.complete(Unit)
             }
 
-            response.await().assertJson("""{data: {sumVersions: 15, checkChildFinished: true}}""")
+            response.await().assertJson("""{data: {sumVersions: 15, childFinished: true}}""")
+        }
+
+    @Test
+    fun `the next mutation can start while a batched node resolver's child job is running`(): Unit =
+        runTest(timeout = 10.seconds) {
+            val versions = mapOf("compass" to 4, "lantern" to 11)
+            val launchedChild = CompletableDeferred<Job>()
+            val allowChildToFinish = CompletableDeferred<Unit>()
+
+            val viaduct = runtime2WithProductMutations(
+                dispatcher = StandardTestDispatcher(testScheduler),
+                batchNodeLookups = true,
+                productIds = listOf("compass", "lantern"),
+                resolveProductVersion = { id ->
+                    if (id == "compass") {
+                        val child = CoroutineScope(currentCoroutineContext()).launch(start = CoroutineStart.UNDISPATCHED) {
+                            allowChildToFinish.await()
+                        }
+                        launchedChild.complete(child)
+                    }
+                    versions.getValue(id)
+                },
+                sumVersions = { mutationContext ->
+                    mutationContext.query("products { version }")
+                        .fetchAs<List<EngineObjectData.Sync>>("products")
+                        .sumOf { it.fetchAs<Int>("version") }
+                },
+                checkChild = { launchedChild.await().isActive },
+            )
+
+            try {
+                viaduct.executeQuery("mutation { sumVersions childStillRunning: checkChild }")
+                    .assertJson("""{data: {sumVersions: 15, childStillRunning: true}}""")
+            } finally {
+                allowChildToFinish.complete(Unit)
+            }
         }
 
     @Test
@@ -296,6 +336,151 @@ class MutationExecutionTest {
 
             viaduct.executeQuery("mutation { setVersion(value: 13) { beforeWrite afterWrite payloadVersion } }")
                 .assertJson("""{data: {setVersion: {beforeWrite: 7, afterWrite: 13, payloadVersion: 13}}}""")
+        }
+
+    @ParameterizedTest(name = "selective={0}")
+    @ValueSource(booleans = [false, true])
+    fun `a mutation resolves its payload nodes in one batch`(selective: Boolean): Unit =
+        runTest(timeout = 10.seconds) {
+            val resolverCalls = mutableListOf<List<String>>()
+            val viaduct = runtime2WithProductListMutation(
+                dispatcher = StandardTestDispatcher(testScheduler),
+                productIds = listOf("p1", "p2", "p3"),
+                selective = selective,
+                onResolverCall = { resolverCalls += it },
+            )
+
+            viaduct.executeQuery("mutation { returnProducts { name } }")
+                .assertJson("""{data: {returnProducts: [{name: "p1"}, {name: "p2"}, {name: "p3"}]}}""")
+
+            assertEquals(listOf(listOf("p1", "p2", "p3")), resolverCalls.map { it.sorted() })
+        }
+
+    @ParameterizedTest(name = "selective={0}")
+    @ValueSource(booleans = [false, true])
+    fun `a nested mutation resolves both payload nodes in one batch`(selective: Boolean): Unit =
+        runTest(timeout = 10.seconds) {
+            val nodeBatches = mutableListOf<List<String>>()
+            val viaduct = runtime2WithProductListMutation(
+                dispatcher = StandardTestDispatcher(testScheduler),
+                selective = selective,
+                productNamesById = mapOf("map-11" to "Trail Map", "tent-29" to "Ridge Tent"),
+                onResolverCall = { nodeBatches += it },
+                resolveNamesFromMutation = { queryContext ->
+                    val payload = queryContext.mutation("returnProducts { name }")
+                    payload.fetchAs<List<EngineObjectData.Sync>>("returnProducts")
+                        .map { it.fetchAs<String>("name") }
+                },
+            )
+
+            viaduct.executeQuery("{ namesFromMutation }")
+                .assertJson("""{data: {namesFromMutation: ["Trail Map", "Ridge Tent"]}}""")
+
+            val expectedBatch = listOf("map-11", "tent-29")
+            assertEquals(listOf(expectedBatch), nodeBatches.map { it.sorted() })
+        }
+
+    @ParameterizedTest(name = "selective={0}")
+    @ValueSource(booleans = [false, true])
+    fun `a node listed twice in a mutation payload is requested once in its batch`(selective: Boolean): Unit =
+        runTest(timeout = 10.seconds) {
+            val resolverCalls = mutableListOf<List<String>>()
+            val viaduct = runtime2WithProductListMutation(
+                dispatcher = StandardTestDispatcher(testScheduler),
+                productIds = listOf("p1", "p1", "p2"),
+                selective = selective,
+                onResolverCall = { resolverCalls += it },
+            )
+
+            viaduct.executeQuery("mutation { returnProducts { name } }")
+                .assertJson("""{data: {returnProducts: [{name: "p1"}, {name: "p1"}, {name: "p2"}]}}""")
+
+            assertEquals(listOf(listOf("p1", "p2")), resolverCalls.map { it.sorted() })
+        }
+
+    @ParameterizedTest(name = "selective={0}")
+    @ValueSource(booleans = [false, true])
+    fun `a mutation resolves two selections of the same node in one engine batch`(selective: Boolean): Unit =
+        runTest(timeout = 10.seconds) {
+            val productId = "tent-29"
+            val requestedFieldsByBatch = mutableListOf<List<Set<String>>>()
+            val viaduct = runtime2WithProductPairMutation(
+                dispatcher = StandardTestDispatcher(testScheduler),
+                selective = selective,
+                summaryProductId = productId,
+                detailsProductId = productId,
+                productFields = mapOf("name" to "Ridge Tent", "sku" to "RT-204"),
+                onNodeExecutorCall = { requestedFieldsByBatch += it },
+            )
+
+            viaduct.executeQuery(
+                """
+                mutation {
+                  returnProductPair {
+                    summary { name }
+                    details { name sku }
+                  }
+                }
+                """.trimIndent(),
+            ).assertJson(
+                """
+                {data: {returnProductPair: {
+                  summary: {name: "Ridge Tent"},
+                  details: {name: "Ridge Tent", sku: "RT-204"}
+                }}}
+                """.trimIndent(),
+            )
+
+            assertEquals(1, requestedFieldsByBatch.size)
+            val selectors = requestedFieldsByBatch.single()
+            if (selective) {
+                assertEquals(
+                    mapOf(setOf("name") to 1, setOf("name", "sku") to 1),
+                    selectors.groupingBy { it }.eachCount(),
+                )
+            } else {
+                assertEquals(1, selectors.size, "The non-selective resolver receives one selector for the shared ID")
+            }
+        }
+
+    @ParameterizedTest(name = "selective={0}")
+    @ValueSource(booleans = [false, true])
+    fun `node lookups batch within each mutation payload and reflect intervening writes`(selective: Boolean): Unit =
+        runTest(timeout = 10.seconds) {
+            val versionsById = mutableMapOf<String, Int>()
+            val nodeBatches = mutableListOf<List<String>>()
+            val viaduct = runtime2WithVersionedProductListMutation(
+                dispatcher = StandardTestDispatcher(testScheduler),
+                selective = selective,
+                writeVersions = { updates -> versionsById.putAll(updates) },
+                readVersion = versionsById::getValue,
+                onNodeExecutorCall = { nodeBatches += it },
+            )
+
+            viaduct.executeQuery(
+                """
+                mutation {
+                  firstWrite: setProductVersions(updates: [
+                    {productId: "map-11", version: 7}
+                    {productId: "tent-29", version: 13}
+                  ]) { version }
+                  secondWrite: setProductVersions(updates: [
+                    {productId: "map-11", version: 21}
+                    {productId: "tent-29", version: 34}
+                  ]) { version }
+                }
+                """.trimIndent(),
+            ).assertJson(
+                """
+                {data: {
+                  firstWrite: [{version: 7}, {version: 13}],
+                  secondWrite: [{version: 21}, {version: 34}]
+                }}
+                """.trimIndent(),
+            )
+
+            val expectedBatch = listOf("map-11", "tent-29")
+            assertEquals(listOf(expectedBatch, expectedBatch), nodeBatches.map { it.sorted() })
         }
 
     @Test
@@ -616,15 +801,16 @@ class MutationExecutionTest {
 
     private fun runtime2WithProductMutations(
         dispatcher: CoroutineDispatcher,
+        batchNodeLookups: Boolean,
         productIds: List<String>,
         resolveProductVersion: suspend (String) -> Int,
         sumVersions: suspend (EngineExecutionContext) -> Int,
-        checkChildFinished: suspend () -> Boolean,
+        checkChild: suspend () -> Boolean,
     ): StandardViaduct =
         EngineTestModule(
             """
             extend type Query { products: [Product] @resolver }
-            extend type Mutation { sumVersions: Int @resolver, checkChildFinished: Boolean @resolver }
+            extend type Mutation { sumVersions: Int @resolver, checkChild: Boolean @resolver }
             type Product implements Node { id: ID!, version: Int }
             """.trimIndent(),
         ) {
@@ -634,12 +820,20 @@ class MutationExecutionTest {
             field("Mutation" to "sumVersions") {
                 resolver { fn { _, _, _, _, ctx -> sumVersions(ctx) } }
             }
-            field("Mutation" to "checkChildFinished") {
-                resolver { fn { _, _, _, _, _ -> checkChildFinished() } }
+            field("Mutation" to "checkChild") {
+                resolver { fn { _, _, _, _, _ -> checkChild() } }
             }
             type("Product") {
-                nodeBatchedExecutor { selectors, _ ->
-                    selectors.associateWith { Result.success(createEngineObjectData("Product", mapOf("version" to resolveProductVersion(it.id)))) }
+                if (batchNodeLookups) {
+                    nodeBatchedExecutor { selectors, _ ->
+                        selectors.associateWith {
+                            Result.success(createEngineObjectData("Product", mapOf("version" to resolveProductVersion(it.id))))
+                        }
+                    }
+                } else {
+                    nodeUnbatchedExecutor { id, _, _ ->
+                        createEngineObjectData("Product", mapOf("version" to resolveProductVersion(id)))
+                    }
                 }
             }
         }.engine2Viaduct(dispatcher)
@@ -735,6 +929,118 @@ class MutationExecutionTest {
             }
             field("Payload" to "payloadVersion") {
                 resolver { fn { _, _, _, _, context -> resolvePayloadVersion(context) } }
+            }
+        }.engine2Viaduct(dispatcher)
+
+    private fun runtime2WithProductListMutation(
+        dispatcher: CoroutineDispatcher,
+        selective: Boolean,
+        productNamesById: Map<String, String> = emptyMap(),
+        productIds: List<String> = productNamesById.keys.toList(),
+        onResolverCall: (List<String>) -> Unit,
+        resolveNamesFromMutation: (suspend (EngineExecutionContext) -> List<String>)? = null,
+    ): StandardViaduct {
+        val querySchema = if (resolveNamesFromMutation != null) "extend type Query { namesFromMutation: [String] @resolver }" else ""
+        return EngineTestModule(
+            """
+            $querySchema
+            extend type Mutation { returnProducts: [Product] @resolver }
+            type Product implements Node { id: ID!, name: String }
+            """.trimIndent(),
+        ) {
+            field("Mutation" to "returnProducts") {
+                resolver { fn { _, _, _, _, context -> productIds.map { context.productReference(it) } } }
+            }
+            if (resolveNamesFromMutation != null) {
+                field("Query" to "namesFromMutation") {
+                    resolver { fn { _, _, _, _, context -> resolveNamesFromMutation(context) } }
+                }
+            }
+            type("Product") {
+                nodeBatchedExecutor(selective = selective) { selectors, _ ->
+                    onResolverCall(selectors.map { it.id })
+                    selectors.associateWith { selector ->
+                        val name = productNamesById[selector.id] ?: selector.id
+                        Result.success(createEngineObjectData("Product", mapOf("name" to name)))
+                    }
+                }
+            }
+        }.engine2Viaduct(dispatcher)
+    }
+
+    private fun runtime2WithProductPairMutation(
+        dispatcher: CoroutineDispatcher,
+        selective: Boolean,
+        summaryProductId: String,
+        detailsProductId: String,
+        productFields: Map<String, String>,
+        onNodeExecutorCall: (List<Set<String>>) -> Unit,
+    ): StandardViaduct =
+        EngineTestModule(
+            """
+            extend type Mutation { returnProductPair: ProductPair @resolver }
+            type ProductPair { summary: Product, details: Product }
+            type Product implements Node { id: ID!, name: String, sku: String }
+            """.trimIndent(),
+        ) {
+            field("Mutation" to "returnProductPair") {
+                resolver {
+                    fn { _, _, _, _, context ->
+                        createEngineObjectData(
+                            "ProductPair",
+                            mapOf(
+                                "summary" to context.productReference(summaryProductId),
+                                "details" to context.productReference(detailsProductId),
+                            ),
+                        )
+                    }
+                }
+            }
+            type("Product") {
+                nodeBatchedExecutor(selective = selective) { selectors, _ ->
+                    onNodeExecutorCall(
+                        selectors.map { selector ->
+                            selector.selections.selections().map { it.fieldName }.toSet().intersect(productFields.keys)
+                        },
+                    )
+                    selectors.associateWith { Result.success(createEngineObjectData("Product", productFields)) }
+                }
+            }
+        }.engine2Viaduct(dispatcher)
+
+    private fun runtime2WithVersionedProductListMutation(
+        dispatcher: CoroutineDispatcher,
+        selective: Boolean,
+        writeVersions: (Map<String, Int>) -> Unit,
+        readVersion: (String) -> Int,
+        onNodeExecutorCall: (List<String>) -> Unit,
+    ): StandardViaduct =
+        EngineTestModule(
+            """
+            extend type Mutation { setProductVersions(updates: [ProductVersionUpdate!]!): [Product] @resolver }
+            input ProductVersionUpdate { productId: String!, version: Int! }
+            type Product implements Node { id: ID!, version: Int }
+            """.trimIndent(),
+        ) {
+            field("Mutation" to "setProductVersions") {
+                resolver {
+                    fn { arguments, _, _, _, context ->
+                        val updates = (arguments.getValue("updates") as List<*>).associate { update ->
+                            val fields = update as Map<*, *>
+                            (fields["productId"] as String) to (fields["version"] as Int)
+                        }
+                        writeVersions(updates)
+                        updates.keys.map { context.productReference(it) }
+                    }
+                }
+            }
+            type("Product") {
+                nodeBatchedExecutor(selective = selective) { selectors, _ ->
+                    onNodeExecutorCall(selectors.map { it.id })
+                    selectors.associateWith { selector ->
+                        Result.success(createEngineObjectData("Product", mapOf("version" to readVersion(selector.id))))
+                    }
+                }
             }
         }.engine2Viaduct(dispatcher)
 

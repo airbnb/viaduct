@@ -70,8 +70,17 @@ class Runtime2NodeLoadersTest {
     }
 
     @Test
-    fun `lookups under an ordered mutation or outside an execution scope are not shared`() {
-        assertNull(loaders.loaderFor(user, invocationIn(scope(inOrderedMutation = true))))
+    fun `invocations in one ordered mutation scope share one loader per resolver`() {
+        val scope = scope(inOrderedMutation = true)
+
+        val loader = loaders.loaderFor(user, invocationIn(scope))
+
+        assertNotNull(loader)
+        assertSame(loader, loaders.loaderFor(user, invocationIn(scope)))
+    }
+
+    @Test
+    fun `lookups outside an execution scope are not shared`() {
         assertNull(loaders.loaderFor(user, invocationIn(null)))
     }
 
@@ -88,7 +97,7 @@ class Runtime2NodeLoadersTest {
     @Test
     fun `a scope shares lookups exactly when it would be given a shared loader`() {
         assertTrue(loaders.shares(true, user.metadata, invocationIn(scope())))
-        assertFalse(loaders.shares(true, user.metadata, invocationIn(scope(inOrderedMutation = true))))
+        assertTrue(loaders.shares(true, user.metadata, invocationIn(scope(inOrderedMutation = true))))
         assertFalse(loaders.shares(true, user.metadata, invocationIn(null)))
     }
 
