@@ -1,3 +1,5 @@
+@file:Suppress("DEPRECATION")
+
 package viaduct.engine.runtime.execution
 
 import graphql.GraphQL
@@ -18,6 +20,7 @@ import io.mockk.every
 import io.mockk.mockk
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -39,22 +42,96 @@ import viaduct.engine.api.EngineExecutionContext
 import viaduct.engine.api.EngineObjectData
 import viaduct.engine.api.EngineSchema
 import viaduct.engine.api.EngineSelectionSet
+import viaduct.engine.api.ParentManagedValue
 import viaduct.engine.api.instrumentation.ChainedModernGJInstrumentation
 import viaduct.engine.api.instrumentation.ViaductModernGJInstrumentation
 import viaduct.engine.api.instrumentation.transformDataFetcherResult
 import viaduct.engine.api.mocks.createEngineObjectData
+import viaduct.engine.api.spi.CoroutineInterop
 import viaduct.engine.runtime.DispatcherRegistry
 import viaduct.engine.runtime.FieldResolverDispatcher
 import viaduct.engine.runtime.LazyEngineObjectData
 import viaduct.engine.runtime.ResolverVariableDefinitions
 import viaduct.engine.runtime.execution.ExecutionTestHelpers.createExecutionInput
 import viaduct.engine.runtime.execution.ExecutionTestHelpers.createSchema
+import viaduct.engine.runtime.execution.ExecutionTestHelpers.createViaductGraphQL
 import viaduct.engine.runtime.execution.ExecutionTestHelpers.executeQuery
 import viaduct.engine.runtime.execution.ExecutionTestHelpers.runExecutionTest
 import viaduct.service.api.spi.FlagManager
 import viaduct.service.api.spi.mocks.MockFlagManager
 
 class NestedCancellationReportTest {
+    @ParameterizedTest
+    @CsvSource("false, false, false", "false, false, true", "false, true, false", "false, true, true", "true, false, false", "true, false, true", "true, true, false", "true, true, true")
+    fun `ready mat fields avoid a future for each selected field`(
+        asyncParent: Boolean,
+        parentManaged: Boolean,
+        listParent: Boolean,
+    ) {
+        runExecutionTest {
+            val scopedFutures = AtomicInteger()
+            val interop = object : CoroutineInterop by DefaultCoroutineInterop {
+                override fun <T> scopedFuture(block: suspend CoroutineScope.() -> T): CompletableFuture<T> {
+                    scopedFutures.incrementAndGet()
+                    return DefaultCoroutineInterop.scopedFuture(block)
+                }
+            }
+            val dispatcher = mockk<FieldResolverDispatcher>(relaxed = true) {
+                every { isSelective } returns true
+                every { objectSelectionSet } returns null
+                every { querySelectionSet } returns null
+                every { hasRequiredSelectionSets } returns false
+                every { variableDefinitions } returns ResolverVariableDefinitions.EMPTY
+            }
+            val rootField = if (listParent) "nodes" else "node"
+            val registry = DispatcherRegistry.Impl(
+                mapOf(("Query" to rootField) to dispatcher),
+                emptyMap(),
+                emptyMap(),
+                emptyMap(),
+            )
+            val expectedNodes = (1..if (listParent) 50 else 1).map {
+                mapOf("messages" to "value$it", "other" to "other$it", "third" to "third$it")
+            }
+            val expected: Any = if (listParent) expectedNodes else expectedNodes.single()
+            val rootType = if (listParent) "[Node]" else "Node"
+            val schema = createSchema(
+                "type Query { $rootField: $rootType } type Node { messages: String, other: String, third: String }",
+                mapOf(
+                    "Query" to mapOf(
+                        rootField to DataFetcher { env ->
+                            val nodes = expectedNodes.map { createEngineObjectData(env.graphQLSchema.getObjectType("Node"), it) }
+                            val source: Any = if (listParent) nodes else nodes.single()
+                            val value: Any = if (parentManaged) ParentManagedValue(source) else source
+                            if (asyncParent) {
+                                scopedFuture {
+                                    yield()
+                                    value
+                                }
+                            } else {
+                                value
+                            }
+                        }
+                    )
+                ),
+            )
+            val result = withTimeout(5_000) {
+                createViaductGraphQL(schema, coroutineInterop = interop).executeAsync(
+                    createExecutionInput(
+                        schema,
+                        "{ $rootField { messages other third } }",
+                        dispatcherRegistry = registry,
+                        flagManager = MockFlagManager.create(FlagManager.Flags.ENABLE_MAT_RESOLUTION),
+                    ),
+                ).await()
+            }
+
+            assertEquals(mapOf(rootField to expected), result.getData<Map<String, Any?>>())
+            assertTrue(result.errors.isEmpty(), result.errors.toString())
+            assertEquals(1, scopedFutures.get())
+        }
+    }
+
     private class RecordingHandler : DataFetcherExceptionHandler {
         val seen = CopyOnWriteArrayList<String>()
 

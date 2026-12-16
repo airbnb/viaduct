@@ -32,6 +32,13 @@ fun interface MaterializedFieldValueReader {
         responseKey: String
     ): ReadResult
 
+    /** Null means this reader needs the suspending path; a resolved null uses [ReadResult]. */
+    fun readIfReady(
+        source: EngineObjectData,
+        fieldName: String,
+        responseKey: String
+    ): ReadResult? = null
+
     /** Null skips coverage discovery for a field whose failure will be reported when it is read. */
     suspend fun readForCoverage(
         source: EngineObjectData,
@@ -49,16 +56,39 @@ fun interface MaterializedFieldValueReader {
 
     companion object {
         @Suppress("DEPRECATION")
-        val Default = MaterializedFieldValueReader { source, fieldName, _ ->
-            val value = source.fetchOrNull(fieldName)
-            val fieldIsMissing = value == null && try {
-                source.fetchSelections().none { it == fieldName }
-            } catch (error: CancellationException) {
-                throw error
-            } catch (_: Exception) {
-                false
+        val Default = object : MaterializedFieldValueReader {
+            override fun readIfReady(
+                source: EngineObjectData,
+                fieldName: String,
+                responseKey: String
+            ): ReadResult? {
+                if (source !is EngineObjectData.Sync) return null
+                val value = source.getOrNull(fieldName)
+                val fieldIsMissing = value == null && try {
+                    source.getSelections().none { it == fieldName }
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (_: Exception) {
+                    false
+                }
+                return ReadResult(value, fieldIsMissing)
             }
-            ReadResult(value, fieldIsMissing)
+
+            override suspend fun read(
+                source: EngineObjectData,
+                fieldName: String,
+                responseKey: String
+            ): ReadResult {
+                val value = source.fetchOrNull(fieldName)
+                val fieldIsMissing = value == null && try {
+                    source.fetchSelections().none { it == fieldName }
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (_: Exception) {
+                    false
+                }
+                return ReadResult(value, fieldIsMissing)
+            }
         }
     }
 }

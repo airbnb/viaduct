@@ -12,6 +12,7 @@ import kotlinx.coroutines.withContext
 import viaduct.engine.api.EngineExecutionContext
 import viaduct.engine.api.EngineObjectData
 import viaduct.engine.api.spi.MaterializedFieldValueReader
+import viaduct.engine.api.spi.MaterializedFieldValueReader.ReadResult
 import viaduct.engine.runtime.mat.KeyTree
 import viaduct.engine.runtime.mat.Mat
 import viaduct.engine.runtime.mat.MatLedger
@@ -275,21 +276,60 @@ internal class MatLedgerImpl(
 
         // The first result in order wins, including one that only returned the key without being
         // asked. Returned coverage is inspected only when an earlier result might hold the key.
-        val firstAsked = snapshot.results.indexOfFirst { it.result.coverage.subtreeAt(path).containsKey(path.terminalType, key) }
-        val earlier = if (firstAsked < 0) snapshot.results else snapshot.results.subList(0, firstAsked)
-        if (earlier.any { it.needsInspection }) {
+        if (needsInspection(snapshot, path, key)) {
             inspectReturnedCoverage()
             snapshot = state
         }
-        val matResult = requireMaterializedNotNull(
-            snapshot.results.firstOrNull { recorded ->
-                recorded.result.coverage.subtreeAt(path).containsKey(path.terminalType, key) ||
-                    recorded.returned?.subtreeAt(path)?.containsKey(path.terminalType, key) == true
-            }?.result
-        ) {
+        val result = requireMaterializedNotNull(resultFor(snapshot, path, key)) {
             "no mat result of $mat covers key `$key` at path ${path.segments.map { it.key }}"
         }
+        return checkNotNull(
+            readSource(result, path, expectedRootType) { source, field ->
+                fieldValueReader.read(source, field.name, field.responseKey)
+            }
+        )
+    }
 
+    override fun resolveSourceIfReady(
+        path: MatPath,
+        key: ObjectEngineResult.Key
+    ): MatLedger.Source? {
+        val snapshot = state
+        val expectedRootType = snapshot.rootType ?: path.rootType
+        requireMaterializedType(path.rootType, expectedRootType)
+        if (needsInspection(snapshot, path, key)) return null
+        val result = resultFor(snapshot, path, key) ?: return null
+        return readSource(result, path, expectedRootType) { source, field ->
+            fieldValueReader.readIfReady(source, field.name, field.responseKey)
+        }
+    }
+
+    private fun needsInspection(
+        snapshot: State,
+        path: MatPath,
+        key: ObjectEngineResult.Key
+    ): Boolean {
+        val firstAsked = snapshot.results.indexOfFirst { it.result.coverage.subtreeAt(path).containsKey(path.terminalType, key) }
+        val earlier = if (firstAsked < 0) snapshot.results else snapshot.results.subList(0, firstAsked)
+        return earlier.any { it.needsInspection }
+    }
+
+    private fun resultFor(
+        snapshot: State,
+        path: MatPath,
+        key: ObjectEngineResult.Key
+    ): MatResult? =
+        snapshot.results.firstOrNull { recorded ->
+            recorded.result.coverage.subtreeAt(path).containsKey(path.terminalType, key) ||
+                recorded.returned?.subtreeAt(path)?.containsKey(path.terminalType, key) == true
+        }?.result
+
+    private inline fun readSource(
+        matResult: MatResult,
+        path: MatPath,
+        expectedRootType: GraphQLObjectType,
+        read: (EngineObjectData, ObjectEngineResult.Key) -> ReadResult?,
+    ): MatLedger.Source? {
         var source: Any? = matResult.source.getOrThrow() ?: return MatLedger.Source.Resolved(null)
         var expectedType = expectedRootType
         for (segment in path.segments) {
@@ -298,9 +338,9 @@ internal class MatLedgerImpl(
                     "at `${segment.key.responseKey}`, found ${source?.let { it::class.simpleName }}"
             }
             requireMaterializedType(eod, expectedType)
-            val read = fieldValueReader.read(eod, segment.key.name, segment.key.responseKey)
-            if (read.fieldIsMissing) return MatLedger.Source.Missing
-            source = read.value
+            val value = read(eod, segment.key) ?: return null
+            if (value.fieldIsMissing) return MatLedger.Source.Missing
+            source = value.value
             for (index in segment.indices) {
                 val list = requireMaterializedNotNull(source as? List<*>) {
                     "mat result of $mat diverged: expected list at `${segment.key.responseKey}`"

@@ -6,6 +6,7 @@ import graphql.schema.GraphQLObjectType
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Nested
@@ -20,6 +21,37 @@ import viaduct.engine.api.spi.MaterializedFieldValueReader.ReadResult
 import viaduct.engine.runtime.result.ObjectEngineResult
 
 class LedgerReaderTest {
+    @Test
+    fun `ready reads preserve reader preparation failures`() {
+        val failure = IllegalStateException("failed reader")
+        assertSame(failure, runCatching { LedgerReader.failed(failure).readIfReady(ObjectEngineResult.Key("value")) }.exceptionOrNull())
+    }
+
+    @Test
+    fun `ready reads distinguish unavailable sources null objects and missing ancestors`() {
+        val schema = "type Root { value: String }".asViaductSchema
+        val type = schema.objectType("Root")
+        val key = ObjectEngineResult.Key("value", alias = "selected")
+        val data = ResolvedEngineObjectData(type, mapOf("value" to "ready"))
+        for ((source, expected) in listOf(
+            null to null,
+            MatLedger.Source.Missing to ReadResult(null, true),
+            MatLedger.Source.Resolved(null) to ReadResult(null, false),
+            MatLedger.Source.Resolved(data) to ReadResult("ready", false),
+        )) {
+            val ledger = object : MatLedger by (resolvingLedger { _, _ -> error("Must not suspend") }) {
+                override fun resolveSourceIfReady(
+                    path: MatPath,
+                    key: ObjectEngineResult.Key
+                ): MatLedger.Source? = source
+            }
+            val reader = LedgerReader(ledger, MatPath(type), KeyTree.build(schema) { field(type.name, key) }, MaterializedFieldValueReader.Default)
+            assertEquals(expected, reader.readIfReady(key))
+        }
+        val reader = LedgerReader(resolvingLedger { _, _ -> error("Must not suspend") }, MatPath(type), KeyTree.empty, MaterializedFieldValueReader.Default)
+        assertNull(reader.readIfReady(key))
+    }
+
     @Nested
     inner class CanFetch {
         @Test

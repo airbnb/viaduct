@@ -27,6 +27,9 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.supervisorScope
 import viaduct.deferred.FatalCompletionCancellationException
+import viaduct.deferred.RequestParentJobContextElement
+import viaduct.deferred.currentRequestParentJobOrNull
+import viaduct.deferred.threadLocalOwningJobOrNull
 import viaduct.engine.api.CheckerResult
 import viaduct.engine.api.EngineObjectData
 import viaduct.engine.api.NodeEngineObjectData
@@ -35,6 +38,7 @@ import viaduct.engine.api.RequiredSelectionSet
 import viaduct.engine.api.ResolutionPolicy
 import viaduct.engine.api.instrumentation.InstrumentNodeFetchingParameters
 import viaduct.engine.api.spi.CoroutineInterop
+import viaduct.engine.api.spi.MaterializedFieldValueReader.ReadResult
 import viaduct.engine.api.spi.ShadowFieldExecutionComparison
 import viaduct.engine.api.spi.ShadowFieldExecutionResults
 import viaduct.engine.runtime.Cell
@@ -226,6 +230,11 @@ class FieldResolver(
             deep = dispatch.flatMap { it.deep },
             nonDeferred = dispatch.flatMap { it.nonDeferred },
         )
+
+    private fun isActiveRequestScope(parameters: ExecutionParameters): Boolean {
+        val requestJob = parameters.constants.rootCoroutineContext[RequestParentJobContextElement]?.requestJob
+        return requestJob != null && currentRequestParentJobOrNull() === requestJob && threadLocalOwningJobOrNull()?.isActive == true
+    }
 
     /** Fetches the current object using the prepared scope and the plan's execution mode. */
     private fun fetchObject(parameters: ExecutionParameters): Value<Unit> {
@@ -1698,19 +1707,27 @@ class FieldResolver(
 
             is FieldFetchSource.Ledger ->
                 DataFetcher<Any?> { environment ->
-                    coroutineInterop.scopedFuture {
-                        val readResult = reader.read(key)
-                        if (!readResult.fieldIsMissing) {
-                            readResult.value
-                        } else {
-                            reportMissingLedgerField(
-                                environment = environment,
-                                objectType = parameters.executionStepInfo.objectType.name,
-                                fieldName = key.name,
-                            ) ?: readResult.value
+                    if (isActiveRequestScope(parameters)) {
+                        reader.readIfReady(key)?.let { read ->
+                            return@DataFetcher ledgerFieldValue(read, environment, parameters, key)
                         }
                     }
+                    coroutineInterop.scopedFuture {
+                        ledgerFieldValue(reader.read(key), environment, parameters, key)
+                    }
                 }
+        }
+
+    private fun ledgerFieldValue(
+        read: ReadResult,
+        environment: DataFetchingEnvironment,
+        parameters: ExecutionParameters,
+        key: ObjectEngineResult.Key,
+    ): Any? =
+        if (!read.fieldIsMissing) {
+            read.value
+        } else {
+            reportMissingLedgerField(environment, parameters.executionStepInfo.objectType.name, key.name) ?: read.value
         }
 
     @Suppress("DEPRECATION")

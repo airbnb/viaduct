@@ -31,6 +31,12 @@ interface MatLedger {
         key: ObjectEngineResult.Key,
     ): Source
 
+    /** Null means source selection or traversal still needs the suspending path. */
+    fun resolveSourceIfReady(
+        path: MatPath,
+        key: ObjectEngineResult.Key
+    ): Source? = null
+
     /** The result of [resolveSource]: the object to read from, or why there isn't one. */
     sealed interface Source {
         /** [data] is the object to read from, or null when an object on the path is null. */

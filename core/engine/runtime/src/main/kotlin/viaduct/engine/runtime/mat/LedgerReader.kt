@@ -12,6 +12,8 @@ internal sealed interface LedgerReader {
 
     suspend fun read(key: ObjectEngineResult.Key): ReadResult
 
+    fun readIfReady(key: ObjectEngineResult.Key): ReadResult? = null
+
     suspend fun fetchOrNull(key: ObjectEngineResult.Key): Any? = read(key).value
 
     /**
@@ -47,6 +49,15 @@ internal sealed interface LedgerReader {
             return fieldValueReader.read(source, key.name, key.responseKey)
         }
 
+        override fun readIfReady(key: ObjectEngineResult.Key): ReadResult? {
+            intrinsicRootNodeId(key)?.let { return ReadResult(it, fieldIsMissing = false) }
+            val source = when (val resolved = ledger.resolveSourceIfReady(path, key) ?: return null) {
+                MatLedger.Source.Missing -> return ReadResult(value = null, fieldIsMissing = true)
+                is MatLedger.Source.Resolved -> resolved.data ?: return ReadResult(value = null, fieldIsMissing = false)
+            }
+            return fieldValueReader.readIfReady(source, key.name, key.responseKey)
+        }
+
         private fun intrinsicRootNodeId(key: ObjectEngineResult.Key): String? =
             rootNodeId?.takeIf {
                 key.name == "id" && path.segments.isEmpty()
@@ -57,6 +68,8 @@ internal sealed interface LedgerReader {
         override fun canFetch(key: ObjectEngineResult.Key): Boolean = true
 
         override suspend fun read(key: ObjectEngineResult.Key): Nothing = throw error
+
+        override fun readIfReady(key: ObjectEngineResult.Key): Nothing = throw error
     }
 
     companion object {

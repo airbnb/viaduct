@@ -21,6 +21,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Nested
@@ -46,6 +47,70 @@ class MatLedgerImplTest {
     """.trimIndent().asViaductSchema
     private val foo = schema.schema.getObjectType("Foo")!!
     private val bar = schema.schema.getObjectType("Bar")!!
+
+    @Test
+    fun `ready source resolution traverses aliases and list members`(): Unit =
+        runBlocking {
+            val child = ResolvedEngineObjectData(bar, mapOf("x" to "X"))
+            val field = ObjectEngineResult.Key("child", alias = "selected")
+            val ledger = newLedger(Mat.Null)
+            ledger.initialize(
+                KeyTree.build(schema) { field(foo.name, field) { field(bar.name, key("x")) } },
+                ResolvedEngineObjectData(foo, mapOf("child" to listOf(child))),
+            )
+            val path = mkMatPath(foo, MatPath.Segment(bar, field, listOf(0)))
+
+            assertEquals(MatLedger.Source.Resolved(child), ledger.resolveSourceIfReady(path, key("x")))
+        }
+
+    @Test
+    fun `ready source resolution defers pending initial materialization`(): Unit =
+        runBlocking {
+            val gate = CompletableDeferred<Unit>()
+            val data = ResolvedEngineObjectData(foo, mapOf("a" to "A"))
+            val tree = KeyTree.build(schema) { field(foo.name, key("a")) }
+            val ledger = newLedger { _, _ ->
+                gate.await()
+                MatResult(tree, Result.success(data))
+            }
+            val pending = async(start = CoroutineStart.UNDISPATCHED) { ledger.materializeInitial(tree, testParameters()) }
+
+            assertNull(ledger.resolveSourceIfReady(mkMatPath(foo), key("a")))
+            gate.complete(Unit)
+            pending.await()
+            assertEquals(MatLedger.Source.Resolved(data), ledger.resolveSourceIfReady(mkMatPath(foo), key("a")))
+        }
+
+    @Test
+    fun `ready source resolution does not invoke an asynchronous ancestor reader`(): Unit =
+        runBlocking {
+            val calls = AtomicInteger()
+            val child = ResolvedEngineObjectData(bar, mapOf("x" to "X"))
+            val tree = KeyTree.build(schema) { field(foo.name, key("bar")) { field(bar.name, key("x")) } }
+            val reader = MaterializedFieldValueReader { source, name, alias ->
+                calls.incrementAndGet()
+                MaterializedFieldValueReader.Default.read(source, name, alias)
+            }
+            val ledger = MatLedgerImpl(Mat.Null, reader)
+            ledger.initialize(tree, ResolvedEngineObjectData(foo, mapOf("bar" to child)))
+            val path = mkMatPath(foo, mkMatSegment(bar, "bar"))
+
+            assertNull(ledger.resolveSourceIfReady(path, key("x")))
+            assertEquals(0, calls.get())
+            assertEquals(MatLedger.Source.Resolved(child), ledger.resolveSource(path, key("x")))
+            assertEquals(1, calls.get())
+        }
+
+    @Test
+    fun `ready source resolution preserves failed materializations`(): Unit =
+        runBlocking {
+            val failure = IllegalStateException("failed")
+            val tree = KeyTree.build(schema) { field(foo.name, key("a")) }
+            val ledger = newLedger(Mat.Null)
+            ledger.initialize(MatResult(tree, Result.failure(failure)))
+
+            assertSame(failure, assertThrows<IllegalStateException> { ledger.resolveSourceIfReady(mkMatPath(foo), key("a")) })
+        }
 
     @Nested
     inner class Fetch {
@@ -1151,7 +1216,9 @@ class MatLedgerImplTest {
                     b.await()
 
                     // The first result returned b without being asked, and is still uninspected here.
+                    assertNull(ledger.resolveSourceIfReady(mkMatPath(foo), key("b")))
                     assertEquals("B1", ledger.fetchField(mkMatPath(foo), "b"))
+                    assertEquals("B1", (ledger.resolveSourceIfReady(mkMatPath(foo), key("b")) as MatLedger.Source.Resolved).data?.fetch("b"))
                 }
             }
 
