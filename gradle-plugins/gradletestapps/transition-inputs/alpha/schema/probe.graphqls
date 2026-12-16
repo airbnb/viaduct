@@ -1,0 +1,2 @@
+extend type Query { probeKotlin: String @resolver }
+type ProbeTypeKotlin { value: String }

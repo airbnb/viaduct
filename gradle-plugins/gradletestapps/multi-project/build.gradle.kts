@@ -45,6 +45,7 @@ val copyBetaResolverBases = tasks.register<Sync>("copyBetaResolverBases") {
 
 tasks.withType<Test>().configureEach {
     systemProperty("projectBuildDir", layout.buildDirectory.asFile.get().absolutePath)
+    systemProperty("fixtureProbes", providers.gradleProperty("viaductFixtureProbes").getOrElse("false"))
     inputs.dir(copyAlphaResolverBases.map { it.destinationDir }).withPropertyName("alphaResolverBases").withPathSensitivity(PathSensitivity.RELATIVE)
     systemProperty("alphaResolverBasesDir", layout.buildDirectory.dir("fixture-outputs/alpha").get().asFile.absolutePath)
     inputs.dir(copyBetaResolverBases.map { it.destinationDir }).withPropertyName("betaResolverBases").withPathSensitivity(PathSensitivity.RELATIVE)

@@ -38,6 +38,14 @@ val localSchema = tasks.register<GenerateLocalSchema>("generateLocalFixtureSchem
 }
 moduleConventions.schemaSources.srcDir(localSchema.flatMap { it.outputDirectory })
 
+providers.gradleProperty("viaductFixtureTransitionSources").orNull?.let { sources ->
+    kotlin.sourceSets.named("main") { kotlin.srcDir(file(sources).resolve("alpha/kotlin")) }
+    moduleConventions.schemaSources.srcDir(file(sources).resolve("alpha/schema"))
+}
+if (providers.gradleProperty("viaductFixtureInvalidRuntime").isPresent) {
+    dependencies { runtimeOnly("unavailable.example:runtime:1") }
+}
+
 configurations.consumable("fixtureResolverBases") {
     outgoing.artifact(tasks.named<GenerateResolverBasesTask>("generateViaductResolverBases").flatMap { it.outputDirectory })
 }
