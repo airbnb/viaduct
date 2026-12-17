@@ -16,7 +16,7 @@ A multi-tenant Viaduct build uses two kinds of Gradle plugins:
 - **Settings plugins** declare the application project and its tenant-module projects in `settings.gradle.kts`. The Kotlin and Java settings plugins make their language bindings available to the application through `usePlugin(...)`.
 - **Module language plugins** select a language for a tenant module. Apply `com.airbnb.viaduct.module-kotlin-gradle-plugin` for a Kotlin module or `com.airbnb.viaduct.module-java-gradle-plugin` for a Java module. Each module contains SDL and the resolvers that implement it.
 
-An application can also enable an **application extension plugin** in its [settings declaration](#settings-topology). For Foundation Federation, add `id("com.airbnb.viaduct.foundation-federation") apply false` to the settings `plugins` block and `usePlugin("com.airbnb.viaduct.foundation-federation")` to `includeViaductApplication`.
+An application can also enable an **application extension plugin** in its [settings declaration](#settings-topology).
 
 ## Migrating an Existing Build
 

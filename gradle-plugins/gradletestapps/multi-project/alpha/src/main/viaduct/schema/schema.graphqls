@@ -1,10 +1,10 @@
 extend type Query {
   greeting: String @resolver
   secretGreeting: String @tenantLocal @resolver
-  fixtureProduct: FixtureProduct @provides(fields: "name")
+  fixtureProduct: FixtureProduct
 }
 
-type FixtureProduct @fixture(payload: { items: [1, null, ENUM] }) @generatedFixture @key(fields: "id") {
+type FixtureProduct @fixture(payload: { items: [1, null, ENUM] }) @generatedFixture {
   id: ID
-  name: String @external
+  name: String
 }

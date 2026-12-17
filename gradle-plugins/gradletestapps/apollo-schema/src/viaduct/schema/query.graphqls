@@ -1,3 +1,0 @@
-extend type Query @scope(to: ["catalog", "users", "empty"]) {
-  greeting: String
-}
