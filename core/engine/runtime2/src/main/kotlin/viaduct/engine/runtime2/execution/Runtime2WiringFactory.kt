@@ -25,7 +25,6 @@ import java.util.concurrent.CancellationException
 import java.util.concurrent.CompletableFuture
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -189,7 +188,7 @@ private fun EngineResult?.toGraphQLJavaValue(
                 source.requestScope.asCompletableFuture(
                     preferredFailure = this::preferredTerminalFailureOrNull,
                 ) {
-                    this@toGraphQLJavaValue.toGraphQLJavaListOnOwnTask(source, environment, path)
+                    this@toGraphQLJavaValue.toGraphQLJavaListAwaiting(source, environment, path)
                 }
             } else {
                 val ready = if (source.requestScope.isActive) toGraphQLJavaListIfReady(source, environment, path) else null
@@ -286,7 +285,7 @@ private suspend fun EngineResultCell.awaitGraphQLJavaValue(
 
 private data class PendingListElement(val index: Int, val failure: Exception? = null)
 
-private suspend fun ListEngineResult.toGraphQLJavaListOnOwnTask(
+private suspend fun ListEngineResult.toGraphQLJavaListAwaiting(
     source: Runtime2ExecutionSource,
     environment: DataFetchingEnvironment,
     path: ResultPath,
@@ -311,33 +310,15 @@ private suspend fun ListEngineResult.toGraphQLJavaListOnOwnTask(
                     values[index] = get(index).awaitGraphQLJavaValue(source, environment, path.segment(index))
                 }
             }
-            awaitConvertedElements(awaiting)
+            try {
+                awaiting.awaitAll()
+            } catch (failure: Exception) {
+                throw (preferredTerminalFailureOrNull() ?: failure)
+            }
         }
     }
     return values.asList()
 }
-
-private suspend fun ListEngineResult.toGraphQLJavaListAwaiting(
-    source: Runtime2ExecutionSource,
-    environment: DataFetchingEnvironment,
-    path: ResultPath,
-): List<Any?> =
-    coroutineScope {
-        val elements =
-            mapIndexed { index, cell ->
-                async(start = CoroutineStart.UNDISPATCHED) {
-                    cell.awaitGraphQLJavaValue(source, environment, path.segment(index))
-                }
-            }
-        awaitConvertedElements(elements)
-    }
-
-private suspend fun <T> ListEngineResult.awaitConvertedElements(elements: List<Deferred<T>>): List<T> =
-    try {
-        elements.awaitAll()
-    } catch (failure: Exception) {
-        throw (preferredTerminalFailureOrNull() ?: failure)
-    }
 
 private fun Promise<*>.terminalFailureOrNull(): Exception? {
     if (!isCompleted) return null
