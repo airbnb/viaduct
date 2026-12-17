@@ -104,6 +104,8 @@ internal class FieldCheckerTask(
 
     override val executionScope get() = operation
 
+    override val interopParentOccurrence get() = publication.oerOccurrence.takeUnless { it.path.isEmpty() }
+
     override suspend fun interopAncestors() = publication.oerOccurrence.interopAncestors(operation)
 
     companion object {

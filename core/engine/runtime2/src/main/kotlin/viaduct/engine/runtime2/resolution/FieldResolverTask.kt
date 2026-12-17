@@ -127,6 +127,8 @@ internal class FieldResolverTask(
 
     override val executionScope get() = publication.operation
 
+    override val interopParentOccurrence get() = publication.oerOccurrence.takeUnless { it.path.isEmpty() }
+
     override suspend fun interopAncestors(): List<InteropAncestor> = publication.oerOccurrence.interopAncestors(publication.operation)
 
     private val resolutionLogic = FieldResolutionLogic(this)
@@ -414,6 +416,7 @@ internal suspend fun OEROccurrence.interopAncestors(operation: OperationContext)
                 key.fetchGroundedArguments(operation) as Arguments.Resolved,
                 occurrence.producingDemand,
                 occurrence.additionalContextForResolver,
+                occurrence,
             )
         }
 

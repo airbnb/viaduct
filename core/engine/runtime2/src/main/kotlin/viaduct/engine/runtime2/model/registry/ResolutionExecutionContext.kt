@@ -14,7 +14,20 @@ data class InteropAncestor(
     val demand: SelectionForest,
     /** Reserved for Airbnb internal API compatibility; unrelated resolver code must ignore this value. */
     val additionalContextForResolver: Any? = null,
-)
+) {
+    var occurrenceIdentity: Any? = null
+        private set
+
+    constructor(
+        path: List<PathComponent>,
+        arguments: Arguments.Resolved,
+        demand: SelectionForest,
+        additionalContextForResolver: Any?,
+        occurrenceIdentity: Any,
+    ) : this(path, arguments, demand, additionalContextForResolver) {
+        this.occurrenceIdentity = occurrenceIdentity
+    }
+}
 
 /**
  * One Resolution execution scope: the primary execution, or one nested ctx.query()/ctx.mutation() or checker query.
@@ -30,6 +43,10 @@ interface ExecutionScope {
 
 /** Execution capabilities available to one resolver invocation. */
 interface ResolutionExecutionContext {
+    /** Stable identity of the last interop ancestor, when available without reconstructing the ancestry. */
+    val interopParentOccurrence: Any?
+        get() = null
+
     /** Reconstructs integration metadata without retaining GraphQL execution steps. */
     suspend fun interopAncestors(): List<InteropAncestor> = emptyList()
 
