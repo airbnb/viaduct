@@ -4,6 +4,7 @@ package viaduct.tenant.runtime.execution
 
 import io.mockk.every
 import io.mockk.mockk
+import java.util.concurrent.CopyOnWriteArrayList
 import javax.inject.Provider
 import kotlinx.coroutines.future.await
 import kotlinx.coroutines.test.runTest
@@ -49,8 +50,8 @@ import viaduct.tenant.runtime.context.factory.FieldExecutionContextFactory
 import viaduct.tenant.runtime.context.factory.NodeExecutionContextFactory
 
 class BatchResolverMetricsTest {
-    private val batches = mutableListOf<Pair<ResolverMetadata, Int>>()
-    private val dispatches = mutableListOf<Pair<ResolverMetadata, Int>>()
+    private val batches = CopyOnWriteArrayList<Pair<ResolverMetadata, Int>>()
+    private val dispatches = CopyOnWriteArrayList<Pair<ResolverMetadata, Int>>()
     private val executionSchema = createSchemaWithWiring("extend type Query { value: String, user: TestNode } type TestNode implements Node { id: ID!, name: String }")
     private val schema = MockSchema.mk("type TestNode { id: ID }")
     private val context = ContextMocks(myFullSchema = schema).engineExecutionContext
