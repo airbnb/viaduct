@@ -27,7 +27,10 @@ interface NodeResolverExecutor {
     data class Selector(
         val id: String,
         val selections: EngineSelectionSet
-    )
+    ) {
+        // Avoid traversing selection trees; equality still distinguishes selections.
+        override fun hashCode(): Int = id.hashCode()
+    }
 
     val isBatching: Boolean
 
