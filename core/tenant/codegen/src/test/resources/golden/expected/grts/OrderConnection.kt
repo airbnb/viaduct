@@ -59,6 +59,8 @@ class OrderConnection(context: InternalContext, engineObject: EngineObject)
                   fun pageInfo(value: viaduct.api.grts.PageInfo?): Builder = TODO()
 
 
+        final override fun put(name: String, value: Any?): Builder = TODO()
+
         final override fun build(): OrderConnection {
             @Suppress("UNUSED_EXPRESSION")
             ObjectBase.Builder::class

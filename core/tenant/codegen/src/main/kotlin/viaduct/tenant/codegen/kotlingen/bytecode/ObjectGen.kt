@@ -263,6 +263,8 @@ private val objectSTGroup = stTemplate(
               fun <f.escapedName>(value: <f.kotlinType>): Builder = TODO()
             }; separator="\n">
 
+            final override fun put(name: String, value: Any?): Builder = TODO()
+
             final override fun build(): <mdl.className> = TODO()
         }
 
@@ -329,6 +331,8 @@ private val connectionObjectSTGroup = stTemplate(
             <mdl.fields: { f |
               fun <f.escapedName>(value: <f.kotlinType>): Builder = TODO()
             }; separator="\n">
+
+            final override fun put(name: String, value: Any?): Builder = TODO()
 
             final override fun build(): <mdl.className> {
                 @Suppress("UNUSED_EXPRESSION")

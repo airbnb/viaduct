@@ -86,6 +86,8 @@ class Order(context: InternalContext, engineObject: EngineObject)
                   fun buyer(value: viaduct.api.grts.User): Builder = TODO()
 
 
+        final override fun put(name: String, value: Any?): Builder = TODO()
+
         final override fun build(): Order = TODO()
     }
 

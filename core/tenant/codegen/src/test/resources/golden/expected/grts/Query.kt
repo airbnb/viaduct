@@ -168,6 +168,8 @@ class Query(context: InternalContext, engineObject: EngineObject)
                   fun nodes(value: kotlin.collections.List<viaduct.api.grts.Node?>): Builder = TODO()
 
 
+        final override fun put(name: String, value: Any?): Builder = TODO()
+
         final override fun build(): Query = TODO()
     }
 

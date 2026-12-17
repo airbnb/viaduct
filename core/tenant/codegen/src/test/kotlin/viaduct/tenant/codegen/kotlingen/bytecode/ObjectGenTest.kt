@@ -305,4 +305,28 @@ class ObjectGenTest {
         assertFalse(result.contains("ConnectionFieldExecutionContext"))
         assertFalse(result.contains("ConnectionArguments"))
     }
+
+    @Test
+    fun `object Builder put returns its concrete type`() {
+        val result = genObject("type Query { name: String }", "Query").toString()
+
+        assertTrue(result.contains("final override fun put(name: String, value: Any?): Builder"))
+    }
+
+    @Test
+    fun `connection Builder put returns its concrete type`() {
+        val sdl = """
+            directive @connection on OBJECT
+            directive @edge on OBJECT
+            type Query { posts: PostConnection }
+            type Post { title: String }
+            type PostEdge @edge { node: Post cursor: String! }
+            type PageInfo { hasNextPage: Boolean! hasPreviousPage: Boolean! }
+            type PostConnection @connection { edges: [PostEdge!]! pageInfo: PageInfo! }
+        """.trimIndent()
+
+        val result = genObject(sdl, "PostConnection").toString()
+
+        assertTrue(result.contains("final override fun put(name: String, value: Any?): Builder"))
+    }
 }

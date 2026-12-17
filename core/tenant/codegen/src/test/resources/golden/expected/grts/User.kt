@@ -100,6 +100,8 @@ class User(context: InternalContext, engineObject: EngineObject)
                   fun internalState(value: kotlin.Any?): Builder = TODO()
 
 
+        final override fun put(name: String, value: Any?): Builder = TODO()
+
         final override fun build(): User = TODO()
     }
 

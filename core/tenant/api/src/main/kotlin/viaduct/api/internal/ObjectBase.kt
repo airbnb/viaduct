@@ -295,7 +295,7 @@ abstract class ObjectBase(
         /**
          * Dynamic builder function with type check
          */
-        final override fun put(
+        override fun put(
             name: String,
             value: Any?,
         ): Builder<T> {

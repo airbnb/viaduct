@@ -44,6 +44,8 @@ class Mutation(context: InternalContext, engineObject: EngineObject)
                   fun createOrder(value: viaduct.api.grts.Order?): Builder = TODO()
 
 
+        final override fun put(name: String, value: Any?): Builder = TODO()
+
         final override fun build(): Mutation = TODO()
     }
 

@@ -18,6 +18,7 @@ import viaduct.codegen.km.boxingExpression
 import viaduct.codegen.km.castObjectExpression
 import viaduct.codegen.km.checkNotNullParameterExpression
 import viaduct.codegen.utils.JavaIdName
+import viaduct.codegen.utils.Km
 import viaduct.codegen.utils.KmName
 import viaduct.codegen.utils.name
 import viaduct.graphql.schema.ViaductSchema
@@ -68,6 +69,7 @@ private class ObjectBuilderGenV2(
         builderClass.addPrimaryConstructor()
         builderClass.addSecondaryConstructorForToBuilder()
         builderClass.addFieldSetters()
+        builderClass.addPutFun()
         builderClass.addBuildFun()
     }
 
@@ -217,6 +219,28 @@ private class ObjectBuilderGenV2(
                 append("return this;\n")
                 append("}")
             }
+        )
+    }
+
+    private fun CustomClassBuilder.addPutFun(): CustomClassBuilder {
+        val kmFun = KmFunction("put").also {
+            it.visibility = Visibility.PUBLIC
+            it.modality = Modality.FINAL
+            it.returnType = this.kmType
+            it.valueParameters.add(
+                KmValueParameter("name").also { param -> param.type = Km.STRING.asType() }
+            )
+            it.valueParameters.add(
+                KmValueParameter("value").also { param -> param.type = Km.ANY.asNullableType() }
+            )
+        }
+
+        return addFunction(
+            kmFun,
+            body = "{ super.put(\$1, \$2); return this; }",
+            bridgeParameters = setOf(-1),
+            bridgeReturnType = cfg.OBJECT_BASE_BUILDER.asKmName.asType(),
+            additionalBridgeReturnTypes = listOf(KmName("viaduct/api/internal/DynamicOutputValueBuilder").asType()),
         )
     }
 

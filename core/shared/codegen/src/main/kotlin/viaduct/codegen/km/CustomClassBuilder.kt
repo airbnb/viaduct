@@ -201,6 +201,7 @@ class CustomClassBuilder internal constructor(
         bridgeParameters: Set<Int> = emptySet(),
         bridgeReturnType: KmType? = null,
         bridgeBody: String? = null,
+        additionalBridgeReturnTypes: List<KmType> = emptyList(),
     ): CustomClassBuilder {
         functions.add(
             KmFunctionWrapper(
@@ -211,6 +212,7 @@ class CustomClassBuilder internal constructor(
                 bridgeParameters,
                 bridgeReturnType,
                 bridgeBody,
+                additionalBridgeReturnTypes,
             )
         )
         return this

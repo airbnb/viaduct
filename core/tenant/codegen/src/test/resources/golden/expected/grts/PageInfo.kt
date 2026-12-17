@@ -65,6 +65,8 @@ class PageInfo(context: InternalContext, engineObject: EngineObject)
                   fun endCursor(value: kotlin.String?): Builder = TODO()
 
 
+        final override fun put(name: String, value: Any?): Builder = TODO()
+
         final override fun build(): PageInfo = TODO()
     }
 

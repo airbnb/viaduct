@@ -216,7 +216,8 @@ open class KmFunctionWrapper(
     annotations: Set<Pair<KmAnnotation, Boolean>> = emptySet(),
     val bridgeParameters: Set<Int> = emptySet(),
     val bridgeReturnType: KmType? = null,
-    val bridgeBody: String? = null
+    val bridgeBody: String? = null,
+    val additionalBridgeReturnTypes: List<KmType> = emptyList(),
 ) : KmWrapper(annotations) {
     init {
         val invalidBridgeParams =
@@ -237,6 +238,9 @@ open class KmFunctionWrapper(
         }
         require(bridgeReturnType == null || bridgeParameters.contains(-1)) {
             "bridgeReturnType requires return type bridging"
+        }
+        require(additionalBridgeReturnTypes.isEmpty() || bridgeParameters.contains(-1)) {
+            "additionalBridgeReturnTypes requires return type bridging"
         }
         require(bridgeBody == null || bridgeParameters.isNotEmpty()) {
             "bridgeBody requires bridgeParameters"

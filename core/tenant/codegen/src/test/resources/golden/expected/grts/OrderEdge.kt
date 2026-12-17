@@ -51,6 +51,8 @@ class OrderEdge(context: InternalContext, engineObject: EngineObject)
                   fun node(value: viaduct.api.grts.Order?): Builder = TODO()
 
 
+        final override fun put(name: String, value: Any?): Builder = TODO()
+
         final override fun build(): OrderEdge = TODO()
     }
 

@@ -13,6 +13,7 @@ import javassist.bytecode.ParameterAnnotationsAttribute
 import javassist.bytecode.SignatureAttribute
 import javassist.bytecode.annotation.Annotation
 import kotlinx.metadata.ClassKind
+import kotlinx.metadata.KmType
 import kotlinx.metadata.KmValueParameter
 import kotlinx.metadata.Modality
 import kotlinx.metadata.Visibility
@@ -314,6 +315,9 @@ internal fun CtClass.addClassFunctionFromKm(
                 paramTypes,
                 fnWrapper
             )
+            fnWrapper.additionalBridgeReturnTypes.forEach { returnType ->
+                addBridgedClassFunction(ctx, method, paramTypes, fnWrapper, returnType)
+            }
         }
     }
 
@@ -324,7 +328,8 @@ private fun CtClass.addBridgedClassFunction(
     ctx: CtGenContext,
     bridgeTo: CtMethod,
     paramTypes: Array<CtClass>,
-    fnWrapper: KmFunctionWrapper
+    fnWrapper: KmFunctionWrapper,
+    additionalReturnType: KmType? = null,
 ) {
     // Consider a function where only the return type is bridged:
     //   base method:        fun f(): String = ""
@@ -348,7 +353,8 @@ private fun CtClass.addBridgedClassFunction(
 
     val bridgeReturnType =
         if (fnWrapper.bridgeParameters.contains(-1)) {
-            fnWrapper.bridgeReturnType?.let { ctx.getClass(it.javaTypeName) } ?: ctx.getClass(Ct.OBJECT)
+            (additionalReturnType ?: fnWrapper.bridgeReturnType)?.let { ctx.getClass(it.javaTypeName) }
+                ?: ctx.getClass(Ct.OBJECT)
         } else {
             bridgeTo.returnType
         }
