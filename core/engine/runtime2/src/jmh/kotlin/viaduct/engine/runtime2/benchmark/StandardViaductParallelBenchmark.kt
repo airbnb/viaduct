@@ -31,10 +31,6 @@ open class StandardViaductParallelBenchmark {
     var engine: String = "new"
 
     @JvmField
-    @Param("enabled")
-    var nodeCache: String = "enabled"
-
-    @JvmField
     @Param("deferred")
     var cycleChecker: String = "deferred"
 
@@ -49,7 +45,6 @@ open class StandardViaductParallelBenchmark {
     fun prepare() {
         support = StandardViaductBenchmarkSupport(
             BenchmarkEngine.valueOf(engine.uppercase(Locale.ROOT)),
-            nodeCache = BenchmarkNodeCache.parse(nodeCache),
             cycleChecker = BenchmarkCycleChecker.parse(cycleChecker),
             resolverWork = BenchmarkResolverWork.parse(resolverWork),
         )

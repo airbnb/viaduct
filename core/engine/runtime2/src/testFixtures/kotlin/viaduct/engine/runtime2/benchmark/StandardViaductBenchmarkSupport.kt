@@ -43,16 +43,6 @@ enum class BenchmarkEngine {
     NEW,
 }
 
-enum class BenchmarkNodeCache(val enabled: Boolean) {
-    ENABLED(true),
-    DISABLED(false),
-    ;
-
-    companion object {
-        fun parse(value: String): BenchmarkNodeCache = valueOf(value.replace('-', '_').uppercase(Locale.ROOT))
-    }
-}
-
 enum class BenchmarkCycleChecker {
     DEFERRED,
     NOP,
@@ -73,7 +63,6 @@ class StandardViaductBenchmarkSupport(
     engine: BenchmarkEngine,
     loader: ClassLoader = StandardViaductBenchmarkSupport::class.java.classLoader,
     callbackCounts: BenchmarkCallbackCounts? = null,
-    nodeCache: BenchmarkNodeCache = BenchmarkNodeCache.ENABLED,
     cycleChecker: BenchmarkCycleChecker = BenchmarkCycleChecker.DEFERRED,
     resolverWork: BenchmarkResolverWork = BenchmarkResolverWork.NONE,
 ) {
@@ -99,7 +88,6 @@ class StandardViaductBenchmarkSupport(
             .withCheckerExecutorFactory(MockCheckerExecutorFactory(module.checkerExecutors, module.typeCheckerExecutors))
             .withSchemaConfiguration(SchemaConfiguration.fromSchema(module.fullSchema))
             .withDocumentProviderFactory(documents)
-            .withNodeResolverCaching(nodeCache.enabled)
             .withInstrumentation(
                 if (engine == BenchmarkEngine.NEW) {
                     object : SimplePerformantInstrumentation() {
@@ -120,7 +108,7 @@ class StandardViaductBenchmarkSupport(
             })
             .build()
         val responses = operations.map { operation -> execute(ExecutionInput.create(operationText = operation)).toSpecification() }
-        validateBenchmarkResponses("$engine nodeCache=$nodeCache cycleChecker=$cycleChecker resolverWork=$resolverWork preparation", responses)
+        validateBenchmarkResponses("$engine cycleChecker=$cycleChecker resolverWork=$resolverWork preparation", responses)
         adapter.freeze()
         documents.freeze()
         println(

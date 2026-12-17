@@ -7,8 +7,6 @@ import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
-import org.junit.jupiter.params.ParameterizedTest
-import org.junit.jupiter.params.provider.ValueSource
 import viaduct.engine.api.Caller
 import viaduct.engine.api.EngineExecutionContext
 import viaduct.engine.api.ResolverMetadata
@@ -36,10 +34,25 @@ class NodeDataLoaderTest {
     )
     private val selectionSetFactory = EngineSelectionSetFactoryImpl(schema)
 
+    @Test
+    fun `loader with caching disabled resolves every load`() =
+        runTest {
+            var calls = 0
+            val objectType = schema.schema.getObjectType("Test")
+            val resolver = MockNodeUnbatchedResolverExecutor(typeName = "Test") { id, _, _ ->
+                calls++
+                createEngineObjectData(objectType, mapOf("id" to id))
+            }
+            val context = mockk<EngineExecutionContext>()
+            val selector = NodeResolverExecutor.Selector(id1, selectionSetFactory.engineSelectionSet("Test", "id", emptyMap()))
+            val loader = NodeDataLoader(resolver, SelectiveNodeReuse.COVERING, cachingEnabled = false)
+            repeat(2) { loader.loadByKey(selector, context).getOrThrow() }
+            assertEquals(2, calls)
+        }
+
     @Suppress("DEPRECATION")
-    @ParameterizedTest
-    @ValueSource(booleans = [true, false])
-    fun `cache policy survives context copies and shadow forks`(cachingEnabled: Boolean) =
+    @Test
+    fun `node cache survives context copies and is fresh in shadow forks`() =
         runTest {
             var calls = 0
             val objectType = schema.schema.getObjectType("Test")
@@ -57,17 +70,16 @@ class NodeDataLoaderTest {
                 globalIDCodec = mocks.globalIDCodec,
                 meterRegistry = null,
                 materializedFieldValueReader = viaduct.engine.api.spi.MaterializedFieldValueReader.Default,
-                nodeResolverCachingEnabled = cachingEnabled,
             )
             val context = factory.create(schema, null) as EngineExecutionContextImpl
             val selector = NodeResolverExecutor.Selector(id1, selectionSetFactory.engineSelectionSet("Test", "id", emptyMap()))
             val copied = context.copy()
             context.nodeDataLoader(resolver).loadByKey(selector, context).getOrThrow()
             copied.nodeDataLoader(resolver).loadByKey(selector, copied).getOrThrow()
-            assertEquals(if (cachingEnabled) 1 else 2, calls)
+            assertEquals(1, calls)
             val shadow = copied.forkForShadowExecution()
             repeat(2) { shadow.nodeDataLoader(resolver).loadByKey(selector, shadow).getOrThrow() }
-            assertEquals(if (cachingEnabled) 2 else 4, calls)
+            assertEquals(2, calls)
         }
 
     @Test

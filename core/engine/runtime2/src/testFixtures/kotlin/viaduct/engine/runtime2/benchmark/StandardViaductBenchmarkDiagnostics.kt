@@ -28,14 +28,13 @@ import viaduct.engine.runtime.execution.ExecutionParameters
 object StandardViaductBenchmarkDiagnostics {
     @JvmStatic
     fun main(args: Array<String>) {
-        require(args.size in 1..3) { "Expected output directory, optional engine (old or new), and node cache (enabled or disabled)" }
+        require(args.size in 1..2) { "Expected output directory and optional engine (old or new)" }
         val destination = Path.of(args[0]).toAbsolutePath()
         val engine = BenchmarkEngine.valueOf(args.getOrElse(1) { "new" }.uppercase(Locale.ROOT))
-        val nodeCache = BenchmarkNodeCache.parse(args.getOrElse(2) { "enabled" })
         Files.createDirectories(destination)
         val mapper = ObjectMapper()
         val counts = BenchmarkCallbackCounts()
-        val support = StandardViaductBenchmarkSupport(engine, callbackCounts = counts, nodeCache = nodeCache)
+        val support = StandardViaductBenchmarkSupport(engine, callbackCounts = counts)
         val invocationRows = mutableListOf<Map<String, Any>>()
         val checkerRows = mutableListOf<Map<String, Any>>()
         val rows = support.operations.mapIndexed { index, operation ->
@@ -67,7 +66,7 @@ object StandardViaductBenchmarkDiagnostics {
             )
         }
         val writer = mapper.writerWithDefaultPrettyPrinter()
-        writer.writeValue(destination.resolve("workload.json").toFile(), mapOf("engine" to engine.name, "nodeCache" to nodeCache.name, "summary" to summary, "queries" to rows))
+        writer.writeValue(destination.resolve("workload.json").toFile(), mapOf("engine" to engine.name, "summary" to summary, "queries" to rows))
         writer.writeValue(destination.resolve("field-resolver-calls.json").toFile(), invocationRows)
         writer.writeValue(destination.resolve("checker-calls.json").toFile(), checkerRows)
         val medianIndex = rows.sortedBy { it.getValue("queryBytes") }[rows.size / 2].getValue("index")

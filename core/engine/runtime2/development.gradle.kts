@@ -97,8 +97,6 @@ val resolverBenchmarkLoopCount =
     providers.gradleProperty("resolverBenchmarkLoopCount").orElse("1")
 val standardViaductBenchmarkEngine =
     providers.gradleProperty("standardViaductBenchmarkEngine").orElse("old,new")
-val standardViaductNodeCache =
-    providers.gradleProperty("standardViaductNodeCache").orElse("enabled")
 val standardViaductCycleChecker =
     providers.gradleProperty("standardViaductCycleChecker").orElse("deferred")
 val standardViaductStrictValidation =
@@ -268,7 +266,6 @@ tasks.register<JavaExec>("standardViaductBenchmark") {
     description = "Compares both engines through StandardViaduct over the fixed 100-query corpus."
     configureBenchmark()
     inputs.property("engine", standardViaductBenchmarkEngine)
-    inputs.property("nodeCache", standardViaductNodeCache)
     inputs.property("cycleChecker", standardViaductCycleChecker)
     inputs.property("strictValidation", standardViaductStrictValidation.orElse(true))
     inputs.property("loopCount", resolverBenchmarkLoopCount)
@@ -279,8 +276,6 @@ tasks.register<JavaExec>("standardViaductBenchmark") {
                 "viaduct\\.engine\\.runtime2\\.benchmark\\.StandardViaductBenchmark\\.execute",
                 "-p",
                 "engine=${standardViaductBenchmarkEngine.get()}",
-                "-p",
-                "nodeCache=${standardViaductNodeCache.get()}",
                 "-p",
                 "cycleChecker=${standardViaductCycleChecker.get()}",
                 "-p",
@@ -305,7 +300,6 @@ fun registerStandardViaductParallelTask(
         val engine = providers.gradleProperty("standardViaductBenchmarkEngine").orElse("new")
         inputs.property("benchmarkClientCount", benchmarkClientCount)
         inputs.property("engine", engine)
-        inputs.property("nodeCache", "enabled")
         inputs.property("cycleChecker", "deferred")
         inputs.property("strictValidation", true)
         doFirst {
@@ -325,8 +319,6 @@ fun registerStandardViaductParallelTask(
                     benchmarkClientCount.get().toString(),
                     "-p",
                     "engine=${engine.get()}",
-                    "-p",
-                    "nodeCache=enabled",
                     "-p",
                     "cycleChecker=deferred",
                 ) + profileArguments,
@@ -348,7 +340,7 @@ tasks.register<JavaExec>("standardViaductWorkloadReport") {
     mainClass.set("viaduct.engine.runtime2.benchmark.StandardViaductBenchmarkDiagnostics")
     systemProperty("standardViaductStrictValidation", standardViaductStrictValidation.orElse(false).get())
     outputs.upToDateWhen { false }
-    doFirst { args = listOf(standardViaductWorkloadOutput.get().absolutePath, standardViaductWorkloadEngine.get(), standardViaductNodeCache.get()) }
+    doFirst { args = listOf(standardViaductWorkloadOutput.get().absolutePath, standardViaductWorkloadEngine.get()) }
 }
 
 tasks.register<JavaExec>("standardViaductProfile") {
@@ -365,8 +357,6 @@ tasks.register<JavaExec>("standardViaductProfile") {
                 "viaduct\\.engine\\.runtime2\\.benchmark\\.StandardViaductBenchmark\\.execute",
                 "-p",
                 "engine=new",
-                "-p",
-                "nodeCache=${standardViaductNodeCache.get()}",
                 "-p",
                 "cycleChecker=${standardViaductCycleChecker.get()}",
                 "-p",

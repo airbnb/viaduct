@@ -291,22 +291,19 @@ class StandardViaductBenchmarkTest {
         val nop = StandardViaductBenchmarkSupport(BenchmarkEngine.NEW, loader, cycleChecker = BenchmarkCycleChecker.NOP)
         validateBenchmarkResponses("NOP cycle checker response comparison", new.querySources.indices.map { nop.executeQuery(it).toSpecification() }, expected)
         assertEquals(new.operations, nop.operations)
-        BenchmarkNodeCache.entries.forEach { nodeCache ->
-            val counts = BenchmarkCallbackCounts()
-            val old = StandardViaductBenchmarkSupport(BenchmarkEngine.OLD, loader, counts, nodeCache)
-            assertEquals(100, old.querySources.size)
-            assertEquals(old.operations, new.operations)
-            var repeats = 0
-            val responses = old.querySources.indices.map { index ->
-                counts.reset()
-                val result = old.executeQuery(index)
-                repeats += counts.snapshot().getValue("repeatedNodeResolverCallbacks")
-                result.toSpecification()
-            }
-            if (nodeCache.enabled) assertEquals(0, repeats) else assertTrue(repeats > 0)
-            validateBenchmarkResponses("nodeCache=$nodeCache response comparison", responses, expected)
-            println("StandardViaduct nodeCache=$nodeCache repeated node calls: $repeats")
+        val counts = BenchmarkCallbackCounts()
+        val old = StandardViaductBenchmarkSupport(BenchmarkEngine.OLD, loader, counts)
+        assertEquals(100, old.querySources.size)
+        assertEquals(old.operations, new.operations)
+        var repeats = 0
+        val responses = old.querySources.indices.map { index ->
+            counts.reset()
+            val result = old.executeQuery(index)
+            repeats += counts.snapshot().getValue("repeatedNodeResolverCallbacks")
+            result.toSpecification()
         }
+        assertEquals(0, repeats)
+        validateBenchmarkResponses("old engine response comparison", responses, expected)
     }
 
     @Test

@@ -64,7 +64,6 @@ class EngineExecutionContextFactory(
     fieldSelectivityProvider: FieldSelectivityProvider = FieldSelectivityProvider.Never,
     private val resolverErrorReporter: ErrorReporter = ErrorReporter.NOOP,
     private val materializedFieldValueReader: MaterializedFieldValueReader,
-    private val nodeResolverCachingEnabled: Boolean = true,
 ) {
     // Constructing this is expensive, so do it just once per schema-version
     private val engineSelectionSetFactory: EngineSelectionSet.Factory = EngineSelectionSetFactoryImpl(fullSchema)
@@ -102,7 +101,6 @@ class EngineExecutionContextFactory(
             ownedSelectionProjector,
             materializedFieldValueReader,
             incrementalExecutionEnabled = incrementalExecution && engine.supportsIncrementalExecution,
-            nodeResolverCachingEnabled = nodeResolverCachingEnabled,
         )
     }
 }
@@ -155,7 +153,6 @@ class EngineExecutionContextImpl internal constructor(
     internal val matBatchDepth: Int = 0,
     internal val currentResolver: Caller? = null,
     val incrementalExecutionEnabled: Boolean = false,
-    private val nodeResolverCachingEnabled: Boolean = true,
 ) : Runtime1EngineExecutionContext,
     DispatcherExecutionContext {
     public override val impl: EngineExecutionContextImpl get() = this
@@ -349,7 +346,7 @@ class EngineExecutionContextImpl internal constructor(
      */
     override fun nodeDataLoader(resolver: NodeResolverExecutor): NodeDataLoader =
         nodeDataLoaders.computeIfAbsent(resolver.typeName) {
-            NodeDataLoader(resolver, SelectiveNodeReuse.COVERING, cachingEnabled = nodeResolverCachingEnabled, dispatchStrategy = RuntimeDispatchStrategy)
+            NodeDataLoader(resolver, SelectiveNodeReuse.COVERING, dispatchStrategy = RuntimeDispatchStrategy)
         }
 
     /**
@@ -405,7 +402,6 @@ class EngineExecutionContextImpl internal constructor(
             matBatchDepth = matBatchDepth ?: this.matBatchDepth,
             currentResolver = currentResolver,
             incrementalExecutionEnabled = this.incrementalExecutionEnabled,
-            nodeResolverCachingEnabled = this.nodeResolverCachingEnabled,
         )
     }
 
@@ -433,7 +429,6 @@ class EngineExecutionContextImpl internal constructor(
             materializedFieldValueReader = materializedFieldValueReader,
             matBatchDepth = 0,
             incrementalExecutionEnabled = incrementalExecutionEnabled,
-            nodeResolverCachingEnabled = nodeResolverCachingEnabled,
         )
 }
 

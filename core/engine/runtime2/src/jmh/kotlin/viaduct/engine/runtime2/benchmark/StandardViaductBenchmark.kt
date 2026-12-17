@@ -41,10 +41,6 @@ open class StandardViaductBenchmark {
     var loopCount: Int = 1
 
     @JvmField
-    @Param("enabled")
-    var nodeCache: String = "enabled"
-
-    @JvmField
     @Param("deferred")
     var cycleChecker: String = "deferred"
 
@@ -60,7 +56,6 @@ open class StandardViaductBenchmark {
         val selectedEngine = BenchmarkEngine.valueOf(engine.uppercase(Locale.ROOT))
         support = StandardViaductBenchmarkSupport(
             selectedEngine,
-            nodeCache = BenchmarkNodeCache.parse(nodeCache),
             cycleChecker = BenchmarkCycleChecker.parse(cycleChecker),
             resolverWork = BenchmarkResolverWork.parse(resolverWork),
         )
@@ -75,7 +70,7 @@ open class StandardViaductBenchmark {
         destination.parent?.let(Files::createDirectories)
         Files.deleteIfExists(destination)
         profileRecording = Recording(Configuration.getConfiguration("profile")).apply {
-            name = "standard-viaduct-$engine-$nodeCache-$cycleChecker-$resolverWork"
+            name = "standard-viaduct-$engine-$cycleChecker-$resolverWork"
             setDestination(destination)
             start()
         }

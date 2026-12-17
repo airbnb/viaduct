@@ -51,7 +51,6 @@ data class EngineConfiguration(
     val globalIDCodec: GlobalIDCodec = GlobalIDCodecDefault,
     val tenantNameResolver: TenantNameResolver = TenantNameResolver(),
     val materializedFieldValueReader: MaterializedFieldValueReader = MaterializedFieldValueReader.Default,
-    val nodeResolverCachingEnabled: Boolean = true,
     /** Airbnb-only Engine2 registry hook; defaults to adapting tenant dispatchers and is ignored by Engine1. */
     @Deprecated("Airbnb use only")
     val engine2ResolverRegistryFactory: Engine2ResolverRegistryFactory = DispatcherResolverRegistryFactory,
