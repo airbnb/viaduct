@@ -38,6 +38,12 @@ import viaduct.service.runtime.StandardViaduct
 
 const val BENCHMARK_RESOURCE_PREFIX = "viaduct/engine/runtime2/benchmark/engine-comparison/"
 
+/** Pinned corpus entry with the most field-resolver calls; see "Pinned Corpus Queries" in impldocs/testing/performance.md before changing it. */
+const val LARGE_QUERY_INDEX = 70
+
+/** Pinned corpus entry with exactly one field-resolver call; see "Pinned Corpus Queries" in impldocs/testing/performance.md before changing it. */
+const val TINY_QUERY_INDEX = 35
+
 enum class BenchmarkEngine {
     OLD,
     NEW,

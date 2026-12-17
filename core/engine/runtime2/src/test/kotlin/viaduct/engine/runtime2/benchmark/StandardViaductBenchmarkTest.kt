@@ -16,6 +16,7 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.util.Locale
 import java.util.concurrent.CompletableFuture
+import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -48,6 +49,8 @@ import viaduct.service.api.SchemaId
 import viaduct.service.api.spi.FlagManager
 import viaduct.service.runtime.SchemaConfiguration
 import viaduct.service.runtime.StandardViaduct
+
+private const val PINNED_QUERY_DOC = "keep the entry's intent or move the benchmark and this test to another index, per Pinned Corpus Queries in impldocs/testing/performance.md"
 
 class StandardViaductBenchmarkTest {
     private val loader = object : ClassLoader(StandardViaductBenchmarkTest::class.java.classLoader) {
@@ -162,8 +165,8 @@ class StandardViaductBenchmarkTest {
             fields += metrics.getValue("queryFields")
             aliases += metrics.getValue("queryAliases")
         }
-        assertEquals(26252, fields)
-        assertEquals(5672, aliases)
+        assertEquals(25997, fields)
+        assertEquals(5619, aliases)
     }
 
     @Test
@@ -304,6 +307,55 @@ class StandardViaductBenchmarkTest {
         }
         assertEquals(0, repeats)
         validateBenchmarkResponses("old engine response comparison", responses, expected)
+    }
+
+    @Test
+    fun `the large query returns data and has the most field resolver calls in both engines`() {
+        BenchmarkEngine.entries.forEach { engine ->
+            val pin = "$engine: corpus query $LARGE_QUERY_INDEX is pinned by LargeQueryParallelBenchmark; $PINNED_QUERY_DOC"
+            val counts = BenchmarkCallbackCounts()
+            val benchmark = StandardViaductBenchmarkSupport(engine, loader, counts)
+            val calls = benchmark.operations.indices.map { index ->
+                counts.reset()
+                val result = benchmark.executeQuery(index)
+                if (index == LARGE_QUERY_INDEX) {
+                    assertEquals(emptyList<Any>(), result.errors, pin)
+                    assertTrue(StandardViaductBenchmarkDiagnostics.responseMetrics(result.getData()).getValue("responseLeaves") > 300, pin)
+                }
+                counts.fields.get()
+            }
+            assertEquals(calls.max(), calls[LARGE_QUERY_INDEX], pin)
+            assertEquals(1, calls.count { it == calls.max() }, pin)
+        }
+    }
+
+    @Test
+    fun `the tiny query selects two fields with one field resolver call in both engines`() {
+        BenchmarkEngine.entries.forEach { engine ->
+            val pin = "$engine: corpus query $TINY_QUERY_INDEX is pinned by TinyQueryParallelBenchmark; $PINNED_QUERY_DOC"
+            val counts = BenchmarkCallbackCounts()
+            val workCalls = ConcurrentLinkedQueue<String>()
+            val benchmark = StandardViaductBenchmarkSupport(engine, loader, counts, resolverWork = BenchmarkResolverWork.recording { resolverId, _, _ -> workCalls += resolverId })
+            counts.reset()
+            val result = benchmark.executeQuery(TINY_QUERY_INDEX)
+            assertEquals(emptyList<Any>(), result.errors, pin)
+            val data = requireNotNull(result.getData())
+            assertEquals(setOf("query0"), data.keys, pin)
+            assertEquals(setOf("common"), (data.getValue("query0") as Map<*, *>).keys, pin)
+            assertEquals(1, counts.fields.get(), pin)
+            assertEquals(0, counts.nodes.get(), pin)
+            assertEquals(listOf("field:Query.query0"), workCalls.toList(), pin)
+        }
+    }
+
+    @Test
+    fun `only pinned corpus queries carry pin notes and each names its benchmark`() {
+        val sources = ResolverBenchmarkQueryCorpus.load(BENCHMARK_RESOURCE_PREFIX + "queries.json", loader).querySources
+        val pinned = mapOf(LARGE_QUERY_INDEX to "LargeQueryParallelBenchmark", TINY_QUERY_INDEX to "TinyQueryParallelBenchmark")
+        assertEquals(pinned.keys, sources.indices.filter { "# Pinned by " in sources[it] }.toSet(), PINNED_QUERY_DOC)
+        pinned.forEach { (index, benchmark) ->
+            assertTrue(sources[index].startsWith("# Pinned by $benchmark ("), "Corpus query $index: $PINNED_QUERY_DOC")
+        }
     }
 
     @Test

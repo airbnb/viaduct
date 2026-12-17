@@ -151,7 +151,7 @@ To profile only the Resolution measured body, run `./gradlew :core:engine:runtim
 
 ## StandardViaduct Engine Comparison
 
-`standardViaductBenchmark` executes a separate workload through `StandardViaduct`, stored under `src/jmh/resources/viaduct/engine/runtime2/benchmark/engine-comparison` and adapted from the overhead benchmark's ordered 100-query corpus. Unrelated object fields have globally distinct names (`ObjectN_fieldM`, `ObjectN_hash`); interface-shared `common`, Node `id`, and built-in fields retain their names. Schema metadata, resolver coordinates, output recipes, required selections and provider paths use the same renames. Three argument conflicts on `common`, at query indices 0, 18 and 43, have explicit aliases. All 100 operations validate, preserving all 26,252 field occurrences and every original explicit alias, argument, type condition and repeated selection; aliases rise from 5,669 to 5,672. The operation wrapper preserves stored response keys, allowing compatible repeats to merge. The original tuning corpus and generator replay coordinates are preserved. Earlier timings used blanket aliasing and should not be compared directly with this workload.
+`standardViaductBenchmark` executes a separate workload through `StandardViaduct`, stored under `src/jmh/resources/viaduct/engine/runtime2/benchmark/engine-comparison` and adapted from the overhead benchmark's ordered 100-query corpus. Unrelated object fields have globally distinct names (`ObjectN_fieldM`, `ObjectN_hash`); interface-shared `common`, Node `id`, and built-in fields retain their names. Schema metadata, resolver coordinates, output recipes, required selections and provider paths use the same renames. Three argument conflicts on `common`, at query indices 0, 18 and 43, have explicit aliases. All 100 operations validate. Query 35 is the tiny query described under [Pinned Corpus Queries](#pinned-corpus-queries); the other 99 preserve every original field occurrence, explicit alias, argument, type condition and repeated selection. The corpus has 25,997 field occurrences and 5,619 aliases. The operation wrapper preserves stored response keys, allowing compatible repeats to merge. The original tuning corpus and generator replay coordinates are preserved. Earlier timings used blanket aliasing and should not be compared directly with this workload.
 
 Both engines use the same schema, prepared output recipes, resolver object and Query fragments, variable sources, and comparison-specific China-active checker inputs. Identifier fields used by checker RSSes have no field checker. Every field selected by those RSSes and every object type reached through them is unchecked; checker root types retain their client-facing type checkers. Each privacy Query lookup in a checker slot uses its own numbered `benchmarkPrivacyXYZ` field, preventing reuse across distinct checker slots. China lookup fields retain their existing argument-dependent behavior. These adaptations apply only to the engine-comparison harness; the tuning harness retains its original checker fixture. Synthetic resolver-output errors become nulls for nullable types or deterministic valid values for non-null types; ordinary output recipes remain unchanged. The JMH `engine` parameter selects `old` (`core/engine/runtime`) or `new` (`core/engine/runtime2`) by setting `ENGINE2_ENABLED` at service construction.
 
@@ -196,6 +196,34 @@ The untimed report also counts stored-fragment versus wrapped-operation aliases.
 The task defaults to the new engine, eight clients, one thirty-second warmup and three thirty-second measured iterations in one fork: two minutes plus trial preparation and JVM startup. The 100 queries are the repeated corpus, not a request quota. JMH reports aggregate completed requests/second across clients. Each client starts its next request after the previous one finishes; these closed-loop arrivals slow down when responses slow down. Average request latency in milliseconds is approximately `1000 * client count / throughput` in steady state when time between requests is negligible. The benchmark does not collect individual request latencies or percentiles.
 
 The parallel Gradle interface exposes engine, client count, coroutine worker count and JVM processor count. It fixes `cycleChecker=deferred` and strict preparation validation; the sequential checker/validation Gradle overrides do not apply to this task. Use direct JMH invocation for diagnostic workload controls, measurement settings, heap changes and additional profilers. Per-request worker limits are not implemented by this fixture.
+
+### Tiny-Query Throughput
+
+`TinyQueryParallelBenchmark` measures request throughput when every client repeats corpus query 35 (`TINY_QUERY_INDEX`): `query0 { common }`, two fields served by a single field-resolver call (`Query.query0`). `Query.query0` and `Object0` have no checker policies, and `Object0.common` is the type's checker-identifier field, so its checkers add no resolver calls; each engine invokes one field checker and one type checker. With `resolverWork=none` a request costs the engine's fixed per-request overhead. With `simulated`, the single call performs the corpus sample for `Query.query0`, which is fixed because the resolver has no arguments: 5.1 ms CPU, 11.4 ms suspended and 4.6 ms CPU, 21.2 ms in total, with 54% suspended. The closed loop then caps throughput near `client count / 0.0212` requests/second. It reuses the corpus fixture and its `engine`, `cycleChecker` and `resolverWork` parameters; the default runs both engines with and without work. It has no Gradle task; run it through the Bazel JMH launcher.
+
+```shell
+bazel run //projects/viaduct/oss/core/engine/runtime2/src/jmh/kotlin/viaduct/engine/runtime2/benchmark:benchmark -- 'viaduct\.engine\.runtime2\.benchmark\.TinyQueryParallelBenchmark\.execute' -t 8
+bazel run //projects/viaduct/oss/core/engine/runtime2/src/jmh/kotlin/viaduct/engine/runtime2/benchmark:benchmark -- 'viaduct\.engine\.runtime2\.benchmark\.TinyQueryParallelBenchmark\.execute' -t 8 -p engine=new -p resolverWork=simulated
+```
+
+### Large-Query Throughput
+
+`LargeQueryParallelBenchmark` is the large-query counterpart of the tiny-query benchmark. Every client repeats corpus query 70 (`LARGE_QUERY_INDEX`), the query with the most field-resolver calls in both engines: 185 in the old engine and 337 in the new one, against corpus medians of 102 and 172. It reuses the corpus fixture and its `engine`, `cycleChecker` and `resolverWork` parameters, defaulting to `resolverWork=none`. It has no Gradle task; run it through the Bazel JMH launcher.
+
+```shell
+bazel run //projects/viaduct/oss/core/engine/runtime2/src/jmh/kotlin/viaduct/engine/runtime2/benchmark:benchmark -- 'viaduct\.engine\.runtime2\.benchmark\.LargeQueryParallelBenchmark\.execute' -t 8
+```
+
+### Pinned Corpus Queries
+
+The tiny-query and large-query benchmarks select StandardViaduct corpus entries by index, so those entries carry an intent beyond their place in the corpus:
+
+| Index | Constant | Benchmark | Intent |
+| --- | --- | --- | --- |
+| 35 | `TINY_QUERY_INDEX` | `TinyQueryParallelBenchmark` | Two fields with exactly one field-resolver call and no node-resolver calls in both engines |
+| 70 | `LARGE_QUERY_INDEX` | `LargeQueryParallelBenchmark` | The single corpus query with the most field-resolver calls in both engines |
+
+Each pinned entry in `engine-comparison/queries.json` begins with a GraphQL `# Pinned by ...` comment naming its benchmark and intent; the operation wrapper drops comments, so they never reach the engine. `StandardViaductBenchmarkTest` checks that only these entries carry pin notes and that each entry still meets its intent, and its failure messages point here. Before editing, replacing or reordering a pinned entry, or changing the corpus schema, registry, checker fixture or resolver-work profile in a way that changes its call counts, either keep the entry's intent or move the benchmark to another index that meets it: update the constant in `StandardViaductBenchmarkSupport.kt`, move the pin note, update the pin test and this table, and record the change in the performance history, because results before and after are not comparable. Adding a pinned benchmark follows the same steps: choose an entry whose replacement or reuse does not disturb another pin, prefer replacing a small entry so the corpus workload changes little, and update the corpus totals above.
 
 ### Parallel JFR Profile
 
