@@ -1,9 +1,11 @@
 package viaduct.engine.runtime2.contract
 
 import kotlin.test.assertEquals
+import viaduct.engine.api.CheckerResultContext
 import viaduct.engine.runtime2.correctresolution.CorrectnessResolverObserver
 import viaduct.engine.runtime2.model.EngineInputData
 import viaduct.engine.runtime2.model.EngineResult
+import viaduct.engine.runtime2.model.EngineResultIsPending
 import viaduct.engine.runtime2.model.ErrorEngineResult
 import viaduct.engine.runtime2.model.ListEngineResult
 import viaduct.engine.runtime2.model.MaterializeSelectionForest
@@ -11,6 +13,7 @@ import viaduct.engine.runtime2.model.ObjectEngineResult
 import viaduct.engine.runtime2.model.PathComponent
 import viaduct.engine.runtime2.model.ResolverOccurrenceId
 import viaduct.engine.runtime2.model.VariableBinding
+import viaduct.engine.runtime2.model.materializeCheckedValue
 import viaduct.engine.runtime2.model.outputType
 import viaduct.engine.runtime2.model.registry.FieldValueResolver
 import viaduct.engine.runtime2.model.registry.InstantiatedFieldPathDefinition
@@ -170,7 +173,12 @@ private fun ObjectEngineResult.readCompletedProvider(
         val key =
             current.findStoredKey(operation, specialized)
                 ?: error("Completed provider key is absent from result: $specialized")
-        val value = current.getCell(key).get()
+        // Resolver variables read their sources through access checks, so a denied source binds an error.
+        val attempt = current.getCell(key).materializeCheckedValue { error -> error.isErrorForResolver(CheckerResultContext(selection.fieldDirectives)) }
+        check(attempt !== EngineResultIsPending) { "Completed provider cell $key is still pending" }
+        // Bazel's Kotlin needs this cast; the Gradle build's Kotlin infers it.
+        @Suppress("USELESS_CAST")
+        val value = attempt as EngineResult?
         if (value == null) return VariableBinding.of(null)
         if (value is ErrorEngineResult) return VariableBinding.Error
         if (index == responsePath.lastIndex) {

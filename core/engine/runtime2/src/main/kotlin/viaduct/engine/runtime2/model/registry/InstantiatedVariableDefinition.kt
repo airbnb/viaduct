@@ -2,7 +2,9 @@ package viaduct.engine.runtime2.model.registry
 
 import viaduct.engine.runtime2.model.Arguments
 import viaduct.engine.runtime2.model.InclusionCondition
+import viaduct.engine.runtime2.model.MaterializeSelectionForest
 import viaduct.engine.runtime2.model.ObjectEngineResult
+import viaduct.engine.runtime2.model.materializeSelectionForestOf
 
 /**
  * One variable instance and its occurrence-specific provider path.
@@ -43,11 +45,15 @@ sealed interface InstantiatedFieldPathElement {
     val key: ObjectEngineResult.Key
     val inclusionCondition: InclusionCondition
 
+    /** This step's occurrences in the defining fragment; their directives govern checked reads. */
+    val sourceSelections: MaterializeSelectionForest
+
     companion object {
         fun of(
             key: ObjectEngineResult.Key,
             inclusionCondition: InclusionCondition,
-        ): InstantiatedFieldPathElement = InstantiatedFieldPathElementImpl(key, inclusionCondition)
+            sourceSelections: MaterializeSelectionForest = materializeSelectionForestOf(),
+        ): InstantiatedFieldPathElement = InstantiatedFieldPathElementImpl(key, inclusionCondition, sourceSelections)
     }
 }
 
@@ -84,6 +90,7 @@ private class InstantiatedFieldPathDefinitionImpl(
 private class InstantiatedFieldPathElementImpl(
     override val key: ObjectEngineResult.Key,
     override val inclusionCondition: InclusionCondition,
+    override val sourceSelections: MaterializeSelectionForest,
 ) : InstantiatedFieldPathElement
 
 private data class VariableInstanceDefinitionImpl(

@@ -9,6 +9,9 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
+import viaduct.engine.api.CheckerResult
+import viaduct.engine.api.CheckerResultContext
+import viaduct.engine.api.EngineExecutionContext
 import viaduct.engine.api.EngineObjectData
 import viaduct.engine.api.FromArgumentVariable
 import viaduct.engine.api.FromObjectFieldVariable
@@ -25,11 +28,111 @@ import viaduct.engine.api.mocks.createEngineObjectData
 import viaduct.engine.api.mocks.fetchAs
 import viaduct.engine.api.mocks.getAs
 import viaduct.engine.api.select.SelectionsParser
+import viaduct.engine.api.spi.CheckerExecutor
 import viaduct.engine.api.spi.VariableFromArgumentDefinitions
 import viaduct.engine.api.spi.VariableFromFieldDefinitions
+import viaduct.engine.api.testing.executors.fromDSL
 import viaduct.graphql.test.assertJson
 
 interface FromFieldVariablesContract : QueryExecutionContract {
+    @Test
+    fun `field derived variable preserves directive sensitive policy bypass`() {
+        val denial = object : CheckerResult.Error {
+            override val error = IllegalStateException("permission denied")
+
+            override fun isErrorForResolver(ctx: CheckerResultContext): Boolean = ctx.fieldDirectives?.hasDirective("bypassPolicyCheck") { it.isEmpty() } != true
+
+            override fun combine(fieldResult: CheckerResult.Error): CheckerResult.Error = this
+        }
+        val checker = object : CheckerExecutor {
+            override suspend fun execute(
+                arguments: Map<String, Any?>,
+                objectDataMap: Map<String, EngineObjectData.Sync>,
+                context: EngineExecutionContext,
+                checkerType: CheckerExecutor.CheckerType,
+            ): CheckerResult = denial
+        }
+        EngineTestModule.fromDSL(
+            """
+            directive @bypassPolicyCheck on FIELD
+
+            extend type Query {
+                secret: String @resolver(script: "'classified'")
+                echo(value: String): String @resolver(script: "value")
+                direct: String @resolver(
+                    of: "secret @bypassPolicyCheck"
+                    script: "objectValue.secret"
+                )
+                derived: String @resolver(
+                    of: "secret @bypassPolicyCheck echo(value: ${'$'}code)"
+                    variables: [{name: "code", fromObjectField: ["secret"]}]
+                    script: "objectValue.echo"
+                )
+                queryDerived: String @resolver(
+                    of: "echo(value: ${'$'}code)"
+                    qf: "secret @bypassPolicyCheck"
+                    variables: [{name: "code", fromQueryField: ["secret"]}]
+                    script: "objectValue.echo"
+                )
+            }
+            """.trimIndent(),
+        ) {
+            field("Query" to "secret") {
+                checkerExecutor { checker }
+            }
+        }.runContractTest {
+            runQuery("{ direct derived queryDerived }")
+                .assertJson("{data: {direct: \"classified\", derived: \"classified\", queryDerived: \"classified\"}}")
+        }
+    }
+
+    @Test
+    fun `field derived variable does not expose a value behind a denying field checker`() {
+        assertDeniedValueStaysHidden(sourceSelections = "codeSource: secret", sourcePath = "[\"codeSource\"]", fromQuery = false)
+    }
+
+    @Test
+    fun `field derived variable does not expose a value below an object behind a denying field checker`() {
+        assertDeniedValueStaysHidden(sourceSelections = "codeSource: vault { code }", sourcePath = "[\"codeSource\", \"code\"]", fromQuery = false)
+    }
+
+    @Test
+    fun `query field derived variable does not expose a value behind a denying field checker`() {
+        assertDeniedValueStaysHidden(sourceSelections = "codeSource: secret", sourcePath = "[\"codeSource\"]", fromQuery = true)
+    }
+
+    @Test
+    fun `query field derived variable does not expose a value below an object behind a denying field checker`() {
+        assertDeniedValueStaysHidden(sourceSelections = "codeSource: vault { code }", sourcePath = "[\"codeSource\", \"code\"]", fromQuery = true)
+    }
+
+    private fun assertDeniedValueStaysHidden(
+        sourceSelections: String,
+        sourcePath: String,
+        fromQuery: Boolean,
+    ) {
+        val selections =
+            if (fromQuery) {
+                """of: "echoed: echo(value: ${'$'}code)" qf: "$sourceSelections" variables: [{name: "code", fromQueryField: $sourcePath}]"""
+            } else {
+                """of: "$sourceSelections echoed: echo(value: ${'$'}code)" variables: [{name: "code", fromObjectField: $sourcePath}]"""
+            }
+        EngineTestModule.fromDSL(
+            """
+            type Vault { code: String }
+            extend type Query {
+                secret: String @resolver(script: "'classified'") @checker(script: "throw 'permission denied';")
+                vault: Vault @resolver(script: "{'code': 'classified'}") @checker(script: "throw 'permission denied';")
+                echo(value: String): String @resolver(script: "value")
+                derived: String @resolver($selections script: "objectValue.echoed")
+            }
+            """.trimIndent(),
+        ).runContractTest {
+            val result = runQuery("{ derived }")
+            assertEquals(mapOf("derived" to null), result.getData<Map<String, Any?>>(), "errors=${result.errors}")
+        }
+    }
+
     @Test
     fun `field derived variables retain supported scalar values for object and query bindings`() {
         val date = LocalDate.of(2026, 11, 19)

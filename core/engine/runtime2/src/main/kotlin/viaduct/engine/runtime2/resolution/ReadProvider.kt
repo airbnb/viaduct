@@ -24,6 +24,7 @@ import viaduct.engine.runtime2.resolution.framework.ResolverFieldOccurrence
 import viaduct.engine.runtime2.resolution.framework.ResolverProviderReadObservation
 import viaduct.engine.runtime2.resolution.framework.fetchGroundedArguments
 import viaduct.engine.runtime2.resolution.framework.fetchIncluded
+import viaduct.engine.runtime2.resolution.framework.materializeCheckedValueForResolver
 import viaduct.graphql.schema.ViaductSchema
 
 /** Reads and completes provider bindings, returning once every binding is complete. */
@@ -81,8 +82,16 @@ private suspend fun ObjectEngineResult.readProvider(
         val objectKey = specializedKey
         objectKey.fetchGroundedArguments(operation)
         val cell = current.reserveCell(objectKey)
-        operation.cycleChecker.cycleCheck(reader, cell, CycleSlotKind.VALUE)
-        val value = cell.value.await()
+        // Resolver variables read their sources through access checks, like resolver inputs, under the source's directives.
+        val value =
+            if (reader.kind == CycleTaskKind.FIELD_RESOLVER) {
+                val source = element.sourceSelections.fetchIncluded(operation).collect(current.type).byResponseKey().values.single()
+                cell.materializeCheckedValueForResolver(fieldDirectives = source.fieldDirectives, reader = reader, cycleChecker = operation.cycleChecker)
+            } else {
+                // This branch is for reads done by checkers; those reads do not need to be checked.
+                operation.cycleChecker.cycleCheck(reader, cell, CycleSlotKind.VALUE)
+                cell.value.await()
+            }
         if (providerPath != null) {
             providerPath += objectKey
         }

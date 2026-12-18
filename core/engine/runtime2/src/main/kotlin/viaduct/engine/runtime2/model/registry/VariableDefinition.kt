@@ -80,21 +80,27 @@ sealed interface VariableDefinition {
          * Each occurrence's guard is carried into its own descendants before alternatives are
          * disjoined; unrelated aliases and other fragments cannot make this path included.
          */
-        fun inclusionConditions(fragment: MaterializeSelectionForest): List<InclusionCondition> {
+        fun inclusionConditions(fragment: MaterializeSelectionForest): List<InclusionCondition> =
+            pathSelections(fragment).map { matches ->
+                val conditions = mutableListOf<InclusionCondition>()
+                matches.forEach { conditions += it.inclusionCondition }
+                InclusionCondition.anyOf(conditions).also { condition ->
+                    require(condition !== InclusionCondition.Never) {
+                        "A from-field path cannot traverse a statically excluded selection"
+                    }
+                }
+            }
+
+        /** Returns, for each path step, the guarded occurrences of that step in [fragment]. */
+        fun pathSelections(fragment: MaterializeSelectionForest): List<MaterializeSelectionForest> {
             var selections = fragment
             return path.mapIndexed { index, key ->
                 val matches = selections.filter { it.responseKey == responsePath[index] }
                 require(!matches.isEmpty() && matches.all { it.key == key }) {
                     "From-field response path must select its canonical key at every step"
                 }
-                val conditions = mutableListOf<InclusionCondition>()
-                matches.forEach { conditions += it.inclusionCondition }
-                val condition = InclusionCondition.anyOf(conditions)
-                require(condition !== InclusionCondition.Never) {
-                    "A from-field path cannot traverse a statically excluded selection"
-                }
                 selections = matches.flatMap { it.subselections.guardedBy(it.inclusionCondition) }
-                condition
+                matches
             }
         }
 

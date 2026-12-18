@@ -158,6 +158,7 @@ class FieldResolverDependencies internal constructor(
                     usedVariableTemplates = objectFragmentVariableTemplates,
                     variables = variables,
                     fieldPathInclusionConditions = objectFieldPathInclusionConditions,
+                    sourceSelectionsTemplate = fragmentTemplates.objectFragmentTemplate,
                 ),
             queryFragment =
                 instantiateResolverFragment(
@@ -166,6 +167,7 @@ class FieldResolverDependencies internal constructor(
                     usedVariableTemplates = queryFragmentVariableTemplates,
                     variables = variables,
                     fieldPathInclusionConditions = queryFieldPathInclusionConditions,
+                    sourceSelectionsTemplate = fragmentTemplates.queryFragmentTemplate,
                 ),
         )
 
@@ -187,6 +189,7 @@ class FieldResolverDependencies internal constructor(
                     ProviderFragment.QUERY -> fragmentTemplates.queryFragmentTemplate
                 }
                 val conditions = it.inclusionConditions(fragment)
+                val sourceSelections = it.pathSelections(fragment)
                 InstantiatedFieldPathDefinition.of(
                     variable = variable.instantiate(resolverOccurrenceId),
                     providerFragment = it.providerFragment,
@@ -200,6 +203,7 @@ class FieldResolverDependencies internal constructor(
                                 inclusionCondition = conditions[index].mapVariables { template ->
                                     template.instantiate(resolverOccurrenceId)
                                 },
+                                sourceSelections = sourceSelections[index].instantiateVariables(resolverOccurrenceId),
                             )
                         },
                 )

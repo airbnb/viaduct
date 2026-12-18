@@ -103,6 +103,7 @@ internal fun instantiateResolverFragment(
     usedVariableTemplates: Set<Arguments.Variable>,
     variables: Map<Arguments.Variable, VariableDefinition>,
     fieldPathInclusionConditions: Map<Arguments.Variable, List<InclusionCondition>>,
+    sourceSelectionsTemplate: MaterializeSelectionForest? = null,
 ): ResolverFragment {
     val instantiatedSelections =
         if (usedVariableTemplates.isEmpty()) constructionSelections else constructionSelections.instantiateVariables(resolverOccurrenceId)
@@ -118,6 +119,7 @@ internal fun instantiateResolverFragment(
     val pathVariableDefinitions =
         fieldPathInclusionConditions.map { (variable, conditions) ->
             val definition = variables.getValue(variable) as VariableDefinition.FromField
+            val sourceSelections = sourceSelectionsTemplate?.let(definition::pathSelections)
             InstantiatedFieldPathDefinition.of(
                 variable = variable.instantiate(resolverOccurrenceId),
                 providerFragment = definition.providerFragment,
@@ -137,6 +139,9 @@ internal fun instantiateResolverFragment(
                                 conditions[index].mapVariables { template ->
                                     template.instantiate(resolverOccurrenceId)
                                 },
+                            sourceSelections =
+                                sourceSelections?.get(index)?.instantiateVariables(resolverOccurrenceId)
+                                    ?: materializeSelectionForestOf(),
                         )
                     },
             )
