@@ -1,0 +1,24 @@
+{
+  "suite": "sometimes-passive",
+  "schemas": 100,
+  "queries_per_schema": 5,
+  "baseline_variant": "baseline-q3-o4-n7",
+  "variants": [
+    {
+      "name": "baseline-q3-o4-n7",
+      "overrides": "queryFieldCount:1..3;objectFieldCount:1..4;nestedQueryFieldCount:1..7;sometimesPassiveFieldWeight:0.25"
+    },
+    {
+      "name": "query-max-15-only",
+      "overrides": "queryFieldCount:1..15;objectFieldCount:1..4;nestedQueryFieldCount:1..7;sometimesPassiveFieldWeight:0.25"
+    },
+    {
+      "name": "object-max-16-only",
+      "overrides": "queryFieldCount:1..3;objectFieldCount:1..16;nestedQueryFieldCount:1..7;sometimesPassiveFieldWeight:0.25"
+    },
+    {
+      "name": "combined-q15-o16",
+      "overrides": "queryFieldCount:1..15;objectFieldCount:1..16;nestedQueryFieldCount:1..7;sometimesPassiveFieldWeight:0.25"
+    }
+  ]
+}

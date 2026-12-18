@@ -1,0 +1,17 @@
+{
+  "suite": "sometimes-passive",
+  "schemas": 100,
+  "queries_per_schema": 5,
+  "baseline_variant": "query-max-17",
+  "variants": [
+    {
+      "name": "query-max-17",
+      "overrides": "queryFieldCount:1..17;objectFieldCount:1..16;nestedQueryFieldCount:1..7;sometimesPassiveFieldWeight:0.25"
+    }
+  ],
+  "triage": {
+    "source_task": "unstarted-resolution-broad-campaign-v1-r001-symbolic-identity-seed-11",
+    "reason": "Focused replay of unstarted-resolution-broad-campaign-v1-r001-symbolic-identity-seed-11 variant query-max-17 to distinguish a repeatable fanout/coverage failure from a code regression.",
+    "generated_at": "2026-12-03T22:27:51.428296+00:00"
+  }
+}

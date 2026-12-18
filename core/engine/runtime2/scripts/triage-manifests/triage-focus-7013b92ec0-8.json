@@ -1,0 +1,17 @@
+{
+  "suite": "sometimes-passive",
+  "schemas": 100,
+  "queries_per_schema": 5,
+  "baseline_variant": "combined-q15-o16-n7-passive025",
+  "variants": [
+    {
+      "name": "combined-q15-o16-n7-passive025",
+      "overrides": "queryFieldCount:1..15;objectFieldCount:1..16;nestedQueryFieldCount:1..7;sometimesPassiveFieldWeight:0.25"
+    }
+  ],
+  "triage": {
+    "source_task": "unstarted-resolution-field-checker-denial-stress-seed-8",
+    "reason": "Focused replay of unstarted-resolution-field-checker-denial-stress-seed-8 variant combined-q15-o16-n7-passive025 to distinguish a repeatable fanout/coverage failure from a code regression.",
+    "generated_at": "2026-12-03T22:27:54.673763+00:00"
+  }
+}

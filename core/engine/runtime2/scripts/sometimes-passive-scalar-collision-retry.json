@@ -1,0 +1,16 @@
+{
+  "suite": "sometimes-passive",
+  "schemas": 100,
+  "queries_per_schema": 5,
+  "baseline_variant": "fixed-baseline",
+  "variants": [
+    {
+      "name": "fixed-baseline",
+      "overrides": "queryFieldCount:1..15;objectFieldCount:1..16;nestedQueryFieldCount:1..7;sometimesPassiveFieldWeight:0.25"
+    },
+    {
+      "name": "nested-scalar-0.25",
+      "overrides": "queryFieldCount:1..15;objectFieldCount:1..16;nestedQueryFieldCount:1..7;sometimesPassiveFieldWeight:0.25;nestedQueryScalarFieldWeight:0.25"
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "tasks": [
+    {
+      "id": "sometimes-passive-full-matrix",
+      "manifest": "sometimes-passive-config-sweep.json",
+      "seeds": "7-12"
+    },
+    {
+      "id": "sometimes-passive-object-field-confirmation",
+      "manifest": "sometimes-passive-object-field-confirmation.json",
+      "seeds": "7-36"
+    }
+  ]
+}

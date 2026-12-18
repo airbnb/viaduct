@@ -1,0 +1,361 @@
+{
+  "tasks": [
+    {
+      "id": "unstarted-resolution-broad-campaign-v1-r001-multiple-owners",
+      "manifest": "resolver-config-sweep-full-matrix.json",
+      "suite": "resolution-broad-campaign-v1-r001-multiple-owners",
+      "seeds": "7-12",
+      "reason": "No completed seeds in the December 2 full-suite report."
+    },
+    {
+      "id": "unstarted-resolution-broad-campaign-v1-r001-symbolic-identity",
+      "manifest": "resolver-config-sweep-full-matrix.json",
+      "suite": "resolution-broad-campaign-v1-r001-symbolic-identity",
+      "seeds": "7-12",
+      "reason": "No completed seeds in the December 2 full-suite report."
+    },
+    {
+      "id": "unstarted-resolution-broad-multiple-owners",
+      "manifest": "resolver-config-sweep-full-matrix.json",
+      "suite": "resolution-broad-multiple-owners",
+      "seeds": "7-12",
+      "reason": "No completed seeds in the December 2 full-suite report."
+    },
+    {
+      "id": "unstarted-resolution-broad-stress",
+      "manifest": "resolver-config-sweep-full-matrix.json",
+      "suite": "resolution-broad-stress",
+      "seeds": "7-12",
+      "reason": "No completed seeds in the December 2 full-suite report."
+    },
+    {
+      "id": "unstarted-resolution-feature-interaction",
+      "manifest": "resolver-config-sweep-full-matrix.json",
+      "suite": "resolution-feature-interaction",
+      "seeds": "7-12",
+      "reason": "No completed seeds in the December 2 full-suite report."
+    },
+    {
+      "id": "unstarted-resolution-field-checker-denial-stress",
+      "manifest": "resolver-config-sweep-full-matrix.json",
+      "suite": "resolution-field-checker-denial-stress",
+      "seeds": "7-12",
+      "reason": "No completed seeds in the December 2 full-suite report."
+    },
+    {
+      "id": "unstarted-resolution-field-checker-denial",
+      "manifest": "resolver-config-sweep-full-matrix.json",
+      "suite": "resolution-field-checker-denial",
+      "seeds": "7-12",
+      "reason": "No completed seeds in the December 2 full-suite report."
+    },
+    {
+      "id": "unstarted-resolution-field-checker-mixed-stress",
+      "manifest": "resolver-config-sweep-full-matrix.json",
+      "suite": "resolution-field-checker-mixed-stress",
+      "seeds": "7-12",
+      "reason": "No completed seeds in the December 2 full-suite report."
+    },
+    {
+      "id": "unstarted-resolution-field-checker-mixed",
+      "manifest": "resolver-config-sweep-full-matrix.json",
+      "suite": "resolution-field-checker-mixed",
+      "seeds": "7-12",
+      "reason": "No completed seeds in the December 2 full-suite report."
+    },
+    {
+      "id": "unstarted-resolution-field-checker-passive-stress",
+      "manifest": "resolver-config-sweep-full-matrix.json",
+      "suite": "resolution-field-checker-passive-stress",
+      "seeds": "7-12",
+      "reason": "No completed seeds in the December 2 full-suite report."
+    },
+    {
+      "id": "unstarted-resolution-field-checker-passive",
+      "manifest": "resolver-config-sweep-full-matrix.json",
+      "suite": "resolution-field-checker-passive",
+      "seeds": "7-12",
+      "reason": "No completed seeds in the December 2 full-suite report."
+    },
+    {
+      "id": "unstarted-resolution-field-checker-root-reference-stress",
+      "manifest": "resolver-config-sweep-full-matrix.json",
+      "suite": "resolution-field-checker-root-reference-stress",
+      "seeds": "7-12",
+      "reason": "No completed seeds in the December 2 full-suite report."
+    },
+    {
+      "id": "unstarted-resolution-field-checker-root-reference",
+      "manifest": "resolver-config-sweep-full-matrix.json",
+      "suite": "resolution-field-checker-root-reference",
+      "seeds": "7-12",
+      "reason": "No completed seeds in the December 2 full-suite report."
+    },
+    {
+      "id": "unstarted-resolution-field-checker-success-stress",
+      "manifest": "resolver-config-sweep-full-matrix.json",
+      "suite": "resolution-field-checker-success-stress",
+      "seeds": "7-12",
+      "reason": "No completed seeds in the December 2 full-suite report."
+    },
+    {
+      "id": "unstarted-resolution-field-checker-success",
+      "manifest": "resolver-config-sweep-full-matrix.json",
+      "suite": "resolution-field-checker-success",
+      "seeds": "7-12",
+      "reason": "No completed seeds in the December 2 full-suite report."
+    },
+    {
+      "id": "unstarted-resolution-from-provider",
+      "manifest": "resolver-config-sweep-full-matrix.json",
+      "suite": "resolution-from-provider",
+      "seeds": "7-12",
+      "reason": "No completed seeds in the December 2 full-suite report."
+    },
+    {
+      "id": "unstarted-resolution-mixed-variables",
+      "manifest": "resolver-config-sweep-full-matrix.json",
+      "suite": "resolution-mixed-variables",
+      "seeds": "7-12",
+      "reason": "No completed seeds in the December 2 full-suite report."
+    },
+    {
+      "id": "unstarted-resolution-object-fragment-from-argument-mutation-sensitive",
+      "manifest": "resolver-config-sweep-full-matrix.json",
+      "suite": "resolution-object-fragment-from-argument-mutation-sensitive",
+      "seeds": "7-12",
+      "reason": "No completed seeds in the December 2 full-suite report."
+    },
+    {
+      "id": "unstarted-resolution-object-fragment-from-argument",
+      "manifest": "resolver-config-sweep-full-matrix.json",
+      "suite": "resolution-object-fragment-from-argument",
+      "seeds": "7-12",
+      "reason": "No completed seeds in the December 2 full-suite report."
+    },
+    {
+      "id": "unstarted-resolution-object-fragment-from-object-field",
+      "manifest": "resolver-config-sweep-full-matrix.json",
+      "suite": "resolution-object-fragment-from-object-field",
+      "seeds": "7-12",
+      "reason": "No completed seeds in the December 2 full-suite report."
+    },
+    {
+      "id": "unstarted-resolution-parent-fields",
+      "manifest": "resolver-config-sweep-full-matrix.json",
+      "suite": "resolution-parent-fields",
+      "seeds": "7-12",
+      "reason": "No completed seeds in the December 2 full-suite report."
+    },
+    {
+      "id": "unstarted-resolution-query-fragment",
+      "manifest": "resolver-config-sweep-full-matrix.json",
+      "suite": "resolution-query-fragment",
+      "seeds": "7-12",
+      "reason": "No completed seeds in the December 2 full-suite report."
+    },
+    {
+      "id": "unstarted-resolution-root-field-references",
+      "manifest": "resolver-config-sweep-full-matrix.json",
+      "suite": "resolution-root-field-references",
+      "seeds": "7-12",
+      "reason": "No completed seeds in the December 2 full-suite report."
+    },
+    {
+      "id": "unstarted-resolution-type-checker-denial-stress",
+      "manifest": "resolver-config-sweep-full-matrix.json",
+      "suite": "resolution-type-checker-denial-stress",
+      "seeds": "7-12",
+      "reason": "No completed seeds in the December 2 full-suite report."
+    },
+    {
+      "id": "unstarted-resolution-type-checker-denial",
+      "manifest": "resolver-config-sweep-full-matrix.json",
+      "suite": "resolution-type-checker-denial",
+      "seeds": "7-12",
+      "reason": "No completed seeds in the December 2 full-suite report."
+    },
+    {
+      "id": "unstarted-resolution-type-checker-mixed",
+      "manifest": "resolver-config-sweep-full-matrix.json",
+      "suite": "resolution-type-checker-mixed",
+      "seeds": "7-12",
+      "reason": "No completed seeds in the December 2 full-suite report."
+    },
+    {
+      "id": "retry-timeout-query-fragment",
+      "manifest": "resolver-config-sweep-full-matrix.json",
+      "suite": "query-fragment",
+      "seeds": "7-12",
+      "reason": "Stored-case replay timeout; rerun under Huey so failure is isolated and recorded."
+    },
+    {
+      "id": "retry-timeout-resolver23-field-checker-success",
+      "manifest": "resolver-config-sweep-full-matrix.json",
+      "suite": "resolver23-field-checker-success",
+      "seeds": "7-12",
+      "reason": "Stored-case replay timeout; rerun under Huey so failure is isolated and recorded."
+    },
+    {
+      "id": "retry-timeout-resolver23-field-checker-denial",
+      "manifest": "resolver-config-sweep-full-matrix.json",
+      "suite": "resolver23-field-checker-denial",
+      "seeds": "7-12",
+      "reason": "Stored-case replay timeout; rerun under Huey so failure is isolated and recorded."
+    },
+    {
+      "id": "retry-timeout-resolver23-field-checker-mixed",
+      "manifest": "resolver-config-sweep-full-matrix.json",
+      "suite": "resolver23-field-checker-mixed",
+      "seeds": "7-12",
+      "reason": "Stored-case replay timeout; rerun under Huey so failure is isolated and recorded."
+    },
+    {
+      "id": "retry-timeout-resolver23-field-checker-success-stress",
+      "manifest": "resolver-config-sweep-full-matrix.json",
+      "suite": "resolver23-field-checker-success-stress",
+      "seeds": "7-12",
+      "reason": "Stored-case replay timeout; rerun under Huey so failure is isolated and recorded."
+    },
+    {
+      "id": "retry-timeout-resolver23-field-checker-denial-stress",
+      "manifest": "resolver-config-sweep-full-matrix.json",
+      "suite": "resolver23-field-checker-denial-stress",
+      "seeds": "7-12",
+      "reason": "Stored-case replay timeout; rerun under Huey so failure is isolated and recorded."
+    },
+    {
+      "id": "retry-timeout-resolver23-field-checker-mixed-stress",
+      "manifest": "resolver-config-sweep-full-matrix.json",
+      "suite": "resolver23-field-checker-mixed-stress",
+      "seeds": "7-12",
+      "reason": "Stored-case replay timeout; rerun under Huey so failure is isolated and recorded."
+    },
+    {
+      "id": "finish-partial-resolution-broad-symbolic-identity",
+      "manifest": "resolver-config-sweep-full-matrix.json",
+      "suite": "resolution-broad-symbolic-identity",
+      "seeds": "8-12",
+      "reason": "Only the listed seeds lack results."
+    },
+    {
+      "id": "finish-partial-resolution-broad-campaign-v1-r001-descendant-variables",
+      "manifest": "resolver-config-sweep-full-matrix.json",
+      "suite": "resolution-broad-campaign-v1-r001-descendant-variables",
+      "seeds": "12",
+      "reason": "Only the listed seeds lack results."
+    },
+    {
+      "id": "confirm-list-passive-deepening",
+      "manifest": "resolver-config-sweep-full-matrix.json",
+      "suite": "list-passive-deepening",
+      "seeds": "13-18",
+      "reason": "Resolve the top candidate versus its nearest D0 contender with new paired seeds."
+    },
+    {
+      "id": "confirm-resolution-broad-campaign-v1-r001-nullable-errors",
+      "manifest": "resolver-config-sweep-full-matrix.json",
+      "suite": "resolution-broad-campaign-v1-r001-nullable-errors",
+      "seeds": "13-18",
+      "reason": "Resolve the top candidate versus its nearest D0 contender with new paired seeds."
+    },
+    {
+      "id": "confirm-resolution-broad-descendant-variables",
+      "manifest": "resolver-config-sweep-full-matrix.json",
+      "suite": "resolution-broad-descendant-variables",
+      "seeds": "13-18",
+      "reason": "Resolve the top candidate versus its nearest D0 contender with new paired seeds."
+    },
+    {
+      "id": "confirm-resolution-broad-nullable-errors",
+      "manifest": "resolver-config-sweep-full-matrix.json",
+      "suite": "resolution-broad-nullable-errors",
+      "seeds": "13-18",
+      "reason": "Resolve the top candidate versus its nearest D0 contender with new paired seeds."
+    },
+    {
+      "id": "confirm-resolution-broad-campaign-v1-r001-balanced",
+      "manifest": "resolver-config-sweep-full-matrix.json",
+      "suite": "resolution-broad-campaign-v1-r001-balanced",
+      "seeds": "13-18",
+      "reason": "Resolve the top candidate versus its nearest D0 contender with new paired seeds."
+    },
+    {
+      "id": "confirm-resolution-type-checker-success",
+      "manifest": "resolver-config-sweep-full-matrix.json",
+      "suite": "resolution-type-checker-success",
+      "seeds": "13-18",
+      "reason": "Resolve the top candidate versus its nearest D0 contender with new paired seeds."
+    },
+    {
+      "id": "confirm-resolver23-field-checker-root-reference",
+      "manifest": "resolver-config-sweep-full-matrix.json",
+      "suite": "resolver23-field-checker-root-reference",
+      "seeds": "13-18",
+      "reason": "Resolve the top candidate versus its nearest D0 contender with new paired seeds."
+    },
+    {
+      "id": "confirm-construction-witness",
+      "manifest": "resolver-config-sweep-full-matrix.json",
+      "suite": "construction-witness",
+      "seeds": "13-18",
+      "reason": "Resolve the top candidate versus its nearest D0 contender with new paired seeds."
+    },
+    {
+      "id": "confirm-object-fragment",
+      "manifest": "resolver-config-sweep-full-matrix.json",
+      "suite": "object-fragment",
+      "seeds": "13-18",
+      "reason": "Resolve the top candidate versus its nearest D0 contender with new paired seeds."
+    },
+    {
+      "id": "confirm-resolver23-field-checker-passive",
+      "manifest": "resolver-config-sweep-full-matrix.json",
+      "suite": "resolver23-field-checker-passive",
+      "seeds": "13-18",
+      "reason": "Resolve the top candidate versus its nearest D0 contender with new paired seeds."
+    },
+    {
+      "id": "confirm-resolver23-stress",
+      "manifest": "resolver-config-sweep-full-matrix.json",
+      "suite": "resolver23-stress",
+      "seeds": "13-18",
+      "reason": "Resolve the top candidate versus its nearest D0 contender with new paired seeds."
+    },
+    {
+      "id": "sometimes-passive-range-confirmation",
+      "manifest": "sometimes-passive-range-confirmation.json",
+      "suite": "sometimes-passive",
+      "seeds": "13-18",
+      "reason": "Compare query max 15 and object max 16 separately and combined at equal batch budgets."
+    },
+    {
+      "id": "sometimes-passive-scalar-collision-retry",
+      "manifest": "sometimes-passive-scalar-collision-retry.json",
+      "suite": "sometimes-passive",
+      "seeds": "7",
+      "reason": "Revisit the incomplete nested-scalar-0.25 candidate row; preserve failure diagnostics if the ID collision recurs."
+    },
+    {
+      "id": "auto-triage-triage-focus-73f2386c2a-query-max-17",
+      "manifest": "triage-manifests/triage-focus-6a9d3d40d2-11.json",
+      "suite": "resolution-broad-campaign-v1-r001-symbolic-identity",
+      "seeds": "11",
+      "reason": "Focused replay of unstarted-resolution-broad-campaign-v1-r001-symbolic-identity-seed-11 variant query-max-17 to distinguish a repeatable fanout/coverage failure from a code regression."
+    },
+    {
+      "id": "auto-triage-triage-without-failing-variant-73f2386c2a-query-max-17",
+      "manifest": "triage-manifests/triage-without-failing-variant-6a9d3d40d2-11.json",
+      "suite": "resolution-broad-campaign-v1-r001-symbolic-identity",
+      "seeds": "11",
+      "reason": "Continue seed 11 comparisons excluding suspected fanout variant query-max-17; preserve original failure for follow-up."
+    },
+    {
+      "id": "auto-triage-triage-focus-ea102c5330-combined-q15-o16-n7-passive025",
+      "manifest": "triage-manifests/triage-focus-7013b92ec0-8.json",
+      "suite": "resolution-field-checker-denial-stress",
+      "seeds": "8",
+      "reason": "Focused replay of unstarted-resolution-field-checker-denial-stress-seed-8 variant combined-q15-o16-n7-passive025 to distinguish a repeatable fanout/coverage failure from a code regression."
+    }
+  ]
+}
