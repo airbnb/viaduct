@@ -484,6 +484,46 @@ class FromArgumentVariablesHaveValidPathsTest {
     }
 
     @Test
+    fun `valid -- nullable list argument used where the same list type is expected`() {
+        Fixture(
+            """
+            type Query {
+                foo(flags: [Boolean!], nested: [[String!]]): String
+                acceptFlags(items: [Boolean!]): String
+                acceptNested(items: [[String!]]): String
+            }
+            """.trimIndent()
+        ) {
+            assertValid(
+                "Query" to "foo",
+                "acceptFlags(items: \$flags) acceptNested(items: \$nested)",
+                listOf(
+                    FromArgument("flags", listOf("flags")),
+                    FromArgument("nested", listOf("nested")),
+                )
+            )
+        }
+    }
+
+    @Test
+    fun `invalid -- nullable list argument used where a non-null list is expected`() {
+        Fixture(
+            """
+            type Query {
+                foo(flags: [Boolean!]): String
+                acceptFlags(items: [Boolean!]!): String
+            }
+            """.trimIndent()
+        ) {
+            assertInvalid(
+                "Query" to "foo",
+                "acceptFlags(items: \$flags)",
+                listOf(FromArgument("flags", listOf("flags")))
+            )
+        }
+    }
+
+    @Test
     fun `invalid -- nullable single value to non-null list items`() {
         // Per spec: nullable values can't be used where non-null list items are expected
         Fixture(

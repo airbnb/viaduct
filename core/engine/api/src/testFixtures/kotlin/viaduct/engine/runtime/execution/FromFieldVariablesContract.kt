@@ -1797,6 +1797,45 @@ interface FromFieldVariablesContract : QueryExecutionContract {
     }
 
     @Test
+    fun `from arg -- nullable list argument binds where the same list type is expected`() {
+        EngineTestModule.fromDSL(
+            """
+            extend type Query {
+                accept(items: [Boolean!]): [Boolean!] @resolver(script: "items")
+                foo(flags: [Boolean!]): [Boolean!] @resolver(
+                    of: "accept(items: ${'$'}flags)"
+                    variables: [{name: "flags", fromArgument: ["flags"]}]
+                    script: "objectValue.accept"
+                )
+            }
+            """.trimIndent(),
+        ).runContractTest {
+            runQuery("{ supplied: foo(flags: [true, false]) omitted: foo }")
+                .assertJson("{data: {supplied: [true, false], omitted: null}}")
+        }
+    }
+
+    @Test
+    fun `invalid from arg -- nullable list argument where a non-null list is expected`() {
+        val err = assertThrows<Throwable> {
+            EngineTestModule.fromDSL(
+                """
+                extend type Query {
+                    accept(items: [Boolean!]!): [Boolean!] @resolver(script: "items")
+                    foo(flags: [Boolean!]): [Boolean!] @resolver(
+                        of: "accept(items: ${'$'}flags)"
+                        variables: [{name: "flags", fromArgument: ["flags"]}]
+                        script: "objectValue.accept"
+                    )
+                }
+                """.trimIndent(),
+            ).runContractTest { }
+        }
+
+        assertEquals("flags", invalidVariableName(err.unwrap()))
+    }
+
+    @Test
     fun `from arg -- binds argument to variable with a different name`() {
         EngineTestModule("extend type Query { foo(y: Int!): Int!, bar(x:Int!): Int! }") {
             fieldWithFromFieldVariables(

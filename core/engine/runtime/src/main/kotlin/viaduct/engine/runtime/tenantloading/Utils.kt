@@ -86,6 +86,7 @@ internal tailrec fun areTypesCompatible(
             val unwrappedLocation = locationType.unwrapIfNonNull
             val unwrappedVariable = variableType.unwrapIfNonNull
             when {
+                unwrappedLocation.isList && variableType.type.isListish && variableType.effectivelyNullable -> false
                 unwrappedLocation.isList -> {
                     // Avoid unwrapping non-null for variableType if it's not listish,
                     // e.g. String! (should not unwrap non-null) is coercible to [String!]
@@ -98,7 +99,8 @@ internal tailrec fun areTypesCompatible(
 
         locationType.isList -> {
             val unwrappedVariable = if (variableType.type.isListish) {
-                variableType.unwrapIfNonNull.unwrapIfList
+                // A nullable traversal path can null the list itself, not its elements.
+                variableType.unwrapIfNonNull.unwrapIfList - Type.Property.NullableTraversalPath
             } else {
                 variableType
             }

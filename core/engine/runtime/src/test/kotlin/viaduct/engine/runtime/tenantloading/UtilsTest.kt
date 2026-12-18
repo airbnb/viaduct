@@ -1,5 +1,6 @@
 package viaduct.engine.runtime.tenantloading
 
+import graphql.Scalars.GraphQLBoolean
 import graphql.Scalars.GraphQLInt
 import graphql.Scalars.GraphQLString
 import graphql.schema.GraphQLList.list
@@ -182,6 +183,54 @@ class UtilsTest {
             areTypesCompatible(
                 locationType = Type(list(nonNull(GraphQLString))),
                 variableType = Type(list(GraphQLString))
+            )
+        )
+    }
+
+    @Test
+    fun `areTypesCompatible -- effectively-nullable list is compatible with the same nullable list type`() {
+        assertTrue(
+            areTypesCompatible(
+                locationType = Type(list(nonNull(GraphQLString))),
+                variableType = Type(list(nonNull(GraphQLString))) + Type.Property.NullableTraversalPath,
+            )
+        )
+        assertTrue(
+            areTypesCompatible(
+                locationType = Type(list(nonNull(list(nonNull(GraphQLInt))))),
+                variableType = Type(list(nonNull(list(nonNull(GraphQLInt))))) + Type.Property.NullableTraversalPath,
+            )
+        )
+    }
+
+    @Test
+    fun `areTypesCompatible -- effectively-nullable list with nullable elements is not compatible with non-null elements`() {
+        assertFalse(
+            areTypesCompatible(
+                locationType = Type(list(nonNull(GraphQLString))),
+                variableType = Type(list(GraphQLString)) + Type.Property.NullableTraversalPath,
+            )
+        )
+    }
+
+    @Test
+    fun `areTypesCompatible -- effectively-nullable list is not compatible with a non-null list`() {
+        assertFalse(
+            areTypesCompatible(
+                locationType = Type(nonNull(list(nonNull(GraphQLBoolean)))),
+                variableType = Type(list(nonNull(GraphQLBoolean))) + Type.Property.NullableTraversalPath,
+            )
+        )
+        assertFalse(
+            areTypesCompatible(
+                locationType = Type(nonNull(list(nonNull(GraphQLBoolean)))),
+                variableType = Type(list(nonNull(GraphQLBoolean))),
+            )
+        )
+        assertFalse(
+            areTypesCompatible(
+                locationType = Type(nonNull(list(nonNull(GraphQLBoolean)))),
+                variableType = Type(nonNull(list(nonNull(GraphQLBoolean)))) + Type.Property.NullableTraversalPath,
             )
         )
     }
