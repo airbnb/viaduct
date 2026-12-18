@@ -681,7 +681,7 @@ tasks.register<JavaExec>("compareResolverTestSuites") {
 
 tasks.register<JavaExec>("resolverTestSuiteMaintenance") {
     group = "verification"
-    description = "Drops or adds batches in a stored resolver test suite; pass -PresolverSuiteMaintenance=\"drop-using <feature> <suite-id>\", \"drop-using <feature> --all [--dry-run]\", or \"add <suite-id> --seed <n> --schemas <S> [--without <feature>]\"."
+    description = "Drops or adds batches in a stored resolver test suite; pass -PresolverSuiteMaintenance=\"drop-using <feature> <suite-id>\", \"drop-using <feature> --all [--dry-run]\", \"add <suite-id> --seed <n> --schemas <S> [--without <feature>]\", or \"add-batch <suite-id> --seed <n> [--batch <pool-batch>]\" (adds one batch generated from a definition's new config)."
     dependsOn("testFixturesClasses")
     classpath = sourceSets["testFixtures"].runtimeClasspath
     mainClass.set("viaduct.engine.runtime2.coverage.ResolverTestSuiteMaintenance")

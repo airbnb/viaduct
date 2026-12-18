@@ -46,7 +46,7 @@ fun ObjectEngineResult.conformsToResolvers(operation: SharedOperationContext<*>)
 /**
  * Records occurrences whose values are supplied by source objects during correctness validation.
  */
-internal fun ObjectEngineResult.sourceSuppliedResolverOccurrences(operation: SharedOperationContext<*>): Set<ResolverOccurrenceId> {
+fun ObjectEngineResult.sourceSuppliedResolverOccurrences(operation: SharedOperationContext<*>): Set<ResolverOccurrenceId> {
     val cache = operation.resolverApplicationCache(this)
     val evidence = resolverConformanceEvidenceFor(
         operation,

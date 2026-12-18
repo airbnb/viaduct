@@ -21,10 +21,14 @@ interface ResolutionDispatcherResource {
     val resolverDispatcher: ExecutorCoroutineDispatcher
         get() = ResolutionDispatcherExtension.dispatcherFor(javaClass)
 
-    fun SharedOperationContext<*>.resolveWithTestDispatcher(selections: SelectionForest): ObjectEngineResult =
+    fun SharedOperationContext<*>.resolveWithTestDispatcher(
+        selections: SelectionForest,
+        timeoutMillis: Long = DEFAULT_RESOLVER_TIMEOUT_MILLIS,
+    ): ObjectEngineResult =
         resolve(
             selections = selections,
             coroutineContext = resolverDispatcher,
+            timeoutMillis = timeoutMillis,
         )
 }
 

@@ -74,7 +74,12 @@ enum class ResolutionBroadStressProfile(
                 ResolutionStructuralSignature.ABSTRACT_PROVIDER_PATH,
                 ResolutionStructuralSignature.GREAT_GRANDPARENT_PARENT_DEMAND,
             ),
-        config = balancedBroadConfig(),
+        config =
+            balancedBroadConfig() +
+                (QueryFieldCount to 1..19) +
+                (ObjectFieldCount to 1..16) +
+                (NestedQueryFieldCount to 1..7) +
+                (SometimesPassiveFieldWeight to 0.25),
     ),
     DESCENDANT_VARIABLES(
         id = "descendant-variables",
@@ -95,7 +100,11 @@ enum class ResolutionBroadStressProfile(
                 (ResolverFromFieldPassiveUseWeight to 1.0) +
                 (ResolverFromFieldProviderArgumentVariableWeight to 1.0) +
                 (ResolverFromFieldVariableUseDepth to 2..4) +
-                (ResolverVariablesOnNonQueryFieldsOnly to true),
+                (ResolverVariablesOnNonQueryFieldsOnly to true) +
+                (QueryFieldCount to 1..15) +
+                (ObjectFieldCount to 1..24) +
+                (NestedQueryFieldCount to 1..7) +
+                (SometimesPassiveFieldWeight to 0.25),
     ),
     NULLABLE_ERRORS(
         id = "nullable-errors",
@@ -147,7 +156,11 @@ enum class ResolutionBroadStressProfile(
                 (ResolverVariableWeight to 0.9) +
                 (ResolverVariableCount to 1..1) +
                 (ResolverFromFieldVariableOwnerLimit to 4) +
-                (ResolverFromFieldVariableOwnerUseWeight to 1.0),
+                (ResolverFromFieldVariableOwnerUseWeight to 1.0) +
+                (QueryFieldCount to 1..19) +
+                (ObjectFieldCount to 1..16) +
+                (NestedQueryFieldCount to 1..7) +
+                (SometimesPassiveFieldWeight to 0.25),
     ),
     ;
 

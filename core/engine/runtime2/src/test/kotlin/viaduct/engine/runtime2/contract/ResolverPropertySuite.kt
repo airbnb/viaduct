@@ -7,6 +7,7 @@ import viaduct.engine.runtime2.arbitrary.GeneratedFieldCheckerMode
 import viaduct.engine.runtime2.arbitrary.GeneratedTypeCheckerMode
 import viaduct.engine.runtime2.arbitrary.ResolverTestCase
 import viaduct.engine.runtime2.arbitrary.ResolverTestRun
+import viaduct.engine.runtime2.arbitrary.SometimesPassiveFieldWeight
 import viaduct.engine.runtime2.model.testing.TestWorld
 import viaduct.engine.runtime2.propertytest.ResolverTestSuiteDefinition
 import viaduct.engine.runtime2.propertytest.checkResolverTestSuite
@@ -65,12 +66,14 @@ internal fun resolverPropertyAssertions(
         if (definition.fieldCheckerMode != GeneratedFieldCheckerMode.NONE || definition.typeCheckerMode != GeneratedTypeCheckerMode.NONE) {
             add(GeneratedCaseAssertions.exactCheckerApplications)
         }
-        when (definition.profile) {
-            "sometimes-passive" -> add(GeneratedCaseAssertions.boundedOrdinaryApplicationCounts)
+        when {
             // Retain the root-reference suite's existing exact-accounting exclusion.
-            "root-field-reference" -> Unit
-            "construction-witness", "list-passive-deepening" -> add(GeneratedCaseAssertions.exactOrdinaryApplicationCounts)
-            else -> if (exactApplications) add(GeneratedCaseAssertions.exactOrdinaryApplicationCounts)
+            definition.profile == "root-field-reference" -> Unit
+            definition.profile == "sometimes-passive" -> add(GeneratedCaseAssertions.boundedOrdinaryApplicationCounts)
+            definition.profile == "construction-witness" || definition.profile == "list-passive-deepening" -> add(GeneratedCaseAssertions.exactOrdinaryApplicationCounts)
+            exactApplications -> add(GeneratedCaseAssertions.exactOrdinaryApplicationCounts)
+            // Suites that only mix in passive fields (e.g. node) cannot assert exact counts.
+            definition.config[SometimesPassiveFieldWeight] > 0.0 -> add(GeneratedCaseAssertions.boundedOrdinaryApplicationCounts)
         }
         if (fromFieldBindings) add(GeneratedCaseAssertions.fromFieldBindings)
         if (definition.profile == "selective-node") add(GeneratedCaseAssertions.selectiveNodeCallbacks)

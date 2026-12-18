@@ -1,11 +1,13 @@
 package viaduct.engine.runtime2.correctresolution
 
+import io.mockk.mockk
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
 import viaduct.engine.runtime2.model.Arguments
 import viaduct.engine.runtime2.model.ObjectEngineResult
 import viaduct.engine.runtime2.model.ResolverOccurrenceId
@@ -22,6 +24,7 @@ import viaduct.engine.runtime2.resolution.framework.CheckerInvocationObservation
 import viaduct.engine.runtime2.resolution.framework.CheckerKind
 import viaduct.engine.runtime2.resolution.framework.OEROccurrence
 import viaduct.engine.runtime2.resolution.framework.ResolutionObserver
+import viaduct.engine.runtime2.resolution.framework.ResolutionTask
 import viaduct.engine.runtime2.resolution.framework.ResolverInvocationObservation
 
 class CorrectnessResolverObserverTest {
@@ -177,5 +180,43 @@ class CorrectnessResolverObserverTest {
             )
         )
         assertEquals(expectedIds, observer.invokedResolverOccurrences())
+    }
+
+    @Test
+    fun `prepared tasks beyond the bound fail the operation and are re-raised after it unwinds`() {
+        val seen = mutableListOf<ResolutionTask>()
+        val delegate =
+            object : ResolutionObserver {
+                override val onTaskPrepared: ((ResolutionTask) -> Unit)? = { task -> seen += task }
+            }
+        val observer = CorrectnessResolverObserver(delegate, maxPreparedTasks = 2)
+        val task = mockk<ResolutionTask>()
+        val prepared = checkNotNull(observer.onTaskPrepared)
+
+        observer.requireWithinBound()
+        prepared(task)
+        prepared(task)
+        observer.requireWithinBound()
+        assertEquals(listOf(task, task), seen)
+
+        val failure = assertThrows<ResolutionTaskBoundExceededException> { prepared(task) }
+        assertEquals(2, failure.maximum)
+        assertEquals(2, seen.size, "A task past the bound must not reach the delegate")
+
+        // The engine may swallow the throw as a task failure, so the caller re-raises the same violation.
+        assertSame(failure, assertThrows<ResolutionTaskBoundExceededException> { observer.requireWithinBound() })
+        assertSame(failure, assertThrows<ResolutionTaskBoundExceededException> { prepared(task) })
+    }
+
+    @Test
+    fun `the task bound is per observer`() {
+        val task = mockk<ResolutionTask>()
+        val exhausted = CorrectnessResolverObserver(maxPreparedTasks = 1)
+        checkNotNull(exhausted.onTaskPrepared)(task)
+        assertThrows<ResolutionTaskBoundExceededException> { checkNotNull(exhausted.onTaskPrepared)(task) }
+
+        val fresh = CorrectnessResolverObserver(maxPreparedTasks = 1)
+        checkNotNull(fresh.onTaskPrepared)(task)
+        fresh.requireWithinBound()
     }
 }

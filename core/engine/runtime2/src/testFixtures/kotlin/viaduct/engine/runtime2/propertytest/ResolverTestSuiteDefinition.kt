@@ -17,6 +17,7 @@ import viaduct.engine.runtime2.arbitrary.ListValueSize
 import viaduct.engine.runtime2.arbitrary.MaxInputTypeDepth
 import viaduct.engine.runtime2.arbitrary.MaxSelectionDepth
 import viaduct.engine.runtime2.arbitrary.MinimumSelectionDepth
+import viaduct.engine.runtime2.arbitrary.NestedQueryFieldCount
 import viaduct.engine.runtime2.arbitrary.NodeObjectWeight
 import viaduct.engine.runtime2.arbitrary.NodeResolversEnabled
 import viaduct.engine.runtime2.arbitrary.NullValueWeight
@@ -24,6 +25,7 @@ import viaduct.engine.runtime2.arbitrary.NullableTypeWeight
 import viaduct.engine.runtime2.arbitrary.ObjectFieldCount
 import viaduct.engine.runtime2.arbitrary.ParentFieldsEnabled
 import viaduct.engine.runtime2.arbitrary.QueryFieldCount
+import viaduct.engine.runtime2.arbitrary.QueryFragmentsEnabled
 import viaduct.engine.runtime2.arbitrary.QueryScalarFieldWeight
 import viaduct.engine.runtime2.arbitrary.RecursiveOutputEdgesEnabled
 import viaduct.engine.runtime2.arbitrary.ResolverArgumentErrorWeight
@@ -59,6 +61,16 @@ import viaduct.engine.runtime2.resolution.ResolutionBroadStressCampaignRun
 import viaduct.engine.runtime2.resolution.ResolutionBroadStressProfile
 import viaduct.engine.runtime2.resolution.parentFocusedConfig
 import viaduct.engine.runtime2.resolution.rootFieldReferenceFocusedConfig
+
+private val D0_SWEEP_COMBINED_SETTINGS =
+    Config.default +
+        (QueryFieldCount to 1..15) +
+        (ObjectFieldCount to 1..16) +
+        (NestedQueryFieldCount to 1..7) +
+        (SometimesPassiveFieldWeight to 0.25)
+
+private val D0_SWEEP_OBJECT_24_SETTINGS =
+    D0_SWEEP_COMBINED_SETTINGS + (ObjectFieldCount to 1..24)
 
 /**
  * A stored suite and the inputs for its live exploration and its next generation; its archive records what each stored batch was generated from.
@@ -102,7 +114,8 @@ enum class ResolverTestSuiteDefinition(
                 (NodeResolversEnabled to false) +
                 (ResolverFragmentsEnabled to false) +
                 (ResolverFromArgumentVariablesEnabled to false) +
-                (ResolverVariablesEnabled to false),
+                (ResolverVariablesEnabled to false) +
+                (QueryFieldCount to 1..17),
     ),
     ROOT_FIELD_REFERENCE(
         id = "root-field-reference",
@@ -120,7 +133,10 @@ enum class ResolverTestSuiteDefinition(
                 (ResolverFromArgumentVariablesEnabled to false) +
                 (ResolverVariablesEnabled to false) +
                 (RootFieldReferencesEnabled to true) +
-                (RootFieldReferenceWeight to 0.25),
+                (RootFieldReferenceWeight to 0.25) +
+                (QueryFragmentsEnabled to false) +
+                (NullValueWeight to 0.5) +
+                D0_SWEEP_COMBINED_SETTINGS,
     ),
     SOMETIMES_PASSIVE(
         id = "sometimes-passive",
@@ -138,7 +154,10 @@ enum class ResolverTestSuiteDefinition(
                 (ResolverFragmentsEnabled to false) +
                 (ResolverFromArgumentVariablesEnabled to false) +
                 (ResolverVariablesEnabled to false) +
-                (SometimesPassiveFieldWeight to 1.0),
+                (SometimesPassiveFieldWeight to 0.25) +
+                (NestedQueryFieldCount to 1..7) +
+                (ObjectFieldCount to 1..16) +
+                (QueryFieldCount to 1..15),
     ),
     NODE(
         id = "node",
@@ -156,7 +175,11 @@ enum class ResolverTestSuiteDefinition(
                 (NodeObjectWeight to 0.35) +
                 (ResolverFragmentsEnabled to false) +
                 (ResolverFromArgumentVariablesEnabled to false) +
-                (ResolverVariablesEnabled to false),
+                (ResolverVariablesEnabled to false) +
+                (SometimesPassiveFieldWeight to 0.25) +
+                (NestedQueryFieldCount to 1..7) +
+                (ObjectFieldCount to 1..16) +
+                (QueryFieldCount to 1..15),
     ),
     SELECTIVE_NODE(
         id = "selective-node",
@@ -175,7 +198,11 @@ enum class ResolverTestSuiteDefinition(
                 (NodeObjectWeight to 0.35) +
                 (ResolverFragmentsEnabled to false) +
                 (ResolverFromArgumentVariablesEnabled to false) +
-                (ResolverVariablesEnabled to false),
+                (ResolverVariablesEnabled to false) +
+                (SometimesPassiveFieldWeight to 0.25) +
+                (NestedQueryFieldCount to 1..7) +
+                (ObjectFieldCount to 1..16) +
+                (QueryFieldCount to 1..15),
     ),
     OBJECT_FRAGMENT(
         id = "object-fragment",
@@ -203,7 +230,8 @@ enum class ResolverTestSuiteDefinition(
                 (ResolverFragmentWeight to 1.0) +
                 (ResolverFragmentDepth to 3) +
                 (ResolverFromArgumentVariablesEnabled to false) +
-                (ResolverVariablesEnabled to false),
+                (ResolverVariablesEnabled to false) +
+                D0_SWEEP_OBJECT_24_SETTINGS,
     ),
     QUERY_FRAGMENT(
         id = "query-fragment",
@@ -238,7 +266,7 @@ enum class ResolverTestSuiteDefinition(
         selectionMinimumCases = 5,
         selectionMinimumBatches = 15,
         selectionMinimumCombinationCases = 2,
-        config = FROM_ARGUMENT_CONFIG,
+        config = FROM_ARGUMENT_CONFIG + D0_SWEEP_OBJECT_24_SETTINGS,
     ),
     RESOLUTION_OBJECT_FRAGMENT_FROM_ARGUMENT(
         id = "resolution-object-fragment-from-argument",
@@ -248,12 +276,12 @@ enum class ResolverTestSuiteDefinition(
         selectionMinimumCases = 5,
         selectionMinimumBatches = 15,
         selectionMinimumCombinationCases = 2,
-        config = FROM_ARGUMENT_CONFIG + RESOLUTION_CONFIG_OVERRIDES,
+        config = FROM_ARGUMENT_CONFIG + RESOLUTION_CONFIG_OVERRIDES + D0_SWEEP_OBJECT_24_SETTINGS,
         profile = "object-fragment-from-argument",
     ),
     RESOLUTION_OBJECT_FRAGMENT_FROM_ARGUMENT_MUTATION_SENSITIVE(
         id = "resolution-object-fragment-from-argument-mutation-sensitive",
-        config = FROM_ARGUMENT_CONFIG + RESOLUTION_CONFIG_OVERRIDES,
+        config = FROM_ARGUMENT_CONFIG + RESOLUTION_CONFIG_OVERRIDES + D0_SWEEP_OBJECT_24_SETTINGS,
         retainedBatches = NESTED_ARGUMENT_PATH_RETAINED_BATCHES,
         profile = "object-fragment-from-argument-mutation-sensitive",
     ),
@@ -346,7 +374,7 @@ enum class ResolverTestSuiteDefinition(
         selectionMinimumCases = 5,
         selectionMinimumBatches = 15,
         selectionMinimumCombinationCases = 2,
-        config = FEATURE_INTERACTION_CONFIG,
+        config = FEATURE_INTERACTION_CONFIG + D0_SWEEP_OBJECT_24_SETTINGS,
     ),
     RESOLUTION_FEATURE_INTERACTION(
         id = "resolution-feature-interaction",
@@ -356,7 +384,7 @@ enum class ResolverTestSuiteDefinition(
         selectionMinimumCases = 5,
         selectionMinimumBatches = 15,
         selectionMinimumCombinationCases = 2,
-        config = FEATURE_INTERACTION_CONFIG + RESOLUTION_CONFIG_OVERRIDES,
+        config = FEATURE_INTERACTION_CONFIG + RESOLUTION_CONFIG_OVERRIDES + D0_SWEEP_OBJECT_24_SETTINGS,
         profile = "feature-interaction",
     ),
     RESOLVER23_FIELD_CHECKER_SUCCESS(
@@ -403,7 +431,7 @@ enum class ResolverTestSuiteDefinition(
         selectionMinimumCases = 5,
         selectionMinimumBatches = 15,
         selectionMinimumCombinationCases = 2,
-        config = passiveFieldCheckerConfig(runtime = false),
+        config = passiveFieldCheckerConfig(runtime = false) + D0_SWEEP_OBJECT_24_SETTINGS,
         fieldCheckerMode = GeneratedFieldCheckerMode.SUCCESS,
     ),
     RESOLVER23_FIELD_CHECKER_ROOT_REFERENCE(
@@ -415,7 +443,7 @@ enum class ResolverTestSuiteDefinition(
         selectionMinimumBatches = 15,
         selectionMinimumCombinationCases = 2,
         seed = 424242L,
-        config = rootReferenceFieldCheckerConfig(runtime = false),
+        config = rootReferenceFieldCheckerConfig(runtime = false) + D0_SWEEP_OBJECT_24_SETTINGS,
         fieldCheckerMode = GeneratedFieldCheckerMode.SUCCESS,
     ),
     RESOLVER23_TYPE_CHECKER_SUCCESS(
@@ -498,7 +526,7 @@ enum class ResolverTestSuiteDefinition(
         selectionMinimumCases = 5,
         selectionMinimumBatches = 15,
         selectionMinimumCombinationCases = 2,
-        config = passiveFieldCheckerConfig(runtime = true),
+        config = passiveFieldCheckerConfig(runtime = true) + D0_SWEEP_OBJECT_24_SETTINGS,
         fieldCheckerMode = GeneratedFieldCheckerMode.RUNTIME_SUCCESS,
     ),
     RESOLUTION_FIELD_CHECKER_ROOT_REFERENCE(
@@ -510,7 +538,7 @@ enum class ResolverTestSuiteDefinition(
         selectionMinimumBatches = 15,
         selectionMinimumCombinationCases = 2,
         seed = 424242L,
-        config = rootReferenceFieldCheckerConfig(runtime = true),
+        config = rootReferenceFieldCheckerConfig(runtime = true) + D0_SWEEP_COMBINED_SETTINGS,
         fieldCheckerMode = GeneratedFieldCheckerMode.RUNTIME_SUCCESS,
     ),
     RESOLUTION_TYPE_CHECKER_SUCCESS(
@@ -561,14 +589,15 @@ enum class ResolverTestSuiteDefinition(
         config =
             Config.default +
                 (SchemaObjectCount to 4..6) +
-                (ObjectFieldCount to 4..6) +
+                (ObjectFieldCount to 1..24) +
                 (FieldArgumentWeight to 0.8) +
                 (ExplicitFieldResolverWeight to 0.8) +
                 (DuplicateSelectionWeight to 0.8) +
                 (ResolverFragmentsEnabled to true) +
                 (ResolverFromArgumentVariablesEnabled to true) +
                 (ResolverVariableWeight to 1.0) +
-                (NodeResolversEnabled to false),
+                (NodeResolversEnabled to false) +
+                D0_SWEEP_OBJECT_24_SETTINGS,
     ),
     LIST_PASSIVE_DEEPENING(
         id = "list-passive-deepening",
@@ -593,7 +622,12 @@ enum class ResolverTestSuiteDefinition(
                 (RecursiveOutputEdgesEnabled to false) +
                 (ResolverFragmentsEnabled to true) +
                 (ResolverFragmentWeight to 1.0) +
-                (NodeResolversEnabled to false),
+                (NodeResolversEnabled to false) +
+                // The D0 sweep's field counts, without its sometimes-passive weight: replaying a sometimes-passive field under list outputs fails the witness oracle with
+                // "Registered resolver occurrence has no complete object fragment", which a stored batch must not do.
+                (QueryFieldCount to 1..15) +
+                (ObjectFieldCount to 1..24) +
+                (NestedQueryFieldCount to 1..7),
     ),
     RESOLVER_MUTATION(
         id = "resolver-mutation",
@@ -615,7 +649,8 @@ enum class ResolverTestSuiteDefinition(
                 (ResolverFragmentWeight to 1.0) +
                 (ResolverFromArgumentVariablesEnabled to true) +
                 (ResolverVariableWeight to 1.0) +
-                (NodeResolversEnabled to false),
+                (NodeResolversEnabled to false) +
+                D0_SWEEP_OBJECT_24_SETTINGS,
     ),
     RESOLVER23_FIELD_CHECKER_SUCCESS_STRESS(RESOLVER23_FIELD_CHECKER_SUCCESS),
     RESOLVER23_FIELD_CHECKER_DENIAL_STRESS(RESOLVER23_FIELD_CHECKER_DENIAL),
@@ -2650,7 +2685,8 @@ val RESOLUTION_STRESS_CONFIG_OVERRIDES: Config =
         (MaxSelectionDepth to 6) +
         (SometimesPassiveFieldWeight to 0.25)
 
-val RESOLVER23_STRESS_CONFIG_OVERRIDES: Config = Config.default + (ParentFieldsEnabled to true)
+val RESOLVER23_STRESS_CONFIG_OVERRIDES: Config =
+    Config.default + (ParentFieldsEnabled to true) + D0_SWEEP_OBJECT_24_SETTINGS
 
 /** The deep dependency-heavy stress distribution; a family's [overrides] apply last. */
 fun deepResolverStressConfig(
@@ -2797,7 +2833,8 @@ private fun typeCheckerConfig(runtime: Boolean): Config =
         (ResolverVariableCount to if (runtime) 1..1 else ResolverVariableCount.default) +
         (ResolverVariableWeight to 1.0) +
         (SometimesPassiveFieldWeight to 0.25) +
-        resolutionOverrides(runtime)
+        resolutionOverrides(runtime) +
+        D0_SWEEP_OBJECT_24_SETTINGS
 
 const val RESOLVER_TEST_SUITE_VARIANT_PROPERTY = "resolver.testSuite.variant"
 

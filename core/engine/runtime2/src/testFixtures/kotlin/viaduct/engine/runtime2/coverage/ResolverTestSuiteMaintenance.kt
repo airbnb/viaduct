@@ -16,17 +16,22 @@ import viaduct.engine.runtime2.propertytest.StoredBatchFeature
 import viaduct.engine.runtime2.propertytest.batchesUsing
 import viaduct.engine.runtime2.propertytest.configDrift
 import viaduct.engine.runtime2.propertytest.isResolverTestSuiteStored
+import viaduct.engine.runtime2.propertytest.numberBatches
 import viaduct.engine.runtime2.propertytest.poolBatchOf
 import viaduct.engine.runtime2.propertytest.workspaceRelativePath
 import viaduct.engine.runtime2.resolution.ResolutionDispatcherFactory
 import viaduct.engine.runtime2.resolution.configuredResolutionThreadCount
 
-/** Changes a stored suite surgically: drops the batches that use a removed feature, or adds a generation holding only the batches its gaps need. */
+/**
+ * Changes a stored suite surgically: drops the batches that use a removed feature, adds a generation holding only the batches its gaps need,
+ * or adds a generation holding one batch generated from a definition's new config, chosen to use as few droppable features as it can.
+ */
 object ResolverTestSuiteMaintenance {
     private const val USAGE =
         "Usage: ResolverTestSuiteMaintenance <resources-root> drop-using <feature> <suite-id>\n" +
             "       ResolverTestSuiteMaintenance <resources-root> drop-using <feature> --all [--dry-run]\n" +
-            "       ResolverTestSuiteMaintenance <resources-root> add <suite-id> --seed <n> --schemas <S> [--without <feature>]"
+            "       ResolverTestSuiteMaintenance <resources-root> add <suite-id> --seed <n> --schemas <S> [--without <feature>]\n" +
+            "       ResolverTestSuiteMaintenance <resources-root> add-batch <suite-id> --seed <n> [--batch <pool-batch>]"
 
     @JvmStatic
     fun main(args: Array<String>) {
@@ -57,8 +62,52 @@ object ResolverTestSuiteMaintenance {
                     without = single("--without")?.let(StoredBatchFeature::byId),
                 )
             }
+            "add-batch" -> {
+                val options = args.drop(3).chunkedOptions()
+                require(options.getValue(null).isEmpty() && options.keys.all { it == null || it in setOf("--seed", "--batch") }) { USAGE }
+                addBatch(
+                    resourcesRoot,
+                    ResolverTestSuiteDefinition.byId(args[2]),
+                    seed = requireNotNull(options["--seed"]?.singleOrNull()?.toLongOrNull()) { "--seed must be an integer" },
+                    poolBatch = options["--batch"]?.let { requireNotNull(it.singleOrNull()) { USAGE } },
+                )
+            }
             else -> throw IllegalArgumentException(USAGE)
         }
+    }
+
+    /**
+     * Records [definition]'s config in a new generation that holds one batch generated from it, so the suite never records a config without a
+     * batch generated from that config. Coverage is not measured, which keeps it usable for a suite too heavy to measure. Writes nothing when no
+     * config drifts. [poolBatch] names the pool batch to add, for when the default choice does not replay.
+     */
+    fun addBatch(
+        resourcesRoot: Path,
+        definition: ResolverTestSuiteDefinition,
+        seed: Long,
+        poolBatch: String? = null,
+    ): Boolean {
+        val suite = ResolverTestSuite.load(definition, resourcesRoot, checkConfigDrift = false)
+        val drift = definition.configDrift(suite.latestStoredGeneration)
+        if (drift.isEmpty()) {
+            println("${definition.id}: its definition sets no config its latest generation lacks; nothing to add")
+            return false
+        }
+        require(suite.generations.none { it.seed == seed }) { "${definition.id} already used seed $seed; pick a fresh seed" }
+        val generationId = suite.nextGenerationId()
+        val generated = runBlocking { generateResolverTestBatches(definition.counts, definition.config, seed) }
+        // The fewest features keep the batch that records the config from being dropped with a feature, which would move the drift baseline back.
+        val pool = definition.numberBatches(generated)
+        val batch =
+            if (poolBatch != null) {
+                requireNotNull(pool.firstOrNull { it.id == poolBatch }) { "${definition.id} pool holds no batch $poolBatch" }
+            } else {
+                pool.minBy { numbered -> StoredBatchFeature.entries.count { it.uses(numbered.batch) } }
+            }
+        println("${definition.id}: adding pool batch ${batch.id} as $generationId to record ${drift.joinToString()}")
+        val generation = ResolverTestSuiteGeneration(generationId, seed, definition.counts, GeneratorConfigData.from(definition.id, definition.config))
+        suite.appending(generation, generated, listOf(batch.id)).writeTo(resourcesRoot)
+        return true
     }
 
     fun dropUsing(

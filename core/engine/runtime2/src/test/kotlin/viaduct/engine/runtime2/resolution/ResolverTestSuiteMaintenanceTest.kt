@@ -158,7 +158,8 @@ class ResolverTestSuiteMaintenanceTest {
         Files.createTempDirectory("resolver-test-suite-maintenance").also { root ->
             definitions.forEach { suite ->
                 val stored = ResolverTestSuite.load(suite)
-                (if (batches == null) stored else stored.retaining(stored.batches.take(batches).map { it.id })).writeTo(root)
+                // The newest batch stays, since it is the one that records the definition's current config.
+                (if (batches == null) stored else stored.retaining((stored.batches.take(batches - 1) + stored.batches.last()).map { it.id })).writeTo(root)
             }
         }
 

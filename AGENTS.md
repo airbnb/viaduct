@@ -20,6 +20,10 @@ Tenant bootstrapping uses generated module config JSON under `META-INF/viaduct/e
 - [`impldocs/e2e-snapshot-test.md`](impldocs/e2e-snapshot-test.md) - Test publication process using a snapshot (good to use when you've changes the Gradle artifact logic)
 - [`impldocs/execution-registry-ksp-pipeline.md`](impldocs/execution-registry-ksp-pipeline.md) - KSP three-stage pipeline for generating the tenant module config: isolation mode, stale-output cleanup, and why assembly is non-incremental.
 
+## Generating resolver test cases
+
+Generated resolver tests must keep the total query execution bounded. Avoid combining recursive schema paths, list-valued object fields, and resolver-backed query fragments with high query or object-field counts; these shapes can multiply resolver-fragment work exponentially with depth. Before adding a broad generated case, run a small canary and inspect the expanded execution shape. If it shows rapidly growing fragment fan-out or times out, reduce or exclude that candidate and treat it as a test-generation problem rather than extending the timeout.
+
 ## Shell notes
 
 - This workspace commonly runs commands under `zsh`; `status` is a readonly special parameter there. When wrapping Gradle commands and preserving exit codes, use a variable name like `rc` or `exit_code`, not `status`.

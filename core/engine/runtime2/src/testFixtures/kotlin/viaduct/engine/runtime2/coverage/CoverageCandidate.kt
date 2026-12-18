@@ -85,6 +85,7 @@ sealed interface CoverageCandidate {
         val configOverrides: String = "",
         val generation: String = FIRST_GENERATION_ID,
         private val excluding: (ResolverTestBatch) -> Boolean = { false },
+        private val excludedBatchIds: Set<String> = emptySet(),
     ) : CoverageCandidate {
         override val config: Config = definition.config.withOverrides(configOverrides)
 
@@ -100,7 +101,10 @@ sealed interface CoverageCandidate {
         private suspend fun numbered(): List<NumberedResolverTestBatch> =
             generated ?: definition
                 .numberBatches(generateResolverTestBatches(counts, config, seed))
-                .filterNot { excluding(it.batch) }
+                .filterNot {
+                    excluding(it.batch) ||
+                        coverageBatchId(definition.id, generationBatchId(generation, it.id)) in excludedBatchIds
+                }
                 .map { numbered -> numbered.copy(id = generationBatchId(generation, numbered.id)) }
                 .also { generated = it }
 

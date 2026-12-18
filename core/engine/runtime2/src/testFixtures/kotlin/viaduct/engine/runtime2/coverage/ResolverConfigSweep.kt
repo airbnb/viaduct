@@ -33,16 +33,37 @@ data class ConfigSweepResult(
     val elapsedMillis: Long,
 )
 
+/** Coverage collection hit a per-schema resource bound. */
+class CoverageTestResourceBoundException(
+    val batchId: String,
+    val schemaId: String,
+    val bound: String,
+    val maximum: Int,
+    cause: Throwable,
+) : IllegalStateException(
+        "Coverage collection reached $bound bound $maximum for schema batch $batchId (schema $schemaId)",
+        cause,
+    )
+
 /** Measures [definition] regenerated with each variant's config on a pool of [counts]. */
 suspend fun ResolverContract.sweepConfigs(
     definition: ResolverTestSuiteDefinition,
     counts: TestCaseCount,
     variants: List<ConfigSweepVariant>,
+    seed: Long = definition.seed,
+    excludedBatchIds: Set<String> = emptySet(),
 ): List<ConfigSweepResult> {
     require(variants.isNotEmpty()) { "A config sweep needs at least one variant" }
     require(variants.map { it.name }.distinct().size == variants.size) { "Sweep variant names must be unique" }
     return variants.map { variant ->
-        val candidate = CoverageCandidate.Generated(definition, counts = counts, configOverrides = variant.overrides)
+        val candidate =
+            CoverageCandidate.Generated(
+                definition,
+                seed = seed,
+                counts = counts,
+                configOverrides = variant.overrides,
+                excludedBatchIds = excludedBatchIds,
+            )
         val (measurement, elapsed) = measureTimedValue { measureCoverage(candidate) }
         val report = measurement.report()
         ConfigSweepResult(

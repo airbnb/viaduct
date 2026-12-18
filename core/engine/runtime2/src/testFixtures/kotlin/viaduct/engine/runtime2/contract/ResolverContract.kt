@@ -51,6 +51,7 @@ interface ResolverContract {
     ): ObjectEngineResult
 
     /** Set [record] to false for generated cases or tests with multiple resolutions per method. */
+    @Suppress("TooGenericExceptionCaught")
     fun observeResolution(
         world: Assumptions,
         root: EngineObjectData.Sync,
@@ -67,8 +68,17 @@ interface ResolverContract {
             world = world,
             resolutionObserver = effectiveObserver,
         ).let { operation ->
+            val result =
+                try {
+                    recording?.resolve { resolve(operation, root, selections) } ?: resolve(operation, root, selections)
+                } catch (failure: Throwable) {
+                    // Prefer the bound violation: the engine may have surfaced it as an unrelated task failure.
+                    effectiveObserver.requireWithinBound()
+                    throw failure
+                }
+            effectiveObserver.requireWithinBound()
             RecordedResolverResolutionObservation(
-                result = recording?.resolve { resolve(operation, root, selections) } ?: resolve(operation, root, selections),
+                result = result,
                 operation = operation,
                 appliedResolverOccurrences = correctnessResolverObserver.invokedResolverOccurrences(),
                 providerReadObservations = correctnessResolverObserver.providerReadObservations(),

@@ -15,8 +15,8 @@
     "resolverFromObjectFieldVariablesEnabled" : true,
     "resolverFromProviderVariablesEnabled" : true,
     "resolverFromQueryFieldVariablesEnabled" : true,
-    "resolverQueryFragmentsEnabled" : true,
     "resolverQueryFragmentValuesAffectOutput" : false,
+    "resolverQueryFragmentsEnabled" : true,
     "resolverVariableSingletonCoercionEnabled" : true,
     "resolverVariablesEnabled" : true,
     "resolverVariablesOnNonQueryFieldsOnly" : false,
@@ -90,7 +90,7 @@
       "minimum" : 1
     },
     "nestedQueryFieldCount" : {
-      "maximum" : 3,
+      "maximum" : 7,
       "minimum" : 1
     },
     "objectFieldCount" : {

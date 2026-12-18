@@ -31,6 +31,7 @@ import viaduct.graphql.schema.ViaductSchema
 data class ResolutionWitnessBounds(
     val maxApplications: Int = 1_000_000,
     val maxResultNodes: Int = 1_000_000,
+    val maxResolutionTasks: Int = 1_000_000,
     val maxOperationSelections: Int = 100_000,
     val maxClosureSites: Int = 10_000,
     val maxFingerprintNodes: Int = 100_000,
@@ -39,6 +40,7 @@ data class ResolutionWitnessBounds(
     init {
         require(maxApplications > 0)
         require(maxResultNodes > 0)
+        require(maxResolutionTasks > 0)
         require(maxOperationSelections > 0)
         require(maxClosureSites > 0)
         require(maxFingerprintNodes > 0)
@@ -47,8 +49,8 @@ data class ResolutionWitnessBounds(
 }
 
 class ResolutionWitnessBoundExceededException(
-    bound: String,
-    maximum: Int,
+    val bound: String,
+    val maximum: Int,
 ) : IllegalStateException("Resolution witness exceeded $bound bound of $maximum")
 
 /** A deterministic, permutation-invariant structural description used only for diagnostics. */

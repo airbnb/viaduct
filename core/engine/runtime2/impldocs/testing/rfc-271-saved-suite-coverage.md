@@ -24,6 +24,65 @@ Without the environment variable, the experimental test is disabled. The `saved_
 
 The test code is in [SavedSuiteCoverageExperimentTest.kt](../../src/test/kotlin/viaduct/engine/runtime2/resolution/SavedSuiteCoverageExperimentTest.kt), and the local-only target is defined in [BUILD.bazel](../../src/test/kotlin/viaduct/engine/runtime2/resolution/BUILD.bazel).
 
+## Compare generator settings across seeds
+
+Use a paired seed sweep when deciding whether a generator setting changes D0. Each seed runs the complete variant list against the same generated-case count, so candidate differences are compared within seed. D0 is the score; resolver-fingerprint diversity is printed as a diagnostic only.
+
+The checked-in manifests define two repeatable SOMETIMES_PASSIVE campaigns:
+
+- [sometimes-passive-config-sweep.json](../../scripts/sometimes-passive-config-sweep.json) tests the baseline and the full candidate matrix.
+- [sometimes-passive-object-field-confirmation.json](../../scripts/sometimes-passive-object-field-confirmation.json) compares the baseline directly with `objectFieldCount=1..16`, `1..20`, and `1..24`.
+
+For an ordered multi-suite campaign, use the queue runner and its JSON task list. The example queues the two checked-in manifests:
+
+```shell
+python3 projects/viaduct/oss/core/engine/runtime2/scripts/run_resolver_config_sweep_queue.py projects/viaduct/oss/core/engine/runtime2/scripts/run_resolver_config_sweep_queue.example.json --output-dir /tmp/resolver-config-sweep-queue
+```
+
+The queue runs one manifest task at a time and records its state under the output directory. Each task delegates to the per-seed runner, which gates each seed on free memory and system load. A failed task is recorded and the queue continues; rerunning the same command skips completed tasks and retries incomplete ones. The complete checkout must include `WORKSPACE.bazel`, `.bazelrc`, and `bazel/configs/ai.bazelrc`; the runner checks these before invoking Bazel.
+
+Run the full matrix for seeds 7–12:
+
+```shell
+python3 projects/viaduct/oss/core/engine/runtime2/scripts/run_resolver_config_sweep.py \
+  projects/viaduct/oss/core/engine/runtime2/scripts/sometimes-passive-config-sweep.json \
+  --seeds 7-12 \
+  --output-dir /tmp/sometimes-passive-config-sweep
+```
+
+Run or extend the object-field confirmation through 30 paired seeds:
+
+```shell
+python3 projects/viaduct/oss/core/engine/runtime2/scripts/run_resolver_config_sweep.py \
+  projects/viaduct/oss/core/engine/runtime2/scripts/sometimes-passive-object-field-confirmation.json \
+  --seeds 7-36 \
+  --output-dir /tmp/sometimes-passive-object-field-confirmation
+```
+
+Summarize either campaign after it completes:
+
+```shell
+python3 projects/viaduct/oss/core/engine/runtime2/scripts/summarize_resolver_config_sweep.py \
+  /tmp/sometimes-passive-object-field-confirmation
+```
+
+The test requests the manifest's schema count and queries per schema for each seed. It reports the number of materialized cases, which can be lower than the request when generated inputs deduplicate. The runner starts one seed at a time, waits for available memory and system load to fall below the configured thresholds, and records start/end times, free-memory range, load average, process-tree RSS, test return code, and candidate failures in `task-state.json`. It writes one log per seed. The default memory floor is 1 GiB, the load ceiling is 2 times the CPU count, and the default per-seed Bazel timeout is 24 hours; these are configurable. A timeout of `0` leaves timeout selection to Bazel.
+
+The queue resumes completed seeds from the same output directory. If one candidate fails but other variants complete, the failure is recorded and the next seed runs. If the Bazel task itself fails, the queue stops and preserves the failed seed log and state; rerun the same command to retry it.
+
+The script finds the Treehouse root from its own path. Use `--repo-root <checkout>` when invoking it from a different checkout.
+
+The summarizer writes:
+
+- `per-seed-results.csv` with D0, materialized case count, obligations, and attribute support for each seed and variant.
+- `paired-results.csv` with each variant’s D0 change from the baseline and whether it preserved every obligation supported by the paired baseline runs.
+- `pairwise-results.csv` with direct paired D0 differences between every variant pair.
+- `candidate-failures.txt` with candidate-level errors found in the logs.
+
+The intervals are two-sided 95% paired-t intervals through 31 paired seeds, then use the normal 1.96 approximation. They are unadjusted for multiple comparisons. Predeclare a small set of pairwise contrasts and account for multiple testing before making confirmatory claims. Reusing the same seeds across variants is required for the paired comparison.
+
+The seed override and per-candidate failure capture are implemented in [ResolverConfigSweepExperimentTest.kt](../../src/test/kotlin/viaduct/engine/runtime2/resolution/ResolverConfigSweepExperimentTest.kt) and [ResolverConfigSweep.kt](../../src/testFixtures/kotlin/viaduct/engine/runtime2/coverage/ResolverConfigSweep.kt). Both scripts use only the Python standard library and expect macOS `vm_stat`, `ps`, Bazel, and the repository lint configuration to be available.
+
 ## Compare two candidates and read the page
 
 `compare_resolver_test_suites` replays two candidates and writes a text report and an HTML page. A candidate is a stored suite ID, or `<suite-id>@seed=<n>,size=<S:Q>,config=<name:value;...>` to regenerate the definition with overrides.
@@ -93,28 +152,33 @@ Read the named fields in each `RFC-271 suite=...` line this way:
 
 Before editing tests, write down why each suite exists, including correctness checks and whether it tests allowing, rejecting, or mixed checker results. The measurement does not record all of those purposes, so protect them with explicit required suite IDs or other tests that prove the same thing.
 
-For the full set of tests you plan to keep, declare a minimum number of different cases for each behavior that must remain. Require all five RFC-271 behaviors in the combined set and write down a minimum case count for each. Add any extra behavior or resolver feature as a requirement only when the test strategy needs it; do not require every behavior in every suite by default.
+For the full set of tests you plan to keep, declare a minimum number of different cases for each behavior that must remain. The report's complete obligation catalog is below: five core RFC-271 obligations and fourteen supplemental obligations. Require the five core obligations in the combined set and add supplemental obligations only when the test strategy needs them; do not require every obligation in every suite by default. These codes are features in each case's vector, and D0 counts distinct combinations of those features. Some evidence is local to one resolver occurrence; other evidence depends on a whole execution, a dependency relationship, or the result tree.
 
-| Label | Behavior to require when relevant |
-| --- | --- |
-| A | One field uses both an argument from the query and a value stored on its object. |
-| FO | The value produced by one field is used by at least two other fields. |
-| FI | One field uses values produced by at least two other fields. |
-| X | One test case uses query arguments and stored object values. |
-| B | One test case includes both successful field results and an error result. |
-
-The report also counts these additional behaviors. Decide which matter for the suite set, then set a minimum for each one you require.
-
-| Additional behavior | What it means |
-| --- | --- |
-| List-element object-field error | A field on an item in a list uses a value from that item and returns an error. |
-| Nested resolver output | A field returns an object whose nested fields are also supplied by resolvers. |
-| Nested field reads parent | A nested field uses a value supplied by a field on its parent object. |
-| Read crosses list depth | One field uses a value from another field at a different list depth. |
-| Dependency diamond | One field's value is used by two fields, and both are used by another field. |
-| Null or error reaches consumer | A field reads a value from another field, and that value is null or an error. |
+| Code | Level | Evidence counted |
+| --- | --- | --- |
+| A | Core | One invoked occurrence has both argument and object-field bindings. |
+| FO | Core | One provider occurrence has recorded reads from at least two consumers. |
+| FI | Core | One consumer occurrence has recorded reads from at least two providers. |
+| X | Core | Argument and object-field bindings occur on invoked rows in one execution. |
+| B | Core | One execution has invoked non-error and error outputs. |
+| LOE | Supplemental | One invoked occurrence is in a list element, uses an object-field binding, and returns an error. |
+| OD | Supplemental | One invoked resolver occurrence is an ancestor of another invoked resolver in the result tree. |
+| DA | Supplemental | A provider's owning object is an ancestor of the resolver field that reads it. |
+| LX | Supplemental | A recorded provider read connects occurrences with different list-ancestor depths. |
+| DD | Supplemental | Recorded provider reads form a four-edge diamond from one provider through two consumers to one consumer. |
+| NE | Supplemental | A recorded read delivers a null or error provider outcome to a consumer occurrence. |
+| AVB | Supplemental | An invoked resolver or checker uses a variable bound from an argument. |
+| AM | Supplemental | An invoked resolver or checker binds a variable through multiple input-object fields. |
+| CRV | Supplemental | An invoked checker has a variable bound at runtime from an argument, field, or provider. |
+| FCI | Supplemental | A field checker is invoked for a generated occurrence. |
+| FRI | Supplemental | A field resolver is invoked for a generated occurrence. |
+| FCWR | Supplemental | A field checker is invoked for an occurrence supplied without invoking its field resolver. |
+| FL | Supplemental | An invoked resolver in a list element has an object fragment that selects a resolver-backed field. |
+| FE | Supplemental | An invoked resolver's object fragment selects a resolver-backed field that completed as null or an error. |
 
 Resolver features describe what the tests use, such as where a field runs, what kind of inputs it has, and what it returns. They are descriptive until you choose one as a requirement and set its minimum case count.
+
+Object-fragment taxonomy attributes are also reported separately from obligations: `reads_resolver_field`, `reads_nested_resolver_field`, `crosses_list`, `type_conditioned`, and `traverses_parent`. They describe a resolver's fragment shape; they do not enter the obligation vector unless an explicit obligation above is satisfied.
 
 ## Check that saved tests catch feature removal
 
@@ -172,3 +236,16 @@ The **most-common share** is the fraction of cases with the most frequent combin
 **Jaccard similarity** compares two combinations by dividing the number of behaviors they share by the total number of behaviors in either combination. A high value means the combinations are alike; it does not show that the tests are duplicates.
 
 The case counts for different behaviors overlap because one test can show several behaviors. Do not add the counts from different behavior rows to estimate the number of unique tests.
+
+## Run multi-suite campaigns on AirDev
+
+Use this workflow when a sweep takes long enough to split across AirDev workspaces. AirDev provides isolated compute workspaces; the sweep scripts run Bazel in the checkout selected by `--repo-root` or the checkout containing the script. Use a full Treehouse checkout with `WORKSPACE.bazel`, `.bazelrc`, and `bazel/configs/ai.bazelrc`. The per-seed runner checks for these files and rejects an incomplete checkout before starting Bazel.
+
+1. **Choose the question and suites first.** For each suite, state the behavior it is meant to exercise and list its required obligations. Select generator settings that could affect that purpose. Keep each suite’s experiment separate so every result answers a suite-specific question.
+2. **Freeze the comparison.** Use the same generated schema count, queries per schema, and candidate list for every seed in one manifest. Include the current configuration as the baseline, change one parameter family at a time, and use identical seeds for every candidate. D0, the number of distinct obligation vectors, is the primary score. Treat resolver-fingerprint diversity as diagnostic output only. Verify that every candidate preserves the suite’s required obligations before recommending it.
+3. **Split work without overlapping seeds.** Give each AirDev workspace the same branch/revision and manifest, assign disjoint seed ranges, and use a separate output directory per workspace. The checked-in queue serializes tasks and resumes state only within its own output directory; it does not coordinate a shared seed pool between workspaces. Track assigned ranges across workspaces to avoid duplicate work. Do not run multiple Bazel sweeps concurrently in one checkout.
+4. **Run and keep the evidence.** Run the queue command in each workspace with its assigned manifest and seeds. Keep `queue-state.json`, per-seed `task-state.json`, and all seed logs. Resource gating waits for available memory and system load to fall below configured limits. The runner records free-memory samples, load, process-tree RSS, elapsed time, return code, and candidate failures. The default test timeout is 24 hours because duration depends on the suite and configuration; use a measured timeout or `0` for Bazel’s timeout selection instead of an arbitrary five-minute cap.
+5. **Use completed paired results only.** A seed is usable only when its log contains complete candidate results. Do not count a queue entry marked “running” as complete unless its log proves completion; do not treat timeouts or runner errors as low D0. Preserve failed logs, record the cause, and rerun incomplete work with the same seed and output directory. Check actual materialized case counts and required obligations before comparing candidates.
+6. **Summarize and decide.** Run the summarizer for each output directory and combine per-seed CSV rows for the same manifest before calculating campaign totals. Compare candidates within each seed, inspect paired D0 deltas and intervals, and report completed-pair counts. Do not compare raw D0 across different suites; compare each candidate with that suite’s own baseline. Increase the paired seed count when the direction or interval is unclear, and keep failures and excluded seeds visible.
+
+The [sweep manifest](../../scripts/sometimes-passive-config-sweep.json) defines the suite ID, schema count, queries per schema, baseline, and candidate variants. [The per-seed runner](../../scripts/run_resolver_config_sweep.py) runs every variant for each assigned seed and waits for local resources. [The queue runner](../../scripts/run_resolver_config_sweep_queue.py) runs an ordered list of manifest tasks and resumes completed tasks in its output directory. [The summarizer](../../scripts/summarize_resolver_config_sweep.py) converts completed logs into per-seed, paired, and pairwise CSVs. Start from the checked-in example manifest and queue; copy and adjust them for another suite, and record the manifest revision and seed allocation with the results.

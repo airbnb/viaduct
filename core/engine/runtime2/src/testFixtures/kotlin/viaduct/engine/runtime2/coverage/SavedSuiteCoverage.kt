@@ -1,10 +1,12 @@
 package viaduct.engine.runtime2.coverage
 
 import java.util.UUID
+import viaduct.engine.runtime2.arbitrary.ResolutionWitnessBoundExceededException
 import viaduct.engine.runtime2.contract.GeneratedCaseAssertions
 import viaduct.engine.runtime2.contract.ResolverContract
 import viaduct.engine.runtime2.contract.assertAll
 import viaduct.engine.runtime2.contract.observeGeneratedCase
+import viaduct.engine.runtime2.correctresolution.ResolutionTaskBoundExceededException
 import viaduct.engine.runtime2.propertytest.ResolverTestCaseId
 import viaduct.engine.runtime2.propertytest.ResolverTestSuite
 
@@ -16,7 +18,10 @@ suspend fun ResolverContract.measureSavedSuiteCoverage(
     selectedBatchId: String? = null,
 ): ResolverCoverageMeasurement = measureCoverage(CoverageCandidate.Stored(suite, selectedCase, selectedBatchId), runId)
 
+private const val MAX_BOUND_CAUSE_DEPTH = 16
+
 /** Failure or interruption yields no measurement. */
+@Suppress("TooGenericExceptionCaught")
 suspend fun ResolverContract.measureCoverage(
     candidate: CoverageCandidate,
     runId: String = UUID.randomUUID().toString(),
@@ -28,9 +33,31 @@ suspend fun ResolverContract.measureCoverage(
     val dependencies = mutableListOf<ResolverDependencyRow>()
     val checkerOccurrences = mutableListOf<CheckerCoverageOccurrence>()
     val expectedCases = candidate.replay { world, testCase, test ->
-        val observation = observeGeneratedCase(world, testCase).assertAll(
-            GeneratedCaseAssertions.defaultGeneratedContract + GeneratedCaseAssertions.fromFieldBindings,
-        )
+        val observation =
+            try {
+                observeGeneratedCase(world, testCase).assertAll(
+                    GeneratedCaseAssertions.defaultGeneratedContract + GeneratedCaseAssertions.fromFieldBindings,
+                )
+            } catch (failure: Throwable) {
+                // A bound hit inside resolution reaches here wrapped by the engine's task and coroutine errors.
+                val limit =
+                    generateSequence(failure) { it.cause }.take(MAX_BOUND_CAUSE_DEPTH)
+                        .firstOrNull { it is ResolutionWitnessBoundExceededException || it is ResolutionTaskBoundExceededException }
+                        ?: throw failure
+                val (boundName, maximum) =
+                    when (limit) {
+                        is ResolutionTaskBoundExceededException -> "resolution-task" to limit.maximum
+                        is ResolutionWitnessBoundExceededException -> limit.bound to limit.maximum
+                        else -> error("Unexpected bound exception type: ${limit::class}")
+                    }
+                throw CoverageTestResourceBoundException(
+                    batchId = test.batchId,
+                    schemaId = test.schemaId,
+                    bound = boundName,
+                    maximum = maximum,
+                    cause = limit,
+                )
+            }
         val execution = CoverageExecution(runId, "execution-${executions.size + 1}", test)
         executions += execution
         // The permutation execution validates correctness; it is not another supporting test.

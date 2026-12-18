@@ -4,6 +4,7 @@ import java.util.Collections
 import java.util.IdentityHashMap
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.atomic.AtomicInteger
 import viaduct.engine.runtime2.model.ObjectEngineResult
 import viaduct.engine.runtime2.model.PathComponent
 import viaduct.engine.runtime2.model.ResolverOccurrenceId
@@ -19,6 +20,10 @@ import viaduct.engine.runtime2.resolution.framework.ResolverProviderReadObservat
 import viaduct.engine.runtime2.resolution.framework.RootFieldReferenceInvocationObservation
 import viaduct.engine.runtime2.resolution.framework.SharedOERContext
 import viaduct.engine.runtime2.resolution.framework.SharedOrchestrationTask
+
+class ResolutionTaskBoundExceededException(
+    val maximum: Int,
+) : IllegalStateException("Resolution task count exceeded bound of $maximum")
 
 internal data class ResolverConformanceEvidence(
     val conforms: Boolean,
@@ -47,8 +52,37 @@ private data class CachedResolverConformanceEvidence(
  */
 open class CorrectnessResolverObserver(
     private val delegate: ResolutionObserver = ResolutionObserver.NOP,
+    private val maxPreparedTasks: Int = DEFAULT_MAX_PREPARED_TASKS,
 ) : ResolutionObserver {
-    override val onTaskPrepared: ((ResolutionTask) -> Unit)? get() = delegate.onTaskPrepared
+    init {
+        require(maxPreparedTasks > 0)
+    }
+
+    private val preparedTasks = AtomicInteger()
+
+    @Volatile
+    private var exceededBound: ResolutionTaskBoundExceededException? = null
+
+    /**
+     * Fails an operation whose resolution outgrows [maxPreparedTasks] while it executes, before the post-hoc
+     * result-node bound could apply. A generated case that fans out this far exhausts memory first.
+     * The engine treats a throw here as an ordinary task failure, so [requireWithinBound] re-raises it
+     * to the caller once resolution has unwound.
+     */
+    override val onTaskPrepared: ((ResolutionTask) -> Unit)? =
+        { task ->
+            if (preparedTasks.incrementAndGet() > maxPreparedTasks) {
+                val exceeded = exceededBound ?: ResolutionTaskBoundExceededException(maxPreparedTasks).also { exceededBound = it }
+                throw exceeded
+            }
+            delegate.onTaskPrepared?.invoke(task)
+        }
+
+    /** Throws the bound violation recorded while this operation resolved, if any. */
+    fun requireWithinBound() {
+        exceededBound?.let { throw it }
+    }
+
     override val onTaskExecution: ((ResolutionTask, ResolutionTaskState, Throwable?) -> Unit)? get() = delegate.onTaskExecution
 
     private val checkerQueryResults =
@@ -324,6 +358,8 @@ open class CorrectnessResolverObserver(
 
     fun rootFieldReferenceInvocations(): List<RootFieldReferenceInvocationObservation> = rootFieldReferenceInvocations.toList()
 }
+
+private const val DEFAULT_MAX_PREPARED_TASKS = 1_000_000
 
 private data class OEROccurrenceAddress(
     val root: ObjectEngineResult,

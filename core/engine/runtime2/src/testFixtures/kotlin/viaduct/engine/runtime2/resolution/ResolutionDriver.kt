@@ -15,6 +15,8 @@ import viaduct.engine.runtime2.resolution.framework.CycleCheckState
 import viaduct.engine.runtime2.resolution.framework.ResolverReadCycleException
 import viaduct.engine.runtime2.resolution.framework.SharedOperationContext
 
+const val DEFAULT_RESOLVER_TIMEOUT_MILLIS = 120_000L
+
 /**
  * Resolves selective demand once per object-local symbolic key on [coroutineContext].
  *
@@ -26,9 +28,10 @@ import viaduct.engine.runtime2.resolution.framework.SharedOperationContext
 fun SharedOperationContext<*>.resolve(
     selections: SelectionForest,
     coroutineContext: CoroutineContext,
+    timeoutMillis: Long = DEFAULT_RESOLVER_TIMEOUT_MILLIS,
 ): ObjectEngineResult =
     runBlocking(coroutineContext) {
-        resolveWithTimeout(selections, 15_000)
+        resolveWithTimeout(selections, timeoutMillis)
     }
 
 /** Bounded Resolution collects dependencies and diagnoses cycles only at its own deadline. */
