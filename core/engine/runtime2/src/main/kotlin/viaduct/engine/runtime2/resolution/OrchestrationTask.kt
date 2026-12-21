@@ -36,7 +36,7 @@ internal class OrchestrationTask private constructor(
         private set
     internal var typeCheckerPublications = emptyList<SymbolicTypeCheckerPublicationOccurrence>()
         private set
-    private val conditionedPassivePublications = mutableListOf<SymbolicFieldPublicationOccurrence>()
+    private val asyncPassivePublications = mutableListOf<SymbolicFieldPublicationOccurrence>()
 
     init {
         val occurrence = objectOER.occurrence
@@ -117,7 +117,7 @@ internal class OrchestrationTask private constructor(
     }
 
     override val hasActiveWork: Boolean
-        get() = typeCheckerPublications.isNotEmpty() || conditionedPassivePublications.isNotEmpty() || listOf(closedConstructionDemand.objectRooted, closedConstructionDemand.queryRooted).any {
+        get() = typeCheckerPublications.isNotEmpty() || asyncPassivePublications.isNotEmpty() || listOf(closedConstructionDemand.objectRooted, closedConstructionDemand.queryRooted).any {
                 closedOER ->
             closedOER.fieldCheckerOccurrences.isNotEmpty() ||
                 closedOER.hasActiveFields ||
@@ -125,13 +125,13 @@ internal class OrchestrationTask private constructor(
         }
 
     /** Passive descent prepares the publication; field dispatch remains owned by this task. */
-    internal fun prepareConditionedPassiveValue(sourceOccurrence: PassiveValueOccurrence) {
-        conditionedPassivePublications += FieldResolverTask.prepareConditionedPassiveValue(this, sourceOccurrence)
+    internal fun prepareAsyncPassiveValue(sourceOccurrence: PassiveValueOccurrence) {
+        asyncPassivePublications += FieldResolverTask.prepareAsyncPassiveValue(this, sourceOccurrence)
     }
 
     override fun prepareAndDispatchFieldWork() {
         val fieldPublications = FieldResolverTask.prepareAll(this)
-        (fieldPublications + conditionedPassivePublications).forEach(operation.dispatcher::dispatchFieldResolver)
+        (fieldPublications + asyncPassivePublications).forEach(operation.dispatcher::dispatchFieldResolver)
         checkerPreparation.executablePublications.forEach { publication ->
             operation.dispatcher.dispatchFieldChecker(publication)
         }

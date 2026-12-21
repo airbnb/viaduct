@@ -17,7 +17,7 @@ import viaduct.engine.runtime2.resolution.framework.Demand
 import viaduct.graphql.schema.ViaductSchema
 
 /**
- * One source of a value: a resolver invocation, reference, or conditioned passive value.
+ * One source of a value: a resolver invocation, reference, or asynchronous passive value.
  * Reference-hop invocations contribute values without owning separate destination cells.
  */
 internal sealed interface ValueSourceOccurrence {
@@ -65,7 +65,7 @@ internal data class RootFieldReferenceOccurrence(
         selection.key.field.outputType,
 ) : ActiveFieldOccurrence
 
-/** A conditioned passive value whose embedded references must not launch before activation. */
+/** An asynchronous passive value whose embedded references must not launch before activation. */
 internal data class PassiveValueOccurrence(
     override val selection: ObjectSelection,
     val value: ResolverOutputData?,

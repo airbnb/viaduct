@@ -7,16 +7,19 @@ import viaduct.engine.runtime2.model.ObjectEngineResult
 import viaduct.engine.runtime2.model.ObjectSelection
 import viaduct.engine.runtime2.model.ObjectSelectionForest
 import viaduct.engine.runtime2.model.PathComponent
-import viaduct.engine.runtime2.model.ResolverOutputData
 import viaduct.engine.runtime2.model.RootFieldReferenceData
 import viaduct.engine.runtime2.model.SelectionForest
 import viaduct.engine.runtime2.model.merge
+import viaduct.engine.runtime2.model.outputType
+import viaduct.engine.runtime2.model.rootFieldReferenceDataOrNull
 import viaduct.engine.runtime2.resolution.framework.Demand
 import viaduct.engine.runtime2.resolution.framework.OEROccurrence
 import viaduct.engine.runtime2.resolution.framework.OrchestrationConstructionDemand
 import viaduct.engine.runtime2.resolution.framework.ResolutionTask
 import viaduct.engine.runtime2.resolution.framework.SharedPassiveValueResolutionLogic
 import viaduct.graphql.schema.ViaductSchema
+
+private const val PASSIVE_LIST_FAN_OUT_MIN_SIZE = 16
 
 /** Only symbolic demand and task dispatch are specific to Resolution. */
 internal class PassiveValueResolutionLogic(
@@ -83,25 +86,36 @@ internal class PassiveValueResolutionLogic(
         )
     }
 
-    override fun deferReferenceList(
+    override fun asyncPassiveList(
         orchestration: OrchestrationTask,
         selection: ObjectSelection,
-        value: ResolverOutputData?,
+        value: List<*>,
         invocationDemand: SelectionForest,
         constructionDemand: Demand<SelectionForest>,
     ): Boolean {
-        if (selection.inclusionCondition === InclusionCondition.Always) return false
-        if (selection.inclusionCondition !== InclusionCondition.Never) {
-            orchestration.prepareConditionedPassiveValue(
-                PassiveValueOccurrence(
-                    selection = selection,
-                    value = value,
-                    invocationDemand = invocationDemand,
-                    publicationConstructionDemand = constructionDemand,
-                    publicationPath = orchestration.objectOER.occurrence.coordinate(selection.key),
-                ),
-            )
+        if (selection.inclusionCondition === InclusionCondition.Always) {
+            if (
+                operation.inOrderedMutation ||
+                value.size < PASSIVE_LIST_FAN_OUT_MIN_SIZE ||
+                selection.key.field.outputType.baseTypeDef !is ViaductSchema.CompositeTypeDef
+            ) {
+                return false
+            }
+        } else {
+            if (!value.containsListElementRootFieldReference()) return false
+            if (selection.inclusionCondition === InclusionCondition.Never) return true
         }
+        orchestration.prepareAsyncPassiveValue(
+            PassiveValueOccurrence(
+                selection = selection,
+                value = value,
+                invocationDemand = invocationDemand,
+                publicationConstructionDemand = constructionDemand,
+                publicationPath = orchestration.objectOER.occurrence.coordinate(selection.key),
+            ),
+        )
         return true
     }
 }
+
+private fun List<*>.containsListElementRootFieldReference(): Boolean = any { it.rootFieldReferenceDataOrNull() != null || it is List<*> && it.containsListElementRootFieldReference() }

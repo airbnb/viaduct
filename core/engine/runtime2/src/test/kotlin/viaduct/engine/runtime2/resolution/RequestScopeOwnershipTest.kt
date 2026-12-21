@@ -74,10 +74,10 @@ class RequestScopeOwnershipTest {
         )
 
         // List-element references may be discovered after their containing orchestration freezes.
-        // Every ordinary or conditioned passive field publication dispatches from orchestration.
+        // Every ordinary or asynchronous passive field publication dispatches from orchestration.
         val fieldResolverSource = sourceDirectory.resolve("FieldResolverTask.kt").readText()
         val beforeListHelper = fieldResolverSource.substringBefore("fun prepareAndDispatchListElement(")
-        val afterListHelper = fieldResolverSource.substringAfter("fun prepareConditionedPassiveValue(")
+        val afterListHelper = fieldResolverSource.substringAfter("fun prepareAsyncPassiveValue(")
         assertTrue(!fieldDispatch.containsMatchIn(beforeListHelper + afterListHelper))
         assertEquals(1, fieldDispatch.findAll(fieldResolverSource).count())
 

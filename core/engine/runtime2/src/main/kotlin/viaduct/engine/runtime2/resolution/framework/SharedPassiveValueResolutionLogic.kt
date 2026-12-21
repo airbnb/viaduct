@@ -118,17 +118,11 @@ abstract class SharedPassiveValueResolutionLogic<
         creator: ResolutionTask?,
     )
 
-    /**
-     * Gates passive resolution of a reference-bearing list. Resolution defers conditional lists so their
-     * references execute only if inclusion succeeds, and omits Never lists. Resolvers without
-     * conditional activation use the default immediate passive resolution.
-     *
-     * @return true when the hook has registered deferred work or omitted the list; false to resolve it passively now.
-     */
-    protected open fun deferReferenceList(
+    /** Returns true when orchestration takes ownership of the list or inclusion omits it. */
+    protected open fun asyncPassiveList(
         orchestration: T,
         selection: ObjectSelection,
-        value: ResolverOutputData?,
+        value: List<*>,
         invocationDemand: SelectionForest,
         constructionDemand: Demand<SelectionForest>,
     ): Boolean = false
@@ -243,8 +237,7 @@ abstract class SharedPassiveValueResolutionLogic<
         invocationDemand: SelectionForest = constructionDemand.values,
         creator: ResolutionTask? = null,
     ) {
-        // Close demand and prepare the task first: passive descent writes into its OER and may add
-        // deferred work to it.
+        // Passive descent needs the OER to register asynchronous list publications.
         val orchestration = closeAndPrepareOrchestration(occurrence, source, constructionDemand, creator)
 
         // Supply passive fields from the source.
@@ -284,8 +277,7 @@ abstract class SharedPassiveValueResolutionLogic<
      * Passively resolves source-supplied argumentless fields into [orchestration] without creating or
      * dispatching an orchestration task. Ignores fields outside effective demand and
      * propagates the OER's closed demand to descendants. Parent fields are provided structurally,
-     * and direct references belong to active resolution. Reference-bearing lists are omitted when
-     * undemanded or deferred by [deferReferenceList].
+     * and direct references belong to active resolution. [asyncPassiveList] can schedule demanded lists asynchronously.
      */
     internal fun materializePassiveFields(
         orchestration: T,
@@ -313,7 +305,6 @@ abstract class SharedPassiveValueResolutionLogic<
             val value = source.outputValue(fieldName)
             // Direct references are classified as executable work by object orchestration.
             if (value.rootFieldReferenceDataOrNull() != null) return@forEach
-            val containsReference = value.containsListElementRootFieldReference()
             for (key in demandedKeys) {
                 check(key is ObjectEngineResult.GroundKey) {
                     "Passive returned field has an open key: $key"
@@ -322,8 +313,8 @@ abstract class SharedPassiveValueResolutionLogic<
                 val childConstruction =
                     closedConstructionDemand.descendants(key)
                 if (
-                    containsReference &&
-                    deferReferenceList(
+                    value is List<*> && key in passiveByKey &&
+                    asyncPassiveList(
                         orchestration = orchestration,
                         selection = passiveByKey.getValue(key),
                         value = value,
@@ -351,9 +342,3 @@ abstract class SharedPassiveValueResolutionLogic<
         }
     }
 }
-
-/**
- * Whether this value is a list containing a root-field reference, directly or through nested lists.
- * References inside objects are handled by those objects' own resolution lifecycles.
- */
-private fun Any?.containsListElementRootFieldReference(): Boolean = this is List<*> && any { it.rootFieldReferenceDataOrNull() != null || it.containsListElementRootFieldReference() }

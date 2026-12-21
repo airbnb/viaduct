@@ -13,7 +13,6 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.runBlocking
@@ -26,17 +25,13 @@ import viaduct.engine.api.mocks.MockExecutorCodeInjector
 import viaduct.engine.api.mocks.fetchAs
 import viaduct.engine.api.spi.CoroutineInterop
 import viaduct.engine.runtime.execution.DefaultCoroutineInterop
-import viaduct.engine.runtime2.model.ListEngineResult
-import viaduct.engine.runtime2.model.ObjectEngineResult
-import viaduct.engine.runtime2.model.materializeCheckedValue
-import viaduct.engine.runtime2.model.requireField
 import viaduct.service.api.ExecutionResult
 import viaduct.service.api.spi.FlagManager
 import viaduct.service.api.spi.mocks.MockFlagManager
 import viaduct.service.runtime.SchemaConfiguration
 import viaduct.service.runtime.StandardViaduct
 
-/** Runs a resolver's ready result tree through Engine2 on a thread pool and records which threads complete it. */
+/** Runs a resolver's result tree through Engine2 on a thread pool and records which threads complete it. */
 class Engine2CompletionListFanOutTest {
     @Test
     fun `a query's large sibling lists of objects complete on the threads that complete their futures`() {
@@ -87,35 +82,20 @@ class Engine2CompletionListFanOutTest {
     }
 
     @Test
-    fun `a field batch below a ready large list on its own task is loaded in one call`() {
+    fun `a field batch below a large list is loaded in one call for queries and mutations`() {
         val calls = CopyOnWriteArrayList<List<Int>>()
-        val listWasReady = AtomicBoolean()
-        val listReturnedFuture = AtomicBoolean()
-        val observeListFetch = object : SimplePerformantInstrumentation() {
-            override fun instrumentDataFetcher(
-                dataFetcher: DataFetcher<*>,
-                parameters: InstrumentationFieldFetchParameters,
-                state: InstrumentationState?,
-            ): DataFetcher<*> {
-                if (parameters.field.name != "days") return dataFetcher
-                return DataFetcher { environment ->
-                    val parent = environment.getSource<Runtime2ExecutionSource>()!!.objectResult
-                    val key = ObjectEngineResult.GroundKey.of(parent.type.requireField("days"), emptyMap())
-                    val list = parent.getCell(key).materializeCheckedValue { true }
-                    listWasReady.set(list is ListEngineResult && list.all { it.materializeCheckedValue { true } is ObjectEngineResult })
-                    dataFetcher.get(environment).also { listReturnedFuture.set(it is CompletableFuture<*>) }
-                }
-            }
-        }
         val module = EngineTestModule(
             """
             extend type Query { calendar: Calendar @resolver }
+            extend type Mutation { update: Calendar @resolver }
             type Calendar { days: [Day] }
             type Day { index: Int, price: Int @resolver }
             """.trimIndent(),
         ) {
             val calendarDays = DAYS.map { day -> mapOf("index" to day) }
-            fieldWithValue("Query" to "calendar", createEngineObjectData("Calendar", "days" to calendarDays))
+            val calendar = createEngineObjectData("Calendar", "days" to calendarDays)
+            fieldWithValue("Query" to "calendar", calendar)
+            fieldWithValue("Mutation" to "update", calendar)
             field("Day" to "price") {
                 resolver {
                     objectSelections("index")
@@ -128,13 +108,13 @@ class Engine2CompletionListFanOutTest {
             }
         }
 
-        val result = module.execute("{ calendar { days { index price } } }", instrumentation = observeListFetch)
-
-        assertTrue(listWasReady.get(), "The days list and its checked items must be ready at fetch time")
-        assertTrue(listReturnedFuture.get(), "The ready days list must complete on its own task")
         val days = DAYS.map { day -> mapOf("index" to day, "price" to day * 100) }
-        assertEquals(mapOf("data" to mapOf("calendar" to mapOf("days" to days))), result.toSpecification())
-        assertEquals(listOf(DAYS), calls.map { it.sorted() })
+        for (operation in listOf("{ calendar { days { index price } } }", "mutation { calendar: update { days { index price } } }")) {
+            calls.clear()
+            val result = module.execute(operation)
+            assertEquals(mapOf("data" to mapOf("calendar" to mapOf("days" to days))), result.toSpecification(), operation)
+            assertEquals(listOf(DAYS), calls.map { it.sorted() }, operation)
+        }
     }
 
     private fun calendarModule() =

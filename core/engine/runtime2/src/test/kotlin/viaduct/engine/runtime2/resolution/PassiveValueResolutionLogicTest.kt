@@ -38,6 +38,9 @@ import viaduct.engine.runtime2.model.testing.emptyFragmentOf
 import viaduct.engine.runtime2.model.testing.fragmentFrom
 import viaduct.engine.runtime2.model.testing.objectOf
 import viaduct.engine.runtime2.model.testing.snipToDemand
+import viaduct.engine.runtime2.resolution.framework.Demand
+import viaduct.engine.runtime2.resolution.framework.ResolutionObserver
+import viaduct.engine.runtime2.resolution.framework.ResolutionTask
 import viaduct.engine.runtime2.resolution.framework.SharedOperationContext
 import viaduct.graphql.schema.ViaductSchema
 
@@ -215,7 +218,72 @@ class PassiveValueResolutionLogicTest : ResolutionDispatcherResource {
     }
 
     @Test
-    fun `passive-only object trees freeze synchronously as they are created`() {
+    fun `only eligible passive lists get an asynchronous field task`() {
+        val fixture = TestWorld.fromSDL(
+            """
+                type Query { container: Container! }
+                type Container { first: [Item!]! second: [Item!]! small: [Item!]! labels: [String!]! }
+                type Item { value: String! }
+            """.trimIndent(),
+        )
+        val schema = fixture.assumptions.schema
+        val container = schema.requireObjectField("Query", "container")
+        val demand = fixture.schemas.fragmentFrom(
+            "fragment ignored on Container { first { value } second { value } small { value } labels }",
+        ).subselections
+        val labels = List(16) { it.toString() }
+        val items = labels.map { label -> schema.objectOf("Item") { "value" setTo label } }
+        val output = schema.objectOf("Container") {
+            "first" setTo items
+            "second" setTo items.reversed()
+            "small" setTo items.dropLast(1)
+            "labels" setTo labels
+        }
+
+        fun ObjectEngineResult.cell(name: String) = getCell(schema.requireObjectField("Container", name).key())
+
+        fun resolve(ordered: Boolean) =
+            runBlocking {
+                val fields = mutableListOf<String>()
+                val observer = object : ResolutionObserver {
+                    override val onTaskPrepared: (ResolutionTask) -> Unit = { task ->
+                        if (task is FieldResolverTask) fields.add(task.publication.sourceOccurrence.selection.key.field.name)
+                    }
+                }
+                val base = SharedOperationContext.create(fixture.assumptions, resolutionObserver = observer)
+                val result = coroutineScope {
+                    val operation = OperationContext.create(base, this, inOrderedMutation = ordered)
+                    val parent = assertIs<ObjectEngineResult>(
+                        operation.passiveValues.resolvePassiveValues(
+                            value = output,
+                            root = ObjectEngineResult.of(schema.requireQueryTypeDef(), values = emptyMap()),
+                            expectedType = container.outputType,
+                            path = listOf(container.key()),
+                            invocationDemand = demand,
+                            constructionDemand = Demand.checked(demand),
+                        ),
+                    )
+                    assertEquals(setOf("first", "second", "small", "labels"), parent.keys.map { it.field.name }.toSet())
+                    parent
+                }
+                assertEquals(if (ordered) emptyList() else listOf("first", "second"), fields.sorted())
+                result
+            }
+
+        resolve(ordered = true)
+        val result = resolve(ordered = false)
+        val valueKey = schema.requireObjectField("Item", "value").key()
+
+        fun values(name: String) =
+            assertIs<ListEngineResult>(result.cell(name).value.get()).map {
+                assertIs<ObjectEngineResult>(it.value.get()).getCell(valueKey).value.get()
+            }
+        assertEquals(labels, values("first"))
+        assertEquals(labels.reversed(), values("second"))
+    }
+
+    @Test
+    fun `passive-only object trees with small lists freeze synchronously as they are created`() {
         val worldFixture = TestWorld
             .fromSDL(
                 """
@@ -445,7 +513,7 @@ class PassiveValueResolutionLogicTest : ResolutionDispatcherResource {
                     expectedType = expectedType,
                     path = path,
                     invocationDemand = invocationDemand,
-                    constructionDemand = viaduct.engine.runtime2.resolution.framework.Demand.checked(constructionDemand),
+                    constructionDemand = Demand.checked(constructionDemand),
                 )
             }
         }

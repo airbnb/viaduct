@@ -231,8 +231,8 @@ internal class FieldResolverTask(
             )
         }
 
-        /** Claims a conditioned passive field during descent; its orchestration owns dispatch. */
-        fun prepareConditionedPassiveValue(
+        /** Claims an asynchronous passive field during descent; its orchestration owns dispatch. */
+        fun prepareAsyncPassiveValue(
             orchestrationTask: OrchestrationTask,
             sourceOccurrence: PassiveValueOccurrence,
         ): SymbolicFieldPublicationOccurrence =

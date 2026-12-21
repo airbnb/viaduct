@@ -131,6 +131,28 @@ class Runtime2WiringFactoryTest {
         }
 
     @Test
+    fun `a query can fetch a large list before its field value is published`() =
+        runTest {
+            val world = TestWorld.fromSDL(ITEMS_SCHEMA).assumptions
+            val items = world.items(COMPLETION_LIST_FAN_OUT_MIN_SIZE)
+            val field = world.schema.requireObjectField("Query", "values")
+            val root = ObjectEngineResult.of(world.schema.requireQueryTypeDef(), mutable = true)
+            val cell = root.reserveCell(ObjectEngineResult.GroundKey.of(field, emptyMap()))
+            cell.setActivated(true)
+            cell.fieldCheckerResult.complete(null)
+            cell.value.claim()
+            root.freeze()
+
+            val result = fetchValues(ITEMS_SCHEMA, world.schema, root, backgroundScope)
+            val future = assertInstanceOf(CompletableFuture::class.java, result)
+            testScheduler.runCurrent()
+            assertFalse(future.isDone)
+
+            cell.value.complete(ListEngineResult.of(field.outputType.unwrapList()!!, items))
+            assertEquals(items, future.await().completedObjects())
+        }
+
+    @Test
     fun `sibling lists overlap even when one future finishes before GraphQL sees it`() {
         val sdl = "type Query { first: [Item] second: [Item] } type Item { name: String }"
         val world = TestWorld.fromSDL(sdl).assumptions
