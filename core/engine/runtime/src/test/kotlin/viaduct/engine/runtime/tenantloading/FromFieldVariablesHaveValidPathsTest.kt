@@ -670,16 +670,70 @@ class FromFieldVariablesHaveValidPathsTest {
     }
 
     @Test
-    fun `invalid -- path matches multiple different selections`() {
+    fun `valid -- object variable ignores a query selection with different arguments`() {
         Fixture("type Query { x:Int, y(a:Int!):Int!, z(c:Int!):Query!, w:Int!}") {
-            val reg = mkReg(
-                "Query" to "x",
-                objectSelections = "y(a:\$var), z(c:0) { w }",
-                querySelections = "z(c:1) { w }",
-                objectVariablePaths = mapOf("var" to "z.w") // z matches z(c:0) and z(c:1)
+            assertAllValid(
+                mkReg(
+                    "Query" to "x",
+                    objectSelections = "y(a:\$var), z(c:0) { w }",
+                    querySelections = "z(c:1) { w }",
+                    objectVariablePaths = mapOf("var" to "z.w")
+                )
             )
-            val err = assertInvalid<InvalidVariableException>("Query" to "x", reg)
-            assertTrue(err.reason.lowercase().contains("ambiguous source"), err.reason)
+        }
+    }
+
+    @Test
+    fun `valid -- resolver and checker select the same path through redundant fragments`() {
+        Fixture(
+            """
+                type Query { x:Int }
+                type Obj { x:Int, y(a:Int!):Int!, z(c:Int!):Inner! }
+                type Inner { w:Int! }
+            """.trimIndent()
+        ) {
+            val reg = MockRequiredSelectionSetRegistry.builder()
+                .resolverWithObjectVariable("Obj" to "x", "y(a:\$var), z(c:0) { w }", "var" to "z.w")
+                .checkerWithObjectVariable("Obj" to "x", "... on Obj { y(a:\$var) } ... on Obj { z(c:0) { ... on Inner { w } } }", "var" to "z.w")
+                .build()
+            assertAllValid(reg)
+        }
+    }
+
+    @Test
+    fun `valid -- resolver and checker bind the same variable name to different paths`() {
+        Fixture(
+            """
+                type Query { x:Int }
+                type Obj { x:Int, y(a:Int!):Int!, s(b:String!):String!, z(c:Int!):Inner!, name:String! }
+                type Inner { w:Int! }
+            """.trimIndent()
+        ) {
+            val reg = MockRequiredSelectionSetRegistry.builder()
+                .resolverWithObjectVariable("Obj" to "x", "y(a:\$var), z(c:0) { w }", "var" to "z.w")
+                .checkerWithObjectVariable("Obj" to "x", "s(b:\$var), name", "var" to "name")
+                .build()
+            assertAllValid(reg)
+        }
+    }
+
+    @Test
+    fun `invalid -- checker variable is checked against its own source`() {
+        Fixture(
+            """
+                type Query { x:Int }
+                type Obj { x:Int, y(a:Int!):Int!, s(b:String!):String!, z(c:Int!):Inner!, name:String }
+                type Inner { w:Int! }
+            """.trimIndent()
+        ) {
+            val reg = MockRequiredSelectionSetRegistry.builder()
+                .resolverWithObjectVariable("Obj" to "x", "y(a:\$var), z(c:0) { w }", "var" to "z.w")
+                .checkerWithObjectVariable("Obj" to "x", "s(b:\$var), name", "var" to "name")
+                .build()
+            val err = assertInvalid<InvalidVariableException>("Obj" to "x", reg)
+            assertTrue(err.reason.lowercase().contains("types not compatible"), err.reason)
+            assertTrue(err.reason.contains("[name]"), err.reason)
+            assertTrue(err.reason.contains("field 's', argument 'b'"), err.reason)
         }
     }
 
@@ -788,6 +842,31 @@ class FromFieldVariablesHaveValidPathsTest {
                     }
                 }.build()
         }
+
+        fun MockRequiredSelectionSetRegistry.Companion.Builder.resolverWithObjectVariable(
+            coord: Coordinate,
+            selections: String,
+            variablePath: Pair<String, String>
+        ): MockRequiredSelectionSetRegistry.Companion.Builder = fieldResolverEntry(coord, selections, objectVariables(coord.first, selections, variablePath, forChecker = false))
+
+        fun MockRequiredSelectionSetRegistry.Companion.Builder.checkerWithObjectVariable(
+            coord: Coordinate,
+            selections: String,
+            variablePath: Pair<String, String>
+        ): MockRequiredSelectionSetRegistry.Companion.Builder = fieldCheckerEntry(coord, selections, objectVariables(coord.first, selections, variablePath, forChecker = true))
+
+        private fun objectVariables(
+            typeName: String,
+            selections: String,
+            variablePath: Pair<String, String>,
+            forChecker: Boolean
+        ): List<VariablesResolver> =
+            VariablesResolver.fromSelectionSetVariables(
+                SelectionsParser.parse(typeName, selections),
+                null,
+                listOf(FromObjectFieldVariable(variablePath.first, variablePath.second)),
+                forChecker = forChecker
+            )
 
         fun assertAllValid(reg: MockRequiredSelectionSetRegistry) {
             reg.entries.forEach { entry ->

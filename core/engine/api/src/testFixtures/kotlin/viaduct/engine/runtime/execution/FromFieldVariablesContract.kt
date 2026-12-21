@@ -275,6 +275,73 @@ interface FromFieldVariablesContract : QueryExecutionContract {
         }
     }
 
+    @Test
+    fun `resolver and checker read one from-field source through redundant fragments`() {
+        EngineTestModule.fromDSL(
+            """
+            extend type Query {
+                seed: Int @resolver(script: "3")
+                echo(value: Int): Int @resolver(script: "value")
+                guarded: Int
+                    @resolver(of: "seed echo(value: ${'$'}v)", variables: [{name: "v", fromObjectField: ["seed"]}], script: "objectValue.echo")
+                    @checker(
+                        inputs: [{
+                            name: "first"
+                            of: "... on Query { seed } ... on Query { echo(value: ${'$'}v) }"
+                            variables: [{name: "v", fromObjectField: ["seed"]}]
+                        }]
+                        script: "inputs.first.objectValue.echo == 3 ? allow : deny"
+                    )
+            }
+            """.trimIndent(),
+        ).runContractTest {
+            runQuery("{ guarded }").assertJson("{data: {guarded: 3}}")
+        }
+    }
+
+    @Test
+    fun `resolver and checker bind one variable name to different source paths`() {
+        EngineTestModule.fromDSL(
+            """
+            extend type Query {
+                seed: Int @resolver(script: "3")
+                label: String @resolver(script: "'checked'")
+                echo(value: Int): Int @resolver(script: "value")
+                echoText(value: String): String @resolver(script: "value")
+                guarded: Int
+                    @resolver(of: "seed echo(value: ${'$'}v)", variables: [{name: "v", fromObjectField: ["seed"]}], script: "objectValue.echo")
+                    @checker(
+                        inputs: [{name: "first", of: "label echoText(value: ${'$'}v)", variables: [{name: "v", fromObjectField: ["label"]}]}]
+                        script: "inputs.first.objectValue.echoText == 'checked' ? allow : deny"
+                    )
+            }
+            """.trimIndent(),
+        ).runContractTest {
+            runQuery("{ guarded }").assertJson("{data: {guarded: 3}}")
+        }
+    }
+
+    @Test
+    fun `object field variable ignores a query selection of its path with different arguments`() {
+        EngineTestModule.fromDSL(
+            """
+            type Box { w: Int }
+            extend type Query {
+                box(c: Int): Box @resolver(script: "{'w': c}")
+                echo(value: Int): Int @resolver(script: "value")
+                derived: Int @resolver(
+                    of: "box(c: 7) { w } echo(value: ${'$'}v)"
+                    qf: "box(c: 9) { w }"
+                    variables: [{name: "v", fromObjectField: ["box", "w"]}]
+                    script: "objectValue.echo"
+                )
+            }
+            """.trimIndent(),
+        ).runContractTest {
+            runQuery("{ derived }").assertJson("{data: {derived: 7}}")
+        }
+    }
+
     fun invalidVariableName(error: Throwable): String
 
     fun isRequiredSelectionsCycle(error: Throwable): Boolean
