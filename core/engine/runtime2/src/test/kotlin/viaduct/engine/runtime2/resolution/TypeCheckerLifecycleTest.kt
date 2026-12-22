@@ -41,6 +41,7 @@ import viaduct.engine.runtime2.model.requireType
 import viaduct.engine.runtime2.model.testing.TestWorld
 import viaduct.engine.runtime2.model.testing.fragmentFrom
 import viaduct.engine.runtime2.resolution.framework.Demand
+import viaduct.engine.runtime2.resolution.framework.FailedCheck
 import viaduct.engine.runtime2.resolution.framework.OEROccurrence
 import viaduct.engine.runtime2.resolution.framework.ResolutionObserver
 import viaduct.engine.runtime2.resolution.framework.SharedOperationContext
@@ -158,7 +159,7 @@ open class TypeCheckerLifecycleTest : ResolutionDispatcherResource {
         val result = providerResult(root)
         val key = ObjectEngineResult.GroundKey.of(world.schema.requireObjectField("Checked", "checked"), emptyMap())
         assertEquals(1, result.getCell(key).value.get())
-        assertPreserved(failure, assertFailsWith<IllegalStateException> { result.typeCheckerResult.get() })
+        assertPreserved(failure, assertIs<FailedCheck>(result.typeCheckerResult.get()).failure)
         val fragments = checkNotNull(world.assumptions.resolverRegistry.typeChecker(result.type))
             .instantiateFragmentsAt(root, listOf(root.keys.single()))
         fragments.objectFragment.variableDefinitions.forEach { definition ->

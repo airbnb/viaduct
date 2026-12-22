@@ -7,7 +7,6 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.CoroutineContext
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
@@ -36,6 +35,7 @@ import viaduct.engine.runtime2.model.schemaType
 import viaduct.engine.runtime2.model.testing.TestWorld
 import viaduct.engine.runtime2.model.testing.fragmentFrom
 import viaduct.engine.runtime2.resolution.framework.CycleCheckState
+import viaduct.engine.runtime2.resolution.framework.FailedCheck
 import viaduct.engine.runtime2.resolution.framework.SharedOperationContext
 import viaduct.engine.runtime2.resolution.framework.fieldResolverCycleTask
 import viaduct.engine.runtime2.resolvers.materializeResolverInput
@@ -129,7 +129,7 @@ class TypeCheckerResolutionTest {
             val failed = result.objectValue("failed")
 
             assertSame(denial, denied.typeCheckerResult.get())
-            assertPreserved(failure, assertFailsWith<IllegalStateException> { failed.typeCheckerResult.get() })
+            assertPreserved(failure, assertIs<FailedCheck>(failed.typeCheckerResult.get()).failure)
 
             val materialized =
                 result.materializeResolverInput(

@@ -1,5 +1,6 @@
 package viaduct.engine.runtime2.resolution
 
+import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -75,14 +76,17 @@ open class TypeCheckerDemandOracleConditionTest : ResolutionDispatcherResource {
             type Dependency @checker(script: "allow") { token: Int! }
             """.trimIndent(),
         )
+        val reports = ConcurrentLinkedQueue<String>()
         val applications = CheckerApplicationRecorder()
         val checkerObserver = CorrectnessResolverObserver(applications)
         val operation = SharedOperationContext.create(
             world.newAssumptions(usePrecomputedConstructionDemand = precomputedConstructionDemand),
             resolutionObserver = checkerObserver,
+            onError = { path, _ -> reports.add((path.last() as ObjectEngineResult.ObjectKey).field.name) },
         )
         val selections = world.schemas.operationSelectionsFrom("{ trigger }")
         val result = operation.resolveWithTestDispatcher(selections)
+        assertEquals(listOf("source"), reports.toList())
         assertTrue(checkerObserver.allCheckerQueryFragmentResults().isEmpty(), "No checker reached Query input materialization")
         assertEquals(1, applications.checkerApplications().size)
         assertEquals(CheckerKind.TYPE, applications.checkerApplications().single().checkerKind)

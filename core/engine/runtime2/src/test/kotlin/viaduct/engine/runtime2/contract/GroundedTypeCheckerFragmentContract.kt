@@ -7,7 +7,6 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
@@ -506,7 +505,7 @@ interface GroundedTypeCheckerFragmentContract {
             )
         val item = assertIs<ObjectEngineResult>(result.t3Value(world, "Query", "item"))
 
-        assertSame(failure, assertFailsWith<IllegalStateException> { item.typeCheckerResult.get() })
+        assertSame(failure, item.typeCheckerResult.originalCheckerFailure())
         assertEquals(false, checkerInvoked.get())
     }
 }

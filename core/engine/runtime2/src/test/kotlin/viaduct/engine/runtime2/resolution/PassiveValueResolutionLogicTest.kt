@@ -49,9 +49,62 @@ import viaduct.engine.runtime2.resolution.framework.ResolutionObserver
 import viaduct.engine.runtime2.resolution.framework.ResolutionTask
 import viaduct.engine.runtime2.resolution.framework.SharedOperationContext
 import viaduct.engine.runtime2.schema.operationSelectionsFrom
+import viaduct.errors.FrameworkException
+import viaduct.errors.TenantException
 import viaduct.graphql.schema.ViaductSchema
 
 class PassiveValueResolutionLogicTest : ResolutionDispatcherResource {
+    @Test
+    fun `an omitted passive field reports once while explicit null remains a value`() {
+        val fixture = TestWorld.fromSDL("type Query { item: Item } type Item { omitted: Int supplied: Int }")
+        val field = fixture.schema.requireObjectField("Query", "item")
+        val demand = fixture.schemas.fragmentFrom("fragment Demand on Item { omitted supplied }").subselections
+        val source = ResolvedEngineObjectData(fixture.schemas.graphQLSchema.getObjectType("Item"), mapOf("supplied" to null))
+        val omitted = fixture.schema.requireObjectField("Item", "omitted").key()
+        val supplied = fixture.schema.requireObjectField("Item", "supplied").key()
+        for (enabled in listOf(false, true)) {
+            val reports = mutableListOf<Pair<List<PathComponent>, Throwable>>()
+            val result = assertIs<ObjectEngineResult>(
+                resolvePassiveValues(
+                    fixture.assumptions,
+                    source,
+                    field.outputType,
+                    listOf(field.key()),
+                    demand,
+                    demand,
+                    missingFieldErrorsEnabled = enabled,
+                    onError = { path, cause -> reports += path to cause },
+                ),
+            )
+            assertEquals(listOf<PathComponent>(field.key(), omitted), reports.single().first)
+            assertIs<TenantException>(reports.single().second)
+            assertEquals(null, result.getCell(supplied).value.get())
+            val value = result.getCell(omitted).value.get()
+            if (enabled) {
+                assertSame(reports.single().second, assertIs<ErrorEngineResult>(value).errorData.cause)
+            } else {
+                assertEquals(null, value)
+            }
+        }
+    }
+
+    @Test
+    fun `propagating an error preserves it even if the reporter fails`() {
+        val fixture = TestWorld.fromDSL("extend type Query { value: Int }")
+        val path = listOf(fixture.schema.requireObjectField("Query", "value").key())
+        val failure = IllegalStateException("original")
+        val reports = mutableListOf<Throwable>()
+        val operation = SharedOperationContext.create(fixture.assumptions, onError = { _, cause ->
+            reports += cause
+            error("reporter failed")
+        })
+        val original = operation.errorResult(path, EngineErrorData.of(failure))
+        val propagated = operation.errorResult(path, original.errorData)
+
+        assertSame(failure, propagated.errorData.cause)
+        assertEquals(listOf<Throwable>(failure), reports)
+    }
+
     @Test
     fun `undemanded unknown and argument-bearing fields are ignored at every object depth`() {
         val fixture = TestWorld.fromSDL("type Query { item: Item } type Item { selected: String child: Item extra(arg: Int): String }")
@@ -87,7 +140,24 @@ class PassiveValueResolutionLogicTest : ResolutionDispatcherResource {
     }
 
     @Test
-    fun `demanded argument-bearing passive output is rejected`() {
+    fun `malformed resolver output is reported as invalid state at the resolver field`() {
+        val fixture = TestWorld.fromSDL("type Query { items: [Int] }")
+        val field = fixture.schema.requireObjectField("Query", "items")
+        val result = resolvePassiveValues(
+            world = fixture.assumptions,
+            value = 42,
+            expectedType = field.outputType,
+            path = listOf(field.key()),
+            invocationDemand = selectionForestOf(),
+            constructionDemand = selectionForestOf(),
+        )
+
+        val failure = assertIs<FrameworkException>(assertIs<ErrorEngineResult>(result).errorData.cause)
+        assertIs<IllegalStateException>(failure.cause)
+    }
+
+    @Test
+    fun `illegal passive output is reported and the argument-bearing resolver still runs`() {
         val fixture = TestWorld.fromDSL(
             """
             extend type Query { item: Item }
@@ -98,11 +168,14 @@ class PassiveValueResolutionLogicTest : ResolutionDispatcherResource {
         val output = ResolvedEngineObjectData(fixture.schemas.graphQLSchema.getObjectType("Item"), mapOf("extra" to "invalid"))
         val demand = fixture.schemas.fragmentFrom("fragment Demand on Item { extra(arg: 1) }").subselections
 
-        val failure = assertFailsWith<IllegalArgumentException> {
-            resolvePassiveValues(fixture.assumptions, output, itemField.outputType, listOf(itemField.key()), demand, demand)
-        }
-
-        assertTrue(failure.message.orEmpty().contains("argument-bearing field Item/extra"))
+        val reports = mutableListOf<Throwable>()
+        val result = assertIs<ObjectEngineResult>(
+            resolvePassiveValues(fixture.assumptions, output, itemField.outputType, listOf(itemField.key()), demand, demand) { _, cause ->
+                reports += cause
+            },
+        )
+        assertEquals("active", result.getCell(result.keys.single()).value.get())
+        assertTrue(assertIs<FrameworkException>(reports.single()).message.orEmpty().contains("argument-bearing field Item/extra"))
     }
 
     @Test
@@ -321,21 +394,47 @@ class PassiveValueResolutionLogicTest : ResolutionDispatcherResource {
     }
 
     @Test
-    fun `a failure after a list has started reaches only the field that produced the object`() {
+    fun `a failed getter publishes its field and releases list resolvers waiting on the parent`() {
         val failure = IllegalStateException("later field")
         val requestJob = Job()
+        val reports = mutableListOf<Pair<List<PathComponent>, Throwable>>()
+        val root = resolveContainer(
+            "{ container { items { derived } } healthy }",
+            requestJob,
+            onError = { path, cause -> reports += path to cause },
+            discoveryFailure = IllegalStateException("probe failed"),
+        ) { throw failure }
 
-        val root = resolveContainer("{ container { items { derived } } healthy }", requestJob) { orchestration ->
-            assertTrue(orchestration.objectOER.occurrence.target.cell("items").value.isCompleted, "The list waited for the later field")
-            throw failure
-        }
-
-        val error = assertIs<ErrorEngineResult>(root.cell("container").value.get()).errorData
+        val container = assertIs<ObjectEngineResult>(root.cell("container").value.get())
+        val error = assertIs<ErrorEngineResult>(container.cell("tail").value.get()).errorData
         assertSame(failure, error.cause)
+        assertEquals("computed", container.cell("computed").value.get())
+        val items = assertIs<ListEngineResult>(container.cell("items").value.get())
+        items.forEach {
+            val derived = assertIs<ObjectEngineResult>(it.value.get()).cell("derived").value.get()
+            assertSame(error, assertIs<ErrorEngineResult>(derived).errorData)
+        }
+        assertEquals(listOf<PathComponent>(root.type.requireField("container").key(), container.type.requireField("tail").key()), reports.single().first)
+        assertSame(failure, reports.single().second)
         assertEquals("healthy", root.cell("healthy").value.get())
-        assertTrue(requestJob.isActive, "The failure must not cancel the request")
-        assertEquals(16, requestJob.children.count(), "Resolvers waiting for the discarded object's fields stay pending")
-        requestJob.cancel()
+        assertTrue(requestJob.isActive)
+        assertFalse(requestJob.children.any())
+    }
+
+    @Test
+    fun `a failed reference probe does not override a successful passive read`() {
+        val reports = mutableListOf<Throwable>()
+        val root = resolveContainer(
+            "{ container { tail { value } computed } }",
+            onError = { _, cause -> reports += cause },
+            discoveryFailure = IllegalStateException("probe failed"),
+        ) {}
+
+        val container = assertIs<ObjectEngineResult>(root.cell("container").value.get())
+        val tail = assertIs<ObjectEngineResult>(container.cell("tail").value.get())
+        assertEquals("tail", tail.cell("value").value.get())
+        assertEquals("computed", container.cell("computed").value.get())
+        assertTrue(reports.isEmpty())
     }
 
     /**
@@ -345,6 +444,8 @@ class PassiveValueResolutionLogicTest : ResolutionDispatcherResource {
     private fun resolveContainer(
         operation: String,
         requestJob: Job = Job(),
+        onError: ((List<PathComponent>, Throwable) -> Unit)? = null,
+        discoveryFailure: Exception? = null,
         beforeTail: (OrchestrationTask) -> Unit,
     ): ObjectEngineResult {
         val scheduler = TestCoroutineScheduler()
@@ -369,6 +470,7 @@ class PassiveValueResolutionLogicTest : ResolutionDispatcherResource {
                 val source = object : EngineObjectData.Sync by fields {
                     override fun get(selection: String): Any? {
                         val task = containerTask
+                        if (selection == "tail" && task == null && discoveryFailure != null) throw discoveryFailure
                         if (selection == "tail" && task != null && !paused) {
                             paused = true
                             scheduler.advanceUntilIdle()
@@ -395,7 +497,7 @@ class PassiveValueResolutionLogicTest : ResolutionDispatcherResource {
             }
         }
         val root = OperationContext.create(
-            SharedOperationContext.create(fixture.assumptions, resolutionObserver = observer),
+            SharedOperationContext.create(fixture.assumptions, resolutionObserver = observer, onError = onError),
             CoroutineScope(requestJob + StandardTestDispatcher(scheduler)),
         ).startResolve(fixture.schemas.operationSelectionsFrom(operation))
         scheduler.advanceUntilIdle()
@@ -617,10 +719,12 @@ class PassiveValueResolutionLogicTest : ResolutionDispatcherResource {
         path: List<PathComponent>,
         invocationDemand: SelectionForest,
         constructionDemand: SelectionForest,
+        missingFieldErrorsEnabled: Boolean = false,
+        onError: ((List<PathComponent>, Throwable) -> Unit)? = null,
     ): EngineResult? =
         runBlocking(resolverDispatcher) {
             coroutineScope {
-                val baseOperation = SharedOperationContext.create(world)
+                val baseOperation = SharedOperationContext.create(world, onError = onError, missingFieldErrorsEnabled = missingFieldErrorsEnabled)
                 val operation =
                     OperationContext.create(
                         base = baseOperation,

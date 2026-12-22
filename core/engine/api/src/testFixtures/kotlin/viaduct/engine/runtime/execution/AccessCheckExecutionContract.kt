@@ -755,6 +755,8 @@ interface AccessCheckExecutionContract : QueryExecutionContract {
         }
     }
 
+    val checkedInputFailureMessage: String get() = "string2 permission denied"
+
     @Test
     fun `objectValueFragment field - field successful, checker throws`() {
         runQueryTest(
@@ -773,7 +775,7 @@ interface AccessCheckExecutionContract : QueryExecutionContract {
             assertEquals(1, result.errors.size)
             val error = result.errors[0]
             assertEquals(listOf("string1"), error.path)
-            assertTrue(error.message.contains("string2 permission denied"))
+            assertTrue(error.message.contains(checkedInputFailureMessage), error.message)
         }
     }
 

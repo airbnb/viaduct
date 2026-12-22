@@ -27,27 +27,34 @@ class CheckerPublicationTest {
             for ((result, allowed) in listOf(null to true, CheckerResult.Success to true, Denial to false)) {
                 val destination = Promise.ofDeferred<CheckerResult?>()
 
-                assertEquals(allowed, publishCheckerResult(destination, onFailure = { error("Unexpected failure") }) { result })
+                val reports = mutableListOf<Throwable>()
+                assertEquals(allowed, publishCheckerResult(destination, report = { reports += it }) { result })
+                assertEquals(listOfNotNull(result?.asError?.error), reports)
                 assertSame(result, destination.get())
             }
         }
 
     @Test
-    fun `ordinary and callback cancellation failures complete bindings before failing the checker`(): Unit =
+    fun `ordinary and callback cancellation failures complete bindings before denying access`(): Unit =
         runTest {
             for (cause in listOf(IllegalStateException("checker failed"), CancellationException("callback-local cancellation"))) {
                 val destination = Promise.ofDeferred<CheckerResult?>()
                 val binding = Promise.ofDeferred<Unit>()
 
-                val allowed = publishCheckerResult(destination, onFailure = {
+                val reports = mutableListOf<Throwable>()
+                val allowed = publishCheckerResult(destination, report = { reports += it }, onFailure = {
                     assertFalse(destination.isCompleted)
                     binding.complete(Unit)
                 }) { throw cause }
 
+                assertEquals(listOf(cause), reports)
                 assertFalse(allowed)
                 assertTrue(currentCoroutineContext().isActive)
                 assertTrue(binding.isCompleted)
-                assertSame(cause, assertThrows(cause.javaClass) { destination.get() })
+                val denied = destination.get() as FailedCheck
+                assertSame(cause, denied.failure)
+                assertEquals("Access denied", denied.error.message)
+                assertEquals(null, denied.error.cause)
             }
         }
 

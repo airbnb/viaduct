@@ -2,7 +2,9 @@ package viaduct.engine.runtime2.resolution
 
 import viaduct.engine.api.CheckerResult
 import viaduct.engine.api.EngineObjectData
+import viaduct.engine.runtime.observability.ResolverOutputMissingFieldException
 import viaduct.engine.runtime2.model.Arguments
+import viaduct.engine.runtime2.model.EngineErrorData
 import viaduct.engine.runtime2.model.InclusionCondition
 import viaduct.engine.runtime2.model.ObjectEngineResult
 import viaduct.engine.runtime2.model.Promise
@@ -10,11 +12,13 @@ import viaduct.engine.runtime2.model.SelectionForest
 import viaduct.engine.runtime2.model.VariableBinding
 import viaduct.engine.runtime2.model.registry.VariableDefinition
 import viaduct.engine.runtime2.model.schemaType
+import viaduct.engine.runtime2.model.selectionForestOf
 import viaduct.engine.runtime2.resolution.framework.Demand
 import viaduct.engine.runtime2.resolution.framework.OEROccurrence
 import viaduct.engine.runtime2.resolution.framework.ResolutionTask
 import viaduct.engine.runtime2.resolution.framework.SharedOERContext
 import viaduct.engine.runtime2.resolution.framework.argumentsContainErrorValue
+import viaduct.engine.runtime2.resolution.framework.tryPublication
 import viaduct.graphql.schema.ViaductSchema
 
 /**
@@ -120,7 +124,9 @@ internal class OrchestrationTask private constructor(
 
     /** Starts an unconditional list during passive descent. Other lists start with this task's field work. */
     internal fun prepareAsyncPassiveValue(sourceOccurrence: PassiveValueOccurrence) {
-        val publication = FieldResolverTask.prepareAsyncPassiveValue(this, sourceOccurrence)
+        val publication = operation.tryPublication(sourceOccurrence.publicationPath) {
+            FieldResolverTask.prepareAsyncPassiveValue(this, sourceOccurrence)
+        } ?: return
         if (sourceOccurrence.selection.inclusionCondition === InclusionCondition.Always) {
             hasActiveWork = true
             operation.dispatcher.dispatchFieldResolver(publication)
@@ -164,13 +170,25 @@ internal class OrchestrationTask private constructor(
                     closedOER.variableProviderReadsByResolverOccurrence.values.any { it.isNotEmpty() }
             }
 
-    // Checks that passive values selected by closed construction demand were installed before task dispatch.
+    // The checker may have reserved a cell even though no producer supplied its value.
     override fun validateDispatch() {
         listOf(objectOER to closedConstructionDemand.objectRooted, queryOER to closedConstructionDemand.queryRooted)
             .forEach { (oer, closedOER) ->
-                closedOER.passiveKeys().forEach { key ->
-                    check(key is ObjectEngineResult.GroundKey && oer.occurrence.target.isCellSet(key)) {
-                        "Resolution passive key $key was not materialized by resolvePassiveValues"
+                closedOER.passiveKeys().forEach passive@{ key ->
+                    val target = oer.occurrence.target
+                    if (target.isCellSet(key) && target.getCell(key).value.isClaimed) return@passive
+                    check(key is ObjectEngineResult.GroundKey && oer === objectOER) {
+                        "Resolution passive key $key has no local publication site"
+                    }
+                    val path = oer.occurrence.coordinate(key)
+                    val error = EngineErrorData.of(ResolverOutputMissingFieldException(target.type.name, key.field.name))
+                    val selection = closedOER.closedValueSelections.byKey().getValue(key)
+                    if (selection.inclusionCondition === InclusionCondition.Always) {
+                        target.setCellValue(key, operation.missingFieldResult(path, error))
+                    } else {
+                        prepareAsyncPassiveValue(
+                            PassiveValueOccurrence(selection, error, selectionForestOf(), Demand.EMPTY, path),
+                        )
                     }
                 }
             }

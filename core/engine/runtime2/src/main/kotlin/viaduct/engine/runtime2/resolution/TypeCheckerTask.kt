@@ -100,6 +100,7 @@ internal class TypeCheckerTask(
         publishCheckerResult(
             publication.oerOccurrence.target.typeCheckerResult,
             onFailure = { completePendingBindings(VariableBinding.Error) },
+            report = { operation.reportError(publication.oerOccurrence.path, it) },
         ) {
             execute()
         }

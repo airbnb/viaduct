@@ -6,7 +6,6 @@ import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
@@ -22,6 +21,7 @@ import viaduct.engine.api.CheckerResult
 import viaduct.engine.api.CheckerResultContext
 import viaduct.engine.runtime2.model.EngineResultCell
 import viaduct.engine.runtime2.model.ObjectEngineResult
+import viaduct.engine.runtime2.model.Promise
 import viaduct.engine.runtime2.model.SelectionForest
 import viaduct.engine.runtime2.model.emptyFragmentOf
 import viaduct.engine.runtime2.model.registry.Assumptions
@@ -34,6 +34,7 @@ import viaduct.engine.runtime2.model.testing.emptyFragmentOf
 import viaduct.engine.runtime2.resolution.framework.CycleCheckState
 import viaduct.engine.runtime2.resolution.framework.CycleSlotKind
 import viaduct.engine.runtime2.resolution.framework.CycleTask
+import viaduct.engine.runtime2.resolution.framework.FailedCheck
 import viaduct.engine.runtime2.resolution.framework.ResolutionObserver
 import viaduct.engine.runtime2.resolution.framework.ResolverInvocationObservation
 import viaduct.engine.runtime2.resolution.framework.SharedOperationContext
@@ -238,9 +239,7 @@ interface FragmentFreeFieldCheckerPublicationContract {
         assertNull(result.cell(world, "Query", "absent").fieldCheckerResult.get())
         assertPreserved(
             failure,
-            assertFailsWith<IllegalStateException> {
-                result.cell(world, "Query", "failed").fieldCheckerResult.get()
-            },
+            result.cell(world, "Query", "failed").fieldCheckerResult.originalCheckerFailure(),
         )
     }
 
@@ -330,3 +329,5 @@ private class ContractCheckerError : CheckerResult.Error {
 
     override fun combine(fieldResult: CheckerResult.Error): CheckerResult.Error = this
 }
+
+internal fun Promise<CheckerResult?>.originalCheckerFailure(): Exception = assertIs<FailedCheck>(get()).failure

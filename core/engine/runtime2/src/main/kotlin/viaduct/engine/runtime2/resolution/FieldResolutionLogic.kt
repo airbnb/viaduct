@@ -3,6 +3,7 @@ package viaduct.engine.runtime2.resolution
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import viaduct.engine.api.EngineObjectData
+import viaduct.engine.runtime.observability.ResolverOutputMissingFieldException
 import viaduct.engine.runtime2.model.Arguments
 import viaduct.engine.runtime2.model.EngineErrorData
 import viaduct.engine.runtime2.model.EngineObjectOrErrorData
@@ -19,6 +20,7 @@ import viaduct.engine.runtime2.model.RootFieldReferenceData
 import viaduct.engine.runtime2.model.Selection
 import viaduct.engine.runtime2.model.SelectionForest
 import viaduct.engine.runtime2.model.VariableBinding
+import viaduct.engine.runtime2.model.claimReport
 import viaduct.engine.runtime2.model.engineObjectDataOf
 import viaduct.engine.runtime2.model.guardedBy
 import viaduct.engine.runtime2.model.materializeSelectionForestOf
@@ -31,6 +33,7 @@ import viaduct.engine.runtime2.model.selectionForestOf
 import viaduct.engine.runtime2.resolution.framework.ResolverInvocationObservation
 import viaduct.engine.runtime2.resolution.framework.RootFieldReferenceInvocationObservation
 import viaduct.engine.runtime2.resolution.framework.argumentsContainErrorValue
+import viaduct.engine.runtime2.resolution.framework.completeValue
 import viaduct.engine.runtime2.resolution.framework.fetchGroundedArguments
 import viaduct.engine.runtime2.resolution.framework.withAuthoritativeNodeId
 import viaduct.errors.isJvmSignal
@@ -106,7 +109,11 @@ internal class FieldResolutionLogic(
         if (!publication.checkerScheduled) {
             publication.publicationCell.fieldCheckerResult.complete(null)
         }
-        publication.publicationCell.value.complete(ErrorEngineResult.of(EngineErrorData.of(cause)))
+        publication.operation.completeValue(
+            publication.publicationCell,
+            publication.sourceOccurrence.publicationPath,
+            publication.operation.errorResult(publication.sourceOccurrence.publicationPath, EngineErrorData.of(cause)),
+        )
     }
 
     suspend fun publishResult() {
@@ -140,6 +147,17 @@ internal class FieldResolutionLogic(
                 is RootFieldReferenceOccurrence -> sourceOccurrence.reference
                 is PassiveValueOccurrence -> sourceOccurrence.value
             }
+
+        if (sourceOccurrence is PassiveValueOccurrence && fieldValue is EngineErrorData &&
+            fieldValue.cause is ResolverOutputMissingFieldException
+        ) {
+            publication.operation.completeValue(
+                publication.publicationCell,
+                sourceOccurrence.publicationPath,
+                publication.operation.missingFieldResult(sourceOccurrence.publicationPath, fieldValue),
+            )
+            return
+        }
 
         var authoritativeNodeIdentity: NodeReferenceIdentity? = null
         while (fieldValue is RootFieldReferenceData) {
@@ -188,7 +206,7 @@ internal class FieldResolutionLogic(
                 parent = publication.oerOccurrence,
             )
 
-        publication.publicationCell.value.complete(passiveValue)
+        publication.operation.completeValue(publication.publicationCell, sourceOccurrence.publicationPath, passiveValue)
     }
 
     private suspend fun activatePublication(): Boolean {
@@ -258,7 +276,8 @@ internal class FieldResolutionLogic(
         completeFromArgumentBindings(fieldResolverOccurrence, groundedArguments)
         if (groundedArguments.argumentsContainErrorValue()) {
             completeVariablesProviderBindingsWithError(fieldResolverOccurrence)
-            return EngineErrorData.of()
+            // The provider already reported the failure that prevented invocation.
+            return EngineErrorData.of().also { it.claimReport() }
         }
 
         val resolverArguments = groundedArguments as Arguments.Resolved
@@ -537,4 +556,12 @@ internal class FieldResolutionLogic(
             )
         }
     }
+}
+
+internal fun OperationContext.missingFieldResult(
+    path: List<PathComponent>,
+    error: EngineErrorData
+): ErrorEngineResult? {
+    val result = errorResult(path, error)
+    return result.takeIf { missingFieldErrorsEnabled }
 }

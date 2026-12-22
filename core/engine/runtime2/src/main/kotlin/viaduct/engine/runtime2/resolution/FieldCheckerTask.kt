@@ -156,6 +156,7 @@ internal class FieldCheckerTask(
         publishCheckerResult(
             publication.publicationCell.fieldCheckerResult,
             onFailure = { completePendingBindings(VariableBinding.Error) },
+            report = { operation.reportError(publication.oerOccurrence.coordinate(occurrence.selection.key), it) },
         ) {
             if (!publication.publicationCell.fetchActivated()) {
                 completePendingBindings(VariableBinding.of(null))

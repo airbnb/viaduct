@@ -1,5 +1,6 @@
 package viaduct.engine.runtime2.resolution.framework
 
+import kotlinx.coroutines.CancellationException
 import viaduct.apiannotations.InternalApi
 import viaduct.engine.api.EngineObjectData
 import viaduct.engine.runtime2.model.EngineErrorData
@@ -23,8 +24,11 @@ import viaduct.engine.runtime2.model.outputValue
 import viaduct.engine.runtime2.model.requireQueryTypeDef
 import viaduct.engine.runtime2.model.rootFieldReferenceDataOrNull
 import viaduct.engine.runtime2.model.schemaType
+import viaduct.engine.runtime2.model.schemaTypeOrNull
 import viaduct.engine.runtime2.model.selectionForestOf
 import viaduct.engine.runtime2.model.toEngineResult
+import viaduct.errors.FrameworkException
+import viaduct.errors.isJvmSignal
 import viaduct.graphql.schema.ViaductSchema
 
 /**
@@ -152,15 +156,17 @@ abstract class SharedPassiveValueResolutionLogic<
         parent: OEROccurrence? = null,
         creator: ResolutionTask? = null,
     ): EngineResult? {
-        if (value == null) return null
-        if (value is EngineErrorData) return ErrorEngineResult.of(value)
+        if (value == null) {
+            return if (expectedType.isNullable) null else invalidOutput(path, "Non-null type $expectedType resolved to null")
+        }
+        if (value is EngineErrorData) return operation.errorResult(path, value)
         check(value.rootFieldReferenceDataOrNull() == null) {
             "A direct root-field reference must be resolved before passive resolution"
         }
 
         val elementType = expectedType.unwrapList()
         if (elementType != null) {
-            val values = value as List<*>
+            val values = value as? List<*> ?: return invalidOutput(path, "Expected a list for $expectedType")
             val containingOccurrence = requireNotNull(parent)
             val result = ListEngineResult.ofPendingValues(elementType, values.size)
             values.forEachIndexed { index, element ->
@@ -188,29 +194,42 @@ abstract class SharedPassiveValueResolutionLogic<
                         creator = creator,
                     )
                 } else {
-                    check(
-                        cell.value.set(
-                            resolvePassiveValues(
-                                value = element,
-                                root = root,
-                                expectedType = elementType,
-                                path = elementPath,
-                                constructionDemand = constructionDemand,
-                                invocationDemand = invocationDemand,
-                                parent = parent,
-                                creator = creator,
-                            ),
-                        ),
-                    ) { "List element value was completed twice" }
+                    val resultValue =
+                        resolvePassiveValues(
+                            value = element,
+                            root = root,
+                            expectedType = elementType,
+                            path = elementPath,
+                            constructionDemand = constructionDemand,
+                            invocationDemand = invocationDemand,
+                            parent = parent,
+                            creator = creator,
+                        )
+                    operation.tryPublication(elementPath) {
+                        if (!cell.value.set(resultValue)) {
+                            operation.reportUnpublishedException(elementPath, IllegalStateException("List element value was completed twice"))
+                        }
+                    }
                 }
             }
             return result
         }
         return when (val type = expectedType.baseTypeDef) {
-            is ViaductSchema.SimpleTypeDef -> value.toEngineResult(type)
+            is ViaductSchema.Enum ->
+                (value as? String)?.let { type.value(it) } ?: invalidOutput(path, "Invalid value for enum ${type.name}")
+            is ViaductSchema.Scalar ->
+                try {
+                    value.toEngineResult(type)
+                } catch (cause: ClassCastException) {
+                    invalidOutput(path, cause)
+                }
             is ViaductSchema.CompositeTypeDef -> {
-                val source = value as EngineObjectData.Sync
-                val target = createObjectResult(source.schemaType(operation.world.schema), constructionDemand)
+                val source = value as? EngineObjectData.Sync ?: return invalidOutput(path, "Expected an object for ${type.name}")
+                val concreteType = source.schemaTypeOrNull(operation.world.schema)
+                if (concreteType == null || concreteType !in type.possibleObjectTypes) {
+                    return invalidOutput(path, "Invalid object type ${source.type.name} for ${type.name}")
+                }
+                val target = createObjectResult(concreteType, constructionDemand)
                 resolveObjectOccurrence(
                     source = source,
                     occurrence = OEROccurrence(root, path, target, parent, source.additionalContextForResolver, invocationDemand),
@@ -223,6 +242,16 @@ abstract class SharedPassiveValueResolutionLogic<
             else -> error("Unsupported output type: ${type.name}")
         }
     }
+
+    private fun invalidOutput(
+        path: List<PathComponent>,
+        message: String
+    ): ErrorEngineResult = invalidOutput(path, IllegalStateException(message))
+
+    private fun invalidOutput(
+        path: List<PathComponent>,
+        cause: Exception
+    ): ErrorEngineResult = operation.errorResult(path, EngineErrorData.of(FrameworkException(cause.message ?: "Invalid resolver output", cause)))
 
     /**
      * Resolves [source] into the OER in [occurrence] under [constructionDemand]. On return, the object's
@@ -299,10 +328,14 @@ abstract class SharedPassiveValueResolutionLogic<
             val fieldName = field.name
             val demandedKeys = passiveFieldKeys(source, field, passiveKeysByField[field])
             if (demandedKeys.isEmpty()) return@forEach
-            require(field.args.isEmpty()) {
-                "Resolver output must not supply argument-bearing field ${type.name}/$fieldName"
+            if (field.args.isNotEmpty()) {
+                operation.reportUnpublishedException(
+                    occurrence.coordinate(demandedKeys.first()),
+                    IllegalStateException("Resolver output must not supply argument-bearing field ${type.name}/$fieldName"),
+                )
+                return@forEach
             }
-            val value = source.outputValue(fieldName)
+            val value = source.readPassiveValue(fieldName) { EngineErrorData.of(it) }
             // Direct references are classified as executable work by object orchestration.
             if (value.rootFieldReferenceDataOrNull() != null) return@forEach
             for (key in demandedKeys) {
@@ -324,21 +357,32 @@ abstract class SharedPassiveValueResolutionLogic<
                 ) {
                     continue
                 }
-                occurrence.target.setCellValue(
-                    key,
+                val path = occurrence.coordinate(key)
+                val result =
                     resolvePassiveValues(
                         value = value,
                         root = occurrence.root,
                         expectedType = key.field.outputType,
-                        path = occurrence.coordinate(key),
+                        path = path,
                         constructionDemand = childConstruction,
                         invocationDemand = childInvocation,
                         parent = occurrence,
                         // Passive descent still runs in the task that created this orchestrator.
                         creator = orchestration.creator,
-                    ),
-                )
+                    )
+                operation.tryPublication(path) { occurrence.target.setCellValue(key, result) }
             }
         }
     }
 }
+
+internal inline fun EngineObjectData.Sync.readPassiveValue(
+    fieldName: String,
+    onFailure: (Exception) -> ResolverOutputData?,
+): ResolverOutputData? =
+    try {
+        outputValue(fieldName)
+    } catch (failure: Exception) {
+        if (failure is CancellationException || failure.isJvmSignal()) throw failure
+        onFailure(failure)
+    }

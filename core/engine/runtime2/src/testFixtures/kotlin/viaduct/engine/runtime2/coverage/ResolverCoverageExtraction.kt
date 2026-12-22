@@ -28,6 +28,7 @@ import viaduct.engine.runtime2.model.registry.VariableDefinition
 import viaduct.engine.runtime2.model.render
 import viaduct.engine.runtime2.model.usedVariables
 import viaduct.engine.runtime2.propertytest.PropertyTestJson
+import viaduct.engine.runtime2.resolution.framework.FailedCheck
 import viaduct.engine.runtime2.resolution.framework.ResolverProviderReadObservation
 import viaduct.engine.runtime2.resolution.framework.SharedOperationContext
 import viaduct.engine.runtime2.resolution.framework.groundedArguments
@@ -502,6 +503,7 @@ private class ResolverCoverageExtractor(
             when (promise.get()) {
                 null -> null
                 CheckerResult.Success -> CheckerResultKind.SUCCESS
+                is FailedCheck -> CheckerResultKind.EXCEPTION
                 is CheckerResult.Error -> CheckerResultKind.ERROR
             }
         } catch (_: Exception) {

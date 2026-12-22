@@ -32,6 +32,7 @@ import viaduct.engine.runtime2.model.requireType
 import viaduct.engine.runtime2.resolution.FieldCheckerTask
 import viaduct.engine.runtime2.resolution.TypeCheckerTask
 import viaduct.engine.runtime2.resolution.framework.CheckerInvocationObservation
+import viaduct.engine.runtime2.resolution.framework.FailedCheck
 import viaduct.engine.runtime2.resolution.framework.ResolutionObserver
 import viaduct.engine.runtime2.resolution.framework.ResolverInvocationObservation
 import viaduct.engine.runtime2.resolution.framework.SharedOperationContext
@@ -369,9 +370,8 @@ class ResolverTestDslCheckerTest {
                 }
             }
             val result = assertIs<ObjectEngineResult>(resolve(world, "{ checked { value } }", observer).value("checked"))
-            val failure = assertThrows<JexlException> {
-                if (typeChecker) result.typeCheckerResult.get() else result.cell("value").fieldCheckerResult.get()
-            }
+            val checkerSlot = if (typeChecker) result.typeCheckerResult else result.cell("value").fieldCheckerResult
+            val failure = assertIs<JexlException>(assertIs<FailedCheck>(checkerSlot.get()).failure)
             assertIs<UnsupportedOperationException>(failure.cause)
             assertTrue("Mutation" !in invocations)
         }
@@ -390,7 +390,7 @@ class ResolverTestDslCheckerTest {
                 """.trimIndent(),
             )
             val result = resolve(world, "{ consume }")
-            val failure = assertThrows<IllegalArgumentException> { result.cell("checked").fieldCheckerResult.get() }
+            val failure = assertIs<IllegalArgumentException>(assertIs<FailedCheck>(result.cell("checked").fieldCheckerResult.get()).failure)
             assertTrue(failure.message.orEmpty().contains("Query/checked.checker.inputs.input.vars"), failure.message)
             assertIs<ErrorEngineResult>(result.value("consume"))
         }
@@ -431,13 +431,12 @@ class ResolverTestDslCheckerTest {
                 """.trimIndent(),
             )
             val result = resolve(world, "{ consume }")
-            val failure = assertThrows<JexlException> {
-                if (typeChecker) {
-                    assertIs<ObjectEngineResult>(result.value("item")).typeCheckerResult.get()
-                } else {
-                    result.cell("item").fieldCheckerResult.get()
-                }
+            val checker = if (typeChecker) {
+                assertIs<ObjectEngineResult>(result.value("item")).typeCheckerResult
+            } else {
+                result.cell("item").fieldCheckerResult
             }
+            val failure = assertIs<JexlException>(assertIs<FailedCheck>(checker.get()).failure)
             assertEquals(if (typeChecker) "Item.checker" else "Query/item.checker", failure.info.name)
             assertIs<ErrorEngineResult>(result.value("consume"))
         }

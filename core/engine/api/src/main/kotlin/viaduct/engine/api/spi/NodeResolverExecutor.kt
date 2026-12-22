@@ -49,6 +49,9 @@ interface NodeResolverExecutor {
      * Executes the tenant-written resolver function, and unwraps
      * the result into a map of `Result<EngineObjectData>`.
      *
+     * Return one result per distinct selector and verify that each successful result supplies node data for that selector.
+     * The engine checks returned objects for missing requested fields.
+     *
      * The invocation waits for the subquery work it owns, including cleanup, before completing.
      * Cancelling the invocation cancels that work. Nested work scheduled in an engine-owned scope
      * follows that scope's lifetime. Recovering an ordinary subquery failure leaves the invocation

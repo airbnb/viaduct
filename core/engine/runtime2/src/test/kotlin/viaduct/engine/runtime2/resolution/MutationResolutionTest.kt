@@ -22,7 +22,6 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.DynamicTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestFactory
-import org.junit.jupiter.api.assertThrows
 import viaduct.engine.api.CheckerResult
 import viaduct.engine.api.CheckerResultContext
 import viaduct.engine.runtime2.contract.CheckerApplicationRecorder
@@ -47,6 +46,7 @@ import viaduct.engine.runtime2.model.testing.TestWorld
 import viaduct.engine.runtime2.model.testing.fragmentFrom
 import viaduct.engine.runtime2.resolution.framework.CheckerInvocationObservation
 import viaduct.engine.runtime2.resolution.framework.CheckerKind
+import viaduct.engine.runtime2.resolution.framework.FailedCheck
 import viaduct.engine.runtime2.resolution.framework.MutationOrchestrationTask
 import viaduct.engine.runtime2.resolution.framework.ResolutionObserver
 import viaduct.engine.runtime2.resolution.framework.ResolutionTask
@@ -373,7 +373,7 @@ class MutationResolutionTest : ResolutionDispatcherResource {
                 assertEquals(mapOf("a" to 1, "denied" to null, "failed" to null, "b" to 2), result.completedData())
                 val cells = result.keys.associate { (it as ObjectEngineResult.MutationKey).responseKey to result.getCell(it) }
                 assertSame(MutationDenial, cells.getValue("denied").fieldCheckerResult.get())
-                assertPreserved(failure, assertThrows<IllegalStateException> { cells.getValue("failed").fieldCheckerResult.get() })
+                assertPreserved(failure, assertInstanceOf(FailedCheck::class.java, cells.getValue("failed").fieldCheckerResult.get()).failure)
             }
         }
 
@@ -573,7 +573,7 @@ class MutationResolutionTest : ResolutionDispatcherResource {
                     (key as ObjectEngineResult.MutationKey).responseKey to assertInstanceOf(ObjectEngineResult::class.java, result.getCell(key).value.get())
                 }
                 assertEquals(null, namespaces.getValue("skipped").typeCheckerResult.get())
-                assertPreserved(failure, assertThrows<CancellationException> { namespaces.getValue("failed").typeCheckerResult.get() })
+                assertPreserved(failure, assertInstanceOf(FailedCheck::class.java, namespaces.getValue("failed").typeCheckerResult.get()).failure)
                 assertTrue(namespaces.getValue("failed").isCompleted)
                 assertTrue(result.isCompleted)
             }
@@ -613,7 +613,7 @@ class MutationResolutionTest : ResolutionDispatcherResource {
                 assertEquals(listOf(1, 2), effects)
                 assertEquals(mapOf("a" to 1, "rogue" to null, "b" to 2), result.completedData())
                 val rogue = result.keys.single { (it as ObjectEngineResult.MutationKey).responseKey == "rogue" }
-                assertThrows<CancellationException> { result.getCell(rogue).fieldCheckerResult.get() }
+                assertInstanceOf(CancellationException::class.java, assertInstanceOf(FailedCheck::class.java, result.getCell(rogue).fieldCheckerResult.get()).failure)
             }
         }
 
@@ -652,7 +652,7 @@ class MutationResolutionTest : ResolutionDispatcherResource {
                 )
                 assertEquals(listOf("later"), effects)
                 val namespace = assertInstanceOf(ObjectEngineResult::class.java, result.getCell(result.keys.single { it.field.name == "group" }).value.get())
-                assertThrows<CancellationException> { namespace.typeCheckerResult.get() }
+                assertInstanceOf(CancellationException::class.java, assertInstanceOf(FailedCheck::class.java, namespace.typeCheckerResult.get()).failure)
                 assertTrue(result.isCompleted)
             }
         }

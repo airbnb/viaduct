@@ -1,5 +1,6 @@
 package viaduct.engine.runtime.observability
 
+import viaduct.errors.TenantException
 import viaduct.service.api.spi.ErrorReporter
 
 /**
@@ -20,7 +21,8 @@ class ResolverOutputMissingFieldException(
     fieldName: String,
 ) : IllegalStateException(
         "Resolver output did not contain requested field `$objectType.$fieldName`"
-    ) {
+    ),
+    TenantException {
     companion object {
         const val GRAPHQL_ERROR_CODE = "VIADUCT_RESOLVER_OUTPUT_MISSING_FIELD"
     }

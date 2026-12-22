@@ -26,6 +26,7 @@ import viaduct.engine.runtime2.model.requireObjectField
 import viaduct.engine.runtime2.model.requireQueryTypeDef
 import viaduct.engine.runtime2.model.testing.TestWorld
 import viaduct.engine.runtime2.model.testing.fragmentFrom
+import viaduct.engine.runtime2.resolution.framework.FailedCheck
 import viaduct.engine.runtime2.resolution.framework.SharedOperationContext
 import viaduct.errors.TenantResolverException
 
@@ -36,7 +37,7 @@ class VariablesProviderExecutionContextTest : ResolutionDispatcherResource {
     }
 
     @Test
-    fun `checker dependency reads preserve the original stored error`() {
+    fun `checker dependency reads preserve the original failure and deny consumers`() {
         verifyDependencyFailure(inChecker = true)
     }
 
@@ -49,7 +50,7 @@ class VariablesProviderExecutionContextTest : ResolutionDispatcherResource {
                 val field = schema.requireObjectField("Query", "result")
                 val source = engineObjectDataOf(schema.requireQueryTypeDef(), mapOf("source" to original))
                 val selection = if (inChecker) "dependency" else "dependency(value: ${'$'}provided)"
-                val resolver = fieldResolverOf(schemas.fragmentFrom("fragment Input on Query { $selection }", variableField = field)) { _, _ -> "unreachable" }
+                val resolver = fieldResolverOf(schemas.fragmentFrom("fragment Input on Query { $selection }", variableField = field)) { input, _ -> input.get("dependency") }
                 mapOf(
                     field to if (inChecker) {
                         resolver
@@ -84,7 +85,15 @@ class VariablesProviderExecutionContextTest : ResolutionDispatcherResource {
         )
         val failure = result.getCell(ObjectEngineResult.GroundKey.of(world.schema.requireObjectField("Query", "result"), emptyMap())).value.get()
 
-        assertSame(original, assertInstanceOf(ErrorEngineResult::class.java, failure).errorData)
+        val error = assertInstanceOf(ErrorEngineResult::class.java, failure).errorData
+        if (inChecker) {
+            val key = ObjectEngineResult.GroundKey.of(world.schema.requireObjectField("Query", "dependency"), emptyMap())
+            val check = assertInstanceOf(FailedCheck::class.java, result.getCell(key).fieldCheckerResult.get())
+            assertSame(original, EngineErrorData.of(check.failure))
+            assertSame(check.error, error.cause)
+        } else {
+            assertSame(original, error)
+        }
         assertEquals(7, result.getCell(ObjectEngineResult.GroundKey.of(world.schema.requireObjectField("Query", "healthy"), emptyMap())).value.get())
     }
 

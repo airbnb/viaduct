@@ -35,7 +35,7 @@ fun EngineResultCell.materializeCheckedValue(isErrorForConsumer: (CheckerResult.
     if (!valuePromise.isCompleted) {
         val fieldError = fieldResult?.asError
         return if (fieldError != null && isErrorForConsumer(fieldError)) {
-            ErrorEngineResult.of(EngineErrorData.of(fieldError.error))
+            ErrorEngineResult.of(EngineErrorData.of(fieldError.error).also { it.claimReport() })
         } else {
             EngineResultIsPending
         }
@@ -53,7 +53,7 @@ fun EngineResultCell.materializeCheckedValue(isErrorForConsumer: (CheckerResult.
         }
     val error = combinedResult?.asError
     if (error != null && isErrorForConsumer(error)) {
-        return ErrorEngineResult.of(EngineErrorData.of(error.error))
+        return ErrorEngineResult.of(EngineErrorData.of(error.error).also { it.claimReport() })
     }
 
     return value

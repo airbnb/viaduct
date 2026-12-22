@@ -5,12 +5,10 @@ import graphql.ExecutionResultImpl
 import graphql.GraphQLError
 import graphql.SerializationError
 import graphql.execution.DataFetcherExceptionHandler
-import graphql.execution.DataFetcherExceptionHandlerParameters
 import graphql.execution.ExecutionStepInfoFactory
 import graphql.execution.MergedField
 import graphql.execution.NonNullableFieldWasNullError
 import graphql.execution.NonNullableFieldWasNullException
-import graphql.execution.SimpleDataFetcherExceptionHandler
 import graphql.language.Field
 import graphql.schema.CoercingSerializeException
 import graphql.schema.DataFetchingEnvironment
@@ -115,21 +113,7 @@ private class ResolvedDataCompletion(private val handler: DataFetcherExceptionHa
         return try {
             when {
                 data is EngineErrorData -> {
-                    val handled = try {
-                        handler.handleException(
-                            DataFetcherExceptionHandlerParameters.newExceptionParameters()
-                                .dataFetchingEnvironment(environment)
-                                .exception(data.cause ?: IllegalStateException("Resolved field failed"))
-                                .build(),
-                        )
-                    } catch (failure: Exception) {
-                        SimpleDataFetcherExceptionHandler().handleException(
-                            DataFetcherExceptionHandlerParameters.newExceptionParameters()
-                                .dataFetchingEnvironment(environment)
-                                .exception(failure)
-                                .build(),
-                        )
-                    }
+                    val handled = handler.handleStoredError(environment, data.cause ?: IllegalStateException("Resolved field failed"))
                     errors += handled.await().errors
                     null
                 }

@@ -8,7 +8,6 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotSame
@@ -395,7 +394,7 @@ interface GroundedFieldCheckerQueryFragmentContract {
     }
 
     @Test
-    fun `Query input materialization failures complete the checker slot exceptionally`() {
+    fun `Query input materialization failures deny access and preserve the original failure`() {
         val failure = IllegalStateException("Query input materialization failed")
         val writersBySlot = IdentityHashMap<Any, Array<CycleTask?>>()
         val cycleChecker =
@@ -435,9 +434,7 @@ interface GroundedFieldCheckerQueryFragmentContract {
 
         assertSame(
             failure,
-            assertFailsWith<IllegalStateException> {
-                checkedCell.fieldCheckerResult.get()
-            },
+            checkedCell.fieldCheckerResult.originalCheckerFailure(),
         )
         assertEquals(1, checkedCell.value.get())
     }

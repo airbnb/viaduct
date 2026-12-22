@@ -73,6 +73,8 @@ import viaduct.engine.runtime2.execution.runtime2RootFieldReferenceOf
 import viaduct.engine.runtime2.model.registry.Assumptions
 import viaduct.engine.runtime2.model.registry.ResolutionExecutionContext
 import viaduct.engine.runtime2.schema.ViaductAndGJSchema
+import viaduct.service.api.spi.ErrorReporter
+import viaduct.service.api.spi.FlagManager
 import viaduct.service.api.spi.GlobalIDCodec
 
 /** Dispatcher-backed implementation of the Engine API using runtime2 Resolution. */
@@ -90,6 +92,8 @@ class Engine2(
     resolverRegistryFactory: Engine2ResolverRegistryFactory = DispatcherResolverRegistryFactory,
     usePrecomputedConstructionDemand: Boolean = true,
     loweredSchemas: ViaductAndGJSchema,
+    private val resolverErrorReporter: ErrorReporter = ErrorReporter.NOOP,
+    private val flagManager: FlagManager = FlagManager.Default,
 ) : Engine, EngineGraphQLJavaCompat {
     private val schemas = loweredSchemas.also { require(it.graphQLSchema === fullSchema.schema) { "loweredSchemas must be built from fullSchema" } }
     private val engineSelectionSetFactory = EngineSelectionSetFactoryImpl(fullSchema)
@@ -134,6 +138,8 @@ class Engine2(
                             // Capture the context after the wrapper selects the request's dispatcher.
                             Runtime2ExecutionStrategy(
                                 world = world,
+                                resolverErrorReporter = resolverErrorReporter,
+                                missingFieldErrorsEnabled = flagManager.isEnabled(FlagManager.Flags.ENABLE_RESOLVER_OUTPUT_MISSING_FIELD_ERRORS),
                                 sourceSchema = schemas.graphQLSchema,
                                 resolverCoroutineContext = coroutineContext,
                                 engineExecutionContextFactory = ::invocationContext,

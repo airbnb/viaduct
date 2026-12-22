@@ -93,9 +93,17 @@ The {{ kdoc("viaduct.service.api.spi.ErrorBuilder") }} helper class automaticall
 
 ### ErrorReporter
 
-In addition to returning errors in `ExecutionResult`, Viaduct also allows you to configure an error reporter called from within the engine.
+Use {{ kdoc("viaduct.service.api.spi.ErrorReporter") }} to record failures for diagnostics. Its single method, `reportResolverError`, receives an exception, a message, and metadata identifying the affected field.
 
-{{ kdoc("viaduct.service.api.spi.ErrorReporter") }} is a functional interface with a single method, `reportResolverError`. This method is called whenever a resolver throws an exception and allows you to log the error or send it to an external monitoring system. This interface does not affect error reporting to clients or handling within the Viaduct engine.
+If the resolver for `Query.result` throws, the report identifies `Query.result`. If it returns an object that omits a requested field it was responsible for supplying, the report identifies the missing field, for example `Result.value`. Viaduct attributes both failures to the tenant. Framework failures can occur on active or passive fields.
+
+Report counts can differ from the number of errors in the GraphQL response. A resolver can recover from a failure in a required selection or subquery. Engine2 can also report a framework error independently when there is no field value to publish.
+
+Engine2 reports explicit access denials as original failures. When a checker throws, Engine2 reports that exception and gives checked readers a synthesized access denial. The synthesized denial adds no report. A service can count expected denials separately from unexpected checker failures.
+
+Reusing the same stored field error during resolution or completion adds no report. One underlying failure can still produce multiple reports. For example, if a resolver reads a failed field and a wrapper exception escapes the resolver, Engine2 can report the wrapper at the dependent field. If a checker lets an input failure escape, Engine2 also reports it as a checker exception, even when the input failure was already reported at its source.
+
+If the reporter itself throws an ordinary exception, Engine2 preserves the original error and response. Check your service’s SLF4J configuration for warnings at `WARN` level.
 
 For instance, if you wanted to emit exceptions to <a href="https://sentry.io/welcome/" target="_blank" rel="noopener noreferrer">Sentry</a>, you could implement the interface like this:
 

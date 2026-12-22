@@ -6,9 +6,11 @@ import graphql.execution.DataFetcherExceptionHandler
 import graphql.execution.DataFetcherExceptionHandlerParameters
 import graphql.execution.DataFetcherExceptionHandlerResult
 import graphql.schema.DataFetchingEnvironment
+import graphql.schema.GraphQLFieldDefinition
 import graphql.schema.GraphQLNamedType
 import java.util.concurrent.CompletableFuture
 import kotlinx.coroutines.TimeoutCancellationException
+import viaduct.engine.runtime.context.CompositeLocalContext
 import viaduct.engine.runtime.exceptions.FieldFetchingException
 import viaduct.errors.ErroneousFieldException
 import viaduct.errors.FrameworkException
@@ -46,8 +48,19 @@ open class ViaductDataFetcherExceptionHandler(val errorReporter: ErrorReporter, 
         )
     }
 
+    open fun previouslyReportedErrors(exception: Throwable): ((DataFetchingEnvironment) -> List<GraphQLError>)? = null
+
+    fun handleReportedException(params: DataFetcherExceptionHandlerParameters): CompletableFuture<DataFetcherExceptionHandlerResult> {
+        val errors = previouslyReportedErrors(params.exception)?.invoke(params.dataFetchingEnvironment)
+            ?: processException(params, report = false)
+        return CompletableFuture.completedFuture(DataFetcherExceptionHandlerResult.newResult().errors(errors).build())
+    }
+
     // A helper function that processes the exception and returns a list of GraphQLErrors
-    private fun processException(params: DataFetcherExceptionHandlerParameters): List<GraphQLError> {
+    private fun processException(
+        params: DataFetcherExceptionHandlerParameters,
+        report: Boolean = true
+    ): List<GraphQLError> {
         // For metadata: unwrap ONLY concurrency wrappers, preserving the top-most Viaduct exception
         // (whether FieldFetchingException, TenantResolverException, etc.)
         val exceptionForMetadata = UnwrapExceptionUtil.unwrapException(params.exception, UnwrapExceptionUtil::isConcurrencyWrapper)
@@ -59,16 +72,19 @@ open class ViaductDataFetcherExceptionHandler(val errorReporter: ErrorReporter, 
         val operationName: String? = env.operationDefinition.name
         val metadata = getMetadata(params, operationName, exceptionForMetadata)
         val errors = getErrors(unwrappedException, env, metadata)
-        val message: String = getErrorMessage(operationName, env, metadata)
-
-        errorReporter.reportResolverError(
-            unwrappedException,
-            message,
-            metadata
-        )
+        if (report) {
+            errorReporter.reportResolverError(unwrappedException, getErrorMessage(operationName, env, metadata), metadata)
+        }
 
         return errors
     }
+
+    /** Enriches errors reported during resolution, before a data fetching environment exists. */
+    open fun enrichResolutionMetadata(
+        metadata: ErrorReporter.Metadata,
+        fieldDefinition: GraphQLFieldDefinition?,
+        localContext: CompositeLocalContext?,
+    ): ErrorReporter.Metadata = metadata
 
     /**
      * Builds the metadata attached to a resolver error. Subclasses may override this to enrich
@@ -80,13 +96,6 @@ open class ViaductDataFetcherExceptionHandler(val errorReporter: ErrorReporter, 
         exception: Throwable,
     ): ErrorReporter.Metadata {
         if (params.fieldDefinition == null) return ErrorReporter.Metadata.EMPTY
-        val isFrameworkError = when (exception) {
-            is FrameworkException -> true
-            is TenantResolverException -> false
-            is TenantException -> false
-            else -> null
-        }
-
         val fieldName = params.fieldDefinition?.name
         val parentType = (params.dataFetchingEnvironment.parentType as? GraphQLNamedType)?.name
 
@@ -98,8 +107,8 @@ open class ViaductDataFetcherExceptionHandler(val errorReporter: ErrorReporter, 
             fieldName = fieldName,
             parentType = parentType,
             operationName = operationName,
-            isFrameworkError = isFrameworkError,
-            resolvers = (exception as? TenantResolverException)?.let(::resolverCallChain),
+            isFrameworkError = exception.frameworkAttribution(),
+            resolvers = exception.resolverCallChain(),
             executionPath = env.executionStepInfo.path.toList(),
             sourceLocation = graphqlSourceLocation?.let {
                 viaduct.graphql.SourceLocation(it.line, it.column, it.sourceName)
@@ -164,10 +173,18 @@ open class ViaductDataFetcherExceptionHandler(val errorReporter: ErrorReporter, 
             metadata
         )
     }
+}
 
-    private fun resolverCallChain(exception: TenantResolverException): List<String> {
-        return generateSequence(exception) { it.cause as? TenantResolverException }
+fun Throwable.frameworkAttribution(): Boolean? =
+    when (this) {
+        is FrameworkException -> true
+        is TenantResolverException, is TenantException -> false
+        else -> null
+    }
+
+fun Throwable.resolverCallChain(): List<String>? =
+    (this as? TenantResolverException)?.let { first ->
+        generateSequence(first) { it.cause as? TenantResolverException }
             .map { it.resolver }
             .toList()
     }
-}

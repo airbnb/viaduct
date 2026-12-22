@@ -45,6 +45,7 @@ import viaduct.engine.runtime2.resolution.framework.argumentsContainErrorValue
 import viaduct.engine.runtime2.resolution.framework.fetchGroundedArguments
 import viaduct.engine.runtime2.resolution.framework.fieldResolverCycleTask
 import viaduct.engine.runtime2.resolution.framework.materializeResult
+import viaduct.engine.runtime2.resolution.framework.tryPublication
 import viaduct.errors.isJvmSignal
 
 /**
@@ -175,7 +176,7 @@ internal class FieldResolverTask(
                                     check(objectKey.field in operation.world.resolverRegistry) {
                                         "Resolution attempted to install passive key $objectKey"
                                     }
-                                    check(!oer.source.hasOutputValue(objectKey.field.name)) {
+                                    check(objectKey.field.args.isNotEmpty() || !oer.source.hasOutputValue(objectKey.field.name)) {
                                         "Resolution attempted to install source-provided key $objectKey"
                                     }
                                     closedOER.variableProviderReadsByResolverOccurrence.getValue(activeOccurrence.resolverOccurrenceId)
@@ -188,7 +189,7 @@ internal class FieldResolverTask(
                                 }
                             }
 
-                        add(
+                        operation.tryPublication(activeOccurrence.publicationPath) {
                             prepare(
                                 operation = operation,
                                 creator = orchestrationTask,
@@ -197,8 +198,8 @@ internal class FieldResolverTask(
                                 checkerScheduled = objectKey in closedOER.fieldCheckerOccurrences,
                                 queryOER = orchestrationTask.queryOER,
                                 providerReads = providerReads,
-                            ),
-                        )
+                            )
+                        }?.let { add(it) }
                     }
                 }
             }
@@ -212,7 +213,7 @@ internal class FieldResolverTask(
             publicationCell: EngineResultCell,
             creator: ResolutionTask? = null,
         ) {
-            publicationCell.value.claim()
+            operation.tryPublication(sourceOccurrence.publicationPath) { publicationCell.value.claim() } ?: return
             operation.cycleChecker.registerWriter(
                 owner = publicationCell,
                 kind = CycleSlotKind.VALUE,

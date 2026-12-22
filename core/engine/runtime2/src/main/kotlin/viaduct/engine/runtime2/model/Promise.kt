@@ -3,6 +3,8 @@ package viaduct.engine.runtime2.model
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CompletableDeferred
 
+internal class DuplicateValueClaim : IllegalStateException("Promise already has a producer")
+
 class UncompletedPromiseException : IllegalStateException("Promise has not been completed")
 
 /**
@@ -189,7 +191,7 @@ private class ReservablePromiseImpl<T>(
     override fun claim(): ReservablePromise<T> {
         synchronized(lock) {
             check(!frozen) { "Promise is frozen" }
-            check(!claimed) { "Promise already has a producer" }
+            if (claimed) throw DuplicateValueClaim()
             claimed = true
         }
         return this

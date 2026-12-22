@@ -36,6 +36,7 @@ import viaduct.engine.runtime2.model.requireObjectField
 import viaduct.engine.runtime2.model.requireQueryTypeDef
 import viaduct.engine.runtime2.model.testing.TestWorld
 import viaduct.engine.runtime2.model.testing.fragmentFrom
+import viaduct.engine.runtime2.resolution.framework.FailedCheck
 import viaduct.engine.runtime2.resolution.framework.ResolutionObserver
 import viaduct.engine.runtime2.resolution.framework.ResolverInvocationObservation
 import viaduct.engine.runtime2.resolution.framework.SharedOperationContext
@@ -54,7 +55,7 @@ open class FieldCheckerLifecycleTest : ResolutionDispatcherResource {
         val result = operation.resolveWithTestDispatcher(world.schemas.operationSelectionsFrom("{ checked }"))
         val key = ObjectEngineResult.GroundKey.of(world.schema.requireObjectField("Query", "checked"), emptyMap())
         assertEquals(1, result.getCell(key).value.get())
-        assertPreserved(failure, assertFailsWith<IllegalStateException> { result.getCell(key).fieldCheckerResult.get() })
+        assertPreserved(failure, assertIs<FailedCheck>(result.getCell(key).fieldCheckerResult.get()).failure)
         val fragments = checkNotNull(world.assumptions.resolverRegistry.fieldChecker(key.field))
             .instantiateFragmentsAt(result, listOf(key))
         fragments.objectFragment.variableDefinitions.forEach { definition ->

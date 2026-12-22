@@ -14,6 +14,7 @@ import viaduct.engine.runtime2.resolution.CoroutinePublicationOccurrence
 import viaduct.engine.runtime2.resolution.framework.CheckerInvocationObservation
 import viaduct.engine.runtime2.resolution.framework.CheckerKind
 import viaduct.engine.runtime2.resolution.framework.CycleSlotKind
+import viaduct.engine.runtime2.resolution.framework.FailedCheck
 import viaduct.engine.runtime2.resolution.framework.OEROccurrence
 import viaduct.engine.runtime2.resolution.framework.ResolutionTask
 import viaduct.engine.runtime2.resolution.framework.SharedOERContext
@@ -87,7 +88,7 @@ internal class CoroutineTypeCheckerTask(
             executeAndPublish()
         } catch (cause: Exception) {
             currentCoroutineContext().ensureActive()
-            check(publication.publicationResult.typeCheckerResult.fail(cause)) {
+            check(publication.publicationResult.typeCheckerResult.complete(FailedCheck(cause))) {
                 "Type-checker failure was published twice"
             }
         }

@@ -41,6 +41,7 @@ dependencies {
     implementation(libs.viaduct.shared.utils)
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.kotlinx.coroutines.jdk8)
+    implementation(libs.slf4j.api)
 
     add("testFixturesImplementation", libs.guice)
     add("testFixturesImplementation", libs.javax.inject)

@@ -728,7 +728,7 @@ class ConstructionDemandClosureTest {
     }
 
     @Test
-    fun `passive argument-bearing source validation retains error argument precedence`() {
+    fun `passive output leaves both errored and ordinary argument keys in demand`() {
         val worldFixture = fixture()
         val world = worldFixture.assumptions
         val schema = world.schema
@@ -759,13 +759,12 @@ class ConstructionDemandClosureTest {
 
         val ordinaryDemand =
             worldFixture.schemas.fragmentFrom("fragment F on Box { consumer(seed: 7) }").subselections
-        val failure =
-            assertFailsWith<IllegalArgumentException> {
-                source.closeObjectDemand(operation, occurrence, ordinaryDemand)
-            }
         assertEquals(
-            "Resolver output must not supply argument-bearing field Box/consumer",
-            failure.message,
+            setOf(
+                key(world, "Box", "consumer", mapOf("seed" to 7)),
+                key(world, "Box", "sibling", mapOf("value" to 7)),
+            ),
+            source.closeObjectDemand(operation, occurrence, ordinaryDemand).groundKeys(),
         )
     }
 

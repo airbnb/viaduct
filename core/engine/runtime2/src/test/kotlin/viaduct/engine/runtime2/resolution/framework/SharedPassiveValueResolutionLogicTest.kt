@@ -42,6 +42,20 @@ import viaduct.graphql.schema.ViaductSchema
 
 class SharedPassiveValueResolutionLogicTest {
     @Test
+    fun `duplicate value claims and completions preserve the first publication`() {
+        val world = TestWorld.fromSDL("type Query { number: Int }").assumptions
+        val key = ObjectEngineResult.GroundKey.of(world.schema.requireObjectField("Query", "number"), emptyMap())
+        val reports = mutableListOf<Throwable>()
+        val operation = SharedOperationContext.create(world, onError = { _, cause -> reports += cause })
+        val cell = ObjectEngineResult.of(world.schema.requireType("Query") as ViaductSchema.Object, mutable = true).reserveCell(key)
+        cell.value.set(1)
+        operation.tryPublication(listOf(key)) { cell.value.claim() }
+        operation.completeValue(cell, listOf(key), 2)
+        assertEquals(1, cell.value.get())
+        assertEquals(2, reports.size)
+    }
+
+    @Test
     fun `authoritative node identity updates opted-in context independently of demand without losing errors`() {
         val fixture = TestWorld.fromSDL("type Query { user: User } interface Node { id: ID! } type User implements Node { id: ID! name: String }")
         val type = fixture.schema.requireType("User") as ViaductSchema.Object
@@ -583,7 +597,7 @@ class SharedPassiveValueResolutionLogicTest {
     }
 
     @Test
-    fun `rejects an argument-bearing passive object field`() {
+    fun `reports an argument-bearing passive object field without supplying its value`() {
         val worldFixture = TestWorld
             .fromSDL(
                 """
@@ -616,18 +630,17 @@ class SharedPassiveValueResolutionLogicTest {
                 "fragment ignored on Item { value(index: 1) }",
             ).subselections
 
-        assertFailsWith<IllegalArgumentException> {
-            runBlocking {
-                SharedOperationContext.create(world).let { resolutionOperation ->
-                    value.recordPassiveResolution(
-                        operation = resolutionOperation,
-                        expectedType = world.schema.requireObjectField("Query", "item").outputType,
-                        path = emptyList(),
-                        constructionDemand = selections,
-                    )
-                }
-            }
+        val reports = mutableListOf<Throwable>()
+        val resolved = runBlocking {
+            value.recordPassiveResolution(
+                operation = SharedOperationContext.create(world, onError = { _, cause -> reports += cause }),
+                expectedType = world.schema.requireObjectField("Query", "item").outputType,
+                path = emptyList(),
+                constructionDemand = selections,
+            )
         }
+        assertTrue(assertIs<ObjectEngineResult>(resolved.engineResult).keys.isEmpty())
+        assertTrue(reports.single().message.orEmpty().contains("argument-bearing field Item/value"))
     }
 
     @Test
@@ -731,6 +744,7 @@ private fun ResolverOutputData?.recordPassiveResolution(
         world = operation.world,
         variableBindings = operation.variableBindings,
         resolutionObserver = operation.resolutionObserver,
+        onError = operation.onError,
         dispatcher = object : SharedTaskDispatcher<SharedOrchestrationTask<*>, SharedFieldPublicationOccurrence<*, *>, SharedFieldPublicationOccurrence<*, *>> {
             override fun dispatchOrchestration(task: SharedOrchestrationTask<*>) {
                 val objectOER = task.objectOER

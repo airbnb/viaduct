@@ -4,6 +4,7 @@ import graphql.GraphQLContext
 import graphql.execution.CoercedVariables
 import graphql.schema.idl.ScalarInfo
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
 import viaduct.engine.api.EngineObjectData
 import viaduct.graphql.Scalars
 import viaduct.graphql.schema.ViaductSchema
@@ -134,7 +135,11 @@ sealed interface EngineErrorData {
 
 private class EngineErrorDataImpl(
     override val cause: Throwable?,
-) : EngineErrorData
+) : EngineErrorData {
+    val reported = AtomicBoolean()
+}
+
+internal fun EngineErrorData.claimReport(): Boolean = (this as EngineErrorDataImpl).reported.compareAndSet(false, true)
 
 /** Converts a simple engine result to production-compatible engine input data. */
 fun EngineResult.toEngineSimpleData(expectedType: ViaductSchema.SimpleTypeDef): EngineSimpleData =

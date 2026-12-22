@@ -333,7 +333,7 @@ interface FragmentFreeFieldCheckerEnforcementContract {
     }
 
     @Test
-    fun `checker failure terminates a waiting consumer with the original failure`() {
+    fun `checker failure gives the waiting consumer only an access denial`() {
         val failure = IllegalStateException("checker failed")
         val worldFixture =
             TestWorld.fromDSL(
@@ -363,7 +363,8 @@ interface FragmentFreeFieldCheckerEnforcementContract {
         val item = resolveF2(worldFixture, "{ item { consumer } }").item(world)
         val publishedFailure = assertIs<ErrorEngineResult>(item.value(world, "consumer")).errorData.cause
 
-        assertSame(failure, publishedFailure?.cause)
+        assertEquals("Access denied", assertIs<SecurityException>(publishedFailure).message)
+        assertEquals(null, publishedFailure.cause)
     }
 
     @Test

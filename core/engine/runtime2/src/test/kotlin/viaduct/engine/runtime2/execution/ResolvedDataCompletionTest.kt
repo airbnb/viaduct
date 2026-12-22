@@ -11,6 +11,7 @@ import graphql.execution.MergedField
 import graphql.execution.ResultPath
 import graphql.execution.SimpleDataFetcherExceptionHandler
 import graphql.language.Field
+import graphql.language.OperationDefinition
 import graphql.schema.Coercing
 import graphql.schema.DataFetchingEnvironmentImpl
 import graphql.schema.GraphQLScalarType
@@ -35,6 +36,7 @@ import viaduct.engine.api.mocks.EngineTestModule
 import viaduct.engine.api.mocks.MockExecutorCodeInjector
 import viaduct.engine.api.mocks.createSchema
 import viaduct.engine.api.mocks.createSchemaWithWiring
+import viaduct.engine.runtime.execution.ViaductDataFetcherExceptionHandler
 import viaduct.engine.runtime2.Engine2
 import viaduct.engine.runtime2.execution.ScalarFeatureTest.ScalarCase
 import viaduct.engine.runtime2.model.EngineErrorData
@@ -46,7 +48,9 @@ import viaduct.engine.runtime2.schema.ViaductAndGJSchema
 import viaduct.engine.runtime2.schema.materializeSelectionsFrom
 import viaduct.graphql.schema.ViaductSchema
 import viaduct.service.api.SchemaId
+import viaduct.service.api.spi.ErrorReporter
 import viaduct.service.api.spi.FlagManager
+import viaduct.service.api.spi.ResolverErrorBuilder
 import viaduct.service.runtime.SchemaConfiguration
 import viaduct.service.runtime.StandardViaduct
 
@@ -59,6 +63,7 @@ class ResolvedDataCompletionTest {
     private val definition = schemas.graphQLSchema.queryType.getFieldDefinition("item")
     private val field = MergedField.newMergedField(Field.newField("item").build()).build()
     private val environment = DataFetchingEnvironmentImpl.newDataFetchingEnvironment()
+        .operationDefinition(OperationDefinition.newOperationDefinition().name("Test").build())
         .locale(Locale.ROOT)
         .graphQLSchema(schemas.graphQLSchema)
         .fieldDefinition(definition)
@@ -70,6 +75,21 @@ class ResolvedDataCompletionTest {
                 .path(ResultPath.rootPath().segment("item")).build()
         )
         .build()
+
+    @Test
+    fun `completion preserves the response path without reporting a stored failure again`() =
+        runTest {
+            val reports = mutableListOf<ErrorReporter.Metadata>()
+            val handler = ViaductDataFetcherExceptionHandler(ErrorReporter { _, _, metadata -> reports.add(metadata) }, ResolverErrorBuilder.NOOP)
+            val data = engineObjectDataOf(item, mapOf("name" to EngineErrorData.of(IllegalStateException("failed"))))
+
+            val result = completeResolvedData(data, environment, handler)
+
+            assertEquals(mapOf("name" to null), result.getData())
+            assertEquals(listOf("item", "name"), result.errors.single().path)
+            assertEquals("java.lang.IllegalStateException: failed", result.errors.single().message)
+            assertTrue(reports.isEmpty())
+        }
 
     @Test
     fun `completes enum typename and nullable values`() =

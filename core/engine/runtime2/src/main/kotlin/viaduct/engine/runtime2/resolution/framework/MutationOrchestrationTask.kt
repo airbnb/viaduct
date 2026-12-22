@@ -139,7 +139,7 @@ internal class MutationOrchestrationTask<P> private constructor(
             target.typeCheckerResult.complete(null)
             return true
         }
-        return publishCheckerResult(target.typeCheckerResult) {
+        return publishCheckerResult(target.typeCheckerResult, report = { operation.reportError(occurrence.path, it) }) {
             if (!checker.isApplicable(occurrence.root, occurrence.path, operation.engineExecutionContext)) {
                 null
             } else {
@@ -155,7 +155,7 @@ internal class MutationOrchestrationTask<P> private constructor(
     }
 
     private suspend fun checkField(key: ObjectEngineResult.MutationKey): Boolean =
-        publishCheckerResult(target.getCell(key).fieldCheckerResult) {
+        publishCheckerResult(target.getCell(key).fieldCheckerResult, report = { operation.reportError(occurrence.coordinate(key), it) }) {
             val checker = operation.world.resolverRegistry.fieldChecker(key.field)
             val arguments = key.arguments
             if (checker == null || arguments !is Arguments.Resolved) {

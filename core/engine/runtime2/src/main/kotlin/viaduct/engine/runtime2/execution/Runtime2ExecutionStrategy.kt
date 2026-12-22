@@ -11,6 +11,7 @@ import graphql.incremental.DelayedIncrementalPartialResult
 import graphql.incremental.IncrementalExecutionResult
 import graphql.incremental.IncrementalExecutionResultImpl
 import graphql.language.OperationDefinition
+import graphql.schema.GraphQLFieldsContainer
 import graphql.schema.GraphQLSchema
 import java.util.concurrent.CancellationException
 import java.util.concurrent.CompletableFuture
@@ -29,6 +30,14 @@ import org.reactivestreams.Subscription
 import viaduct.dataloader.NextTickDispatcher
 import viaduct.engine.api.Engine
 import viaduct.engine.api.EngineExecutionContext
+import viaduct.engine.runtime.context.CompositeLocalContext
+import viaduct.engine.runtime.execution.UnwrapExceptionUtil
+import viaduct.engine.runtime.execution.ViaductDataFetcherExceptionHandler
+import viaduct.engine.runtime.execution.frameworkAttribution
+import viaduct.engine.runtime.execution.resolverCallChain
+import viaduct.engine.runtime2.model.ListEngineResult
+import viaduct.engine.runtime2.model.ObjectEngineResult
+import viaduct.engine.runtime2.model.PathComponent
 import viaduct.engine.runtime2.model.registry.Assumptions
 import viaduct.engine.runtime2.model.requireQueryTypeDef
 import viaduct.engine.runtime2.resolution.framework.CycleCheckState
@@ -36,6 +45,7 @@ import viaduct.engine.runtime2.resolution.framework.ResolutionObserver
 import viaduct.engine.runtime2.resolution.framework.SharedOperationContext
 import viaduct.engine.runtime2.resolution.startResolution
 import viaduct.engine.runtime2.schema.selectionsFrom
+import viaduct.service.api.spi.ErrorReporter
 
 /**
  * GraphQL operation execution boundary for the runtime2 GraphQL-Java harness.
@@ -53,8 +63,48 @@ class Runtime2ExecutionStrategy(
     private val engineExecutionContextFactory: (ExecutionContext) -> EngineExecutionContext? = { null },
     dataFetcherExceptionHandler: DataFetcherExceptionHandler =
         SimpleDataFetcherExceptionHandler(),
+    private val resolverErrorReporter: ErrorReporter = ErrorReporter.NOOP,
+    private val missingFieldErrorsEnabled: Boolean = false,
 ) : AsyncExecutionStrategy(dataFetcherExceptionHandler) {
     private val resolverExceptionHandler = dataFetcherExceptionHandler
+
+    private fun reportFailure(
+        path: List<PathComponent>,
+        failure: Throwable,
+        executionContext: ExecutionContext,
+        requestContext: Any?,
+    ) {
+        val handler = resolverExceptionHandler as? ViaductDataFetcherExceptionHandler
+        if (handler?.previouslyReportedErrors(failure) != null) return
+        val reporter = resolverErrorReporter.takeUnless { it === ErrorReporter.NOOP } ?: handler?.errorReporter ?: return
+        val exception = UnwrapExceptionUtil.unwrapException(failure, UnwrapExceptionUtil::isConcurrencyWrapper)
+        val field = path.lastOrNull { it is ObjectEngineResult.ObjectKey } as? ObjectEngineResult.ObjectKey
+        val operationName = executionContext.operationDefinition.name
+        val metadata = ErrorReporter.Metadata(
+            fieldName = field?.field?.name,
+            parentType = field?.field?.containingDef?.name,
+            operationName = operationName,
+            requestContext = requestContext,
+            executionPath = path.map {
+                when (it) {
+                    is ObjectEngineResult.MutationKey -> it.responseKey
+                    is ObjectEngineResult.ObjectKey -> it.field.name
+                    is ListEngineResult.Index -> it.index
+                }
+            },
+            isFrameworkError = exception.frameworkAttribution(),
+            resolvers = exception.resolverCallChain(),
+        )
+        val fieldDefinition = field?.field?.let {
+            (sourceSchema.getType(it.containingDef.name) as? GraphQLFieldsContainer)?.getFieldDefinition(it.name)
+        }
+        val localContext = executionContext.getLocalContext<Any?>() as? CompositeLocalContext
+        reporter.reportResolverError(
+            UnwrapExceptionUtil.unwrapExceptionForError(exception),
+            "Error resolving ${metadata.parentType}.${metadata.fieldName} in $operationName",
+            handler?.enrichResolutionMetadata(metadata, fieldDefinition, localContext) ?: metadata,
+        )
+    }
 
     override fun execute(
         executionContext: ExecutionContext,
@@ -118,6 +168,10 @@ class Runtime2ExecutionStrategy(
                 SharedOperationContext.create(
                     world,
                     engineExecutionContext = engineExecutionContext,
+                    missingFieldErrorsEnabled = missingFieldErrorsEnabled,
+                    onError = { path, failure ->
+                        reportFailure(path, failure, executionContext, engineExecutionContext?.requestContext)
+                    },
                     resolutionObserver = executionContext.graphQLContext.getOrDefault<ResolutionObserver>(
                         ResolutionObserver::class.java,
                         ResolutionObserver.NOP,

@@ -146,11 +146,9 @@ internal val EngineObjectData.Sync.runtime2SchemaTypeOrNull: ViaductSchema.Objec
     get() = (this as? Runtime2EngineObjectData)?.schemaType
 
 /** Resolves a compliant object's concrete type in the active canonical schema. */
-fun EngineObjectData.Sync.schemaType(schema: ViaductSchema): ViaductSchema.Object =
-    runtime2SchemaTypeOrNull ?: run {
-        schema.types[type.name] as? ViaductSchema.Object
-            ?: throw IllegalArgumentException("Resolver output type ${type.name} is not an object")
-    }
+fun EngineObjectData.Sync.schemaType(schema: ViaductSchema): ViaductSchema.Object = schemaTypeOrNull(schema) ?: throw IllegalArgumentException("Resolver output type ${type.name} is not an object")
+
+internal fun EngineObjectData.Sync.schemaTypeOrNull(schema: ViaductSchema): ViaductSchema.Object? = runtime2SchemaTypeOrNull ?: schema.types[type.name] as? ViaductSchema.Object
 
 /** Resolves a compliant object's concrete type within a declared composite output type. */
 internal fun EngineObjectData.Sync.schemaType(declaredType: ViaductSchema.CompositeTypeDef): ViaductSchema.Object =

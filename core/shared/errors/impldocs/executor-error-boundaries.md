@@ -101,6 +101,12 @@ The four executor implementations with this tenant boundary are:
 
 The batch executors (`FieldBatchResolverExecutorImpl`, `NodeBatchResolverExecutorImpl`) call tenant code that returns `List<FieldValue<T>>`. Each `FieldValue` can hold either a success or an error. The `unwrap()` helper calls `fieldValue.get()` to extract the value or rethrow the stored exception. If that rethrows a `TenantException`, the executor wraps it as `TenantResolverException` before returning `Result.failure(...)`, preserving tenant attribution while normalizing the executor surface.
 
+### Validating resolver output
+
+Tenant API executors validate the number and kind of results and match each result to its input. For example, when a batch resolver returns nine results for ten distinct selectors, the executor must detect the mismatch and attribute it to tenant code before passing results to the engine.
+
+The engine checks returned objects for missing requested fields on behalf of the tenant API. This avoids a separate walk of the output by every executor. When the resolver omits a field it was responsible for supplying, the engine attributes the omission to the tenant at the missing field. A field with its own resolver can still be supplied by that resolver.
+
 ## Exception Surface in GraphQL Responses
 
 Attributed exceptions ultimately reach `ViaductDataFetcherExceptionHandler`, which maps them to GraphQL errors. The `isFrameworkError` metadata field is determined by inspecting the exception type:

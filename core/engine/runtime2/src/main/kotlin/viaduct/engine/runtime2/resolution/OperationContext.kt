@@ -44,6 +44,8 @@ internal interface OperationContext : SharedOperationContext<CoroutineTaskDispat
                 world = base.world,
                 variableBindings = base.variableBindings,
                 resolutionObserver = base.resolutionObserver,
+                onError = base.onError,
+                missingFieldErrorsEnabled = base.missingFieldErrorsEnabled,
                 engineExecutionContext = base.engineExecutionContext,
                 dispatcher = CoroutineTaskDispatcher(
                     requestScope = requestScope,

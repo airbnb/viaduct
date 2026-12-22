@@ -9,9 +9,17 @@ import viaduct.graphql.SourceLocation
 @StableApi
 fun interface ErrorReporter {
     /**
-     * Reports an error that occurred during resolver execution.
+     * Reports a failure for diagnostics. A report need not produce a client-visible GraphQL error.
+     * A tenant resolver exception belongs to the active field. Missing output belongs to the
+     * omitted field and is attributed to the tenant. Framework failures can occur on any field.
      *
-     * @param exception The exception that was thrown during data fetching.
+     * Engine2 reports explicit denials and checker exceptions. A denial synthesized to conceal
+     * a checker exception adds no report. Reusing the same stored field error in resolution or
+     * completion adds no report. A wrapped read failure or an input failure that escapes a
+     * checker can produce another report. Engine2 logs ordinary reporter exceptions at WARN
+     * and preserves execution.
+     *
+     * @param exception The failure being reported.
      * @param errorMessage A human-readable error message describing what went wrong.
      * @param metadata Metadata about the error including execution path, field name, parent type,
      *                 operation name, source location, request context, and component name.

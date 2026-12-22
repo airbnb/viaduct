@@ -12,6 +12,7 @@ import viaduct.engine.api.mocks.createSchemaWithWiring
 import viaduct.engine.api.mocks.featureTestDefault
 import viaduct.engine.api.mocks.runFeatureTest
 import viaduct.engine.runtime.observability.ResolverOutputMissingFieldException
+import viaduct.errors.TenantException
 import viaduct.service.api.spi.ErrorReporter
 import viaduct.service.api.spi.FlagManager
 import viaduct.service.api.spi.mocks.MockFlagManager
@@ -23,7 +24,10 @@ class ResolverOutputMissingFieldReportingTest {
         val resultType = schema.schema.getObjectType("Result")
         val engineConfiguration = EngineConfiguration.featureTestDefault.copy(
             flagManager = MockFlagManager.create(FlagManager.Flags.ENABLE_MAT_RESOLUTION),
-            resolverErrorReporter = ErrorReporter { _, _, metadata -> reports += metadata },
+            resolverErrorReporter = ErrorReporter { failure, _, metadata ->
+                assertTrue(failure is TenantException)
+                reports += metadata
+            },
         )
 
         EngineTestModule(schema) {

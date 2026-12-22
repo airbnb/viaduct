@@ -41,6 +41,8 @@ import viaduct.service.runtime.StandardViaduct
 
 @ExperimentalCoroutinesApi
 class Engine2AccessCheckExecutionContractTest : AccessCheckExecutionContract, Engine2QueryExecutionContract {
+    override val checkedInputFailureMessage: String get() = "Access denied"
+
     @Test
     fun `the second mutation checker sees the first mutation's write`(): Unit =
         runTest(timeout = 10.seconds) {

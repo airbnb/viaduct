@@ -119,7 +119,7 @@ class ScriptedEngineTestModuleTest {
 
     @ParameterizedTest
     @ValueSource(booleans = [false, true])
-    fun `explicit throws fail resolvers checkers and providers with source diagnostics`(engine2: Boolean) {
+    fun `script errors preserve source diagnostics except for private Engine2 checker failures`(engine2: Boolean) {
         EngineTestModule.fromDSL(
             """
             extend type Query {
@@ -139,11 +139,12 @@ class ScriptedEngineTestModuleTest {
             assertEquals(3, result.errors.size)
             for ((field, diagnostic) in mapOf(
                 "result" to "Query/result@1:1: resolver failed",
-                "checked" to "Query/checked.checker@1:1: checker failed",
+                "checked" to if (engine2) "Access denied" else "Query/checked.checker@1:1: checker failed",
                 "provided" to "Query/provided.vars@1:1: provider failed",
             )) {
                 val error = result.errors.single { it.path == listOf(field) }
                 assertTrue(error.message.contains(diagnostic), error.message)
+                if (engine2 && field == "checked") assertFalse(error.message.contains("checker failed"), error.message)
             }
         }
     }

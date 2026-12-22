@@ -1,8 +1,10 @@
 package viaduct.engine.runtime2.execution
 
+import graphql.GraphqlErrorBuilder
 import graphql.TypeResolutionEnvironment
 import graphql.execution.DataFetcherExceptionHandler
 import graphql.execution.DataFetcherExceptionHandlerParameters
+import graphql.execution.DataFetcherExceptionHandlerResult
 import graphql.execution.DataFetcherResult
 import graphql.execution.ResultPath
 import graphql.execution.SimpleDataFetcherExceptionHandler
@@ -34,6 +36,8 @@ import kotlinx.coroutines.future.await
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import viaduct.apiannotations.InternalApi
+import viaduct.engine.runtime.execution.ViaductDataFetcherExceptionHandler
+import viaduct.engine.runtime.observability.ResolverOutputMissingFieldException
 import viaduct.engine.runtime.validation.SubscriptionDeferChecks
 import viaduct.engine.runtime2.model.EngineErrorData
 import viaduct.engine.runtime2.model.EngineResult
@@ -438,26 +442,39 @@ private fun errorResult(
         DataFetchingEnvironmentImpl.newDataFetchingEnvironment(environment)
             .executionStepInfo(environment.executionStepInfo.transform { it.path(path) })
             .build()
-    val handled = try {
-        handler.handleException(
-            DataFetcherExceptionHandlerParameters.newExceptionParameters()
-                .dataFetchingEnvironment(errorEnvironment)
-                .exception(errorData.cause ?: Runtime2FieldResolutionException())
-                .build(),
-        )
-    } catch (handlerException: Exception) {
-        // Keep handler failures at the element's indexed path, matching GraphQL Java's fallback.
-        SimpleDataFetcherExceptionHandler().handleException(
-            DataFetcherExceptionHandlerParameters.newExceptionParameters()
-                .dataFetchingEnvironment(errorEnvironment)
-                .exception(handlerException)
-                .build(),
-        )
+    val failure = errorData.cause
+    if (failure is ResolverOutputMissingFieldException) {
+        val error = GraphqlErrorBuilder.newError(errorEnvironment)
+            .message(checkNotNull(failure.message))
+            .extensions(mapOf("code" to ResolverOutputMissingFieldException.GRAPHQL_ERROR_CODE))
+            .build()
+        return CompletableFuture.completedFuture(DataFetcherResult.newResult<Any>().error(error).build())
     }
+    val handled = handler.handleStoredError(errorEnvironment, failure ?: Runtime2FieldResolutionException())
     return handled.thenApply { result ->
         DataFetcherResult.newResult<Any>().errors(result.errors).build()
     }
 }
+
+internal fun DataFetcherExceptionHandler.handleStoredError(
+    environment: DataFetchingEnvironment,
+    failure: Throwable,
+): CompletableFuture<DataFetcherExceptionHandlerResult> =
+    try {
+        val params = DataFetcherExceptionHandlerParameters.newExceptionParameters()
+            .dataFetchingEnvironment(environment)
+            .exception(failure)
+            .build()
+        if (this is ViaductDataFetcherExceptionHandler) handleReportedException(params) else handleException(params)
+    } catch (handlerException: Exception) {
+        // Keep handler failures at the element's indexed path, matching GraphQL Java's fallback.
+        SimpleDataFetcherExceptionHandler().handleException(
+            DataFetcherExceptionHandlerParameters.newExceptionParameters()
+                .dataFetchingEnvironment(environment)
+                .exception(handlerException)
+                .build(),
+        )
+    }
 
 private class Runtime2FieldResolutionException :
     RuntimeException("Runtime2 field resolution failed")

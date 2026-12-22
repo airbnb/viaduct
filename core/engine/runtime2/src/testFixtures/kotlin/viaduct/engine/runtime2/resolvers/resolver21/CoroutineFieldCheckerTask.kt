@@ -18,6 +18,7 @@ import viaduct.engine.runtime2.resolution.CoroutinePublicationOccurrence
 import viaduct.engine.runtime2.resolution.framework.CheckerInvocationObservation
 import viaduct.engine.runtime2.resolution.framework.CheckerKind
 import viaduct.engine.runtime2.resolution.framework.CycleSlotKind
+import viaduct.engine.runtime2.resolution.framework.FailedCheck
 import viaduct.engine.runtime2.resolution.framework.OEROccurrence
 import viaduct.engine.runtime2.resolution.framework.ResolutionTask
 import viaduct.engine.runtime2.resolution.framework.SharedOERContext
@@ -194,7 +195,7 @@ internal class CoroutineFieldCheckerTask(
     }
 
     private fun publishFailure(cause: Exception) {
-        check(publication.publicationCell.fieldCheckerResult.fail(cause)) {
+        check(publication.publicationCell.fieldCheckerResult.complete(FailedCheck(cause))) {
             "Field-checker failure was published twice"
         }
     }

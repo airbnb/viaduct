@@ -510,7 +510,7 @@ interface FragmentFreeTypeCheckerEnforcementContract {
     }
 
     @Test
-    fun `type denial takes precedence over a selected child failure and checker failure reaches its consumer`() {
+    fun `type denial hides child and checker failures from its consumer`() {
         val childFailure = IllegalStateException("child failed")
         val checkerFailure = IllegalStateException("type checker failed")
         val denial = TypeEnforcementError("type denied")
@@ -561,19 +561,13 @@ interface FragmentFreeTypeCheckerEnforcementContract {
         val result = resolveT2(worldFixture, "{ consumeDenied consumeFailed }")
 
         assertSame(denial.error, result.t2Error(world, "consumeDenied").errorData.cause)
-        assertTrue(
-            result
-                .t2Error(world, "consumeFailed")
-                .errorData
-                .cause
-                ?.t2CauseSequence()
-                .orEmpty()
-                .any { it === checkerFailure },
-        )
+        val denied = assertIs<SecurityException>(result.t2Error(world, "consumeFailed").errorData.cause)
+        assertEquals("Access denied", denied.message)
+        assertEquals(null, denied.cause)
     }
 
     @Test
-    fun `type-checker cancellation cancels its waiting consumer without suppressing siblings`() {
+    fun `local type-checker cancellation denies its waiting consumer without suppressing siblings`() {
         val cancellation = CancellationException("type checker cancelled")
         val worldFixture =
             TestWorld.fromSDL(
@@ -609,15 +603,9 @@ interface FragmentFreeTypeCheckerEnforcementContract {
 
         val result = resolveT2(worldFixture, "{ consumer healthy }")
 
-        assertTrue(
-            result
-                .t2Error(world, "consumer")
-                .errorData
-                .cause
-                ?.t2CauseSequence()
-                .orEmpty()
-                .any { it === cancellation },
-        )
+        val denied = assertIs<SecurityException>(result.t2Error(world, "consumer").errorData.cause)
+        assertEquals("Access denied", denied.message)
+        assertEquals(null, denied.cause)
         assertEquals(42, result.t2Value(world, "healthy"))
     }
 
@@ -789,8 +777,6 @@ private fun ObjectEngineResult.t2Error(
     fieldName: String,
     typeName: String = "Query",
 ): ErrorEngineResult = assertIs(t2Value(world, fieldName, typeName))
-
-private fun Throwable.t2CauseSequence(): Sequence<Throwable> = generateSequence(this) { it.cause }
 
 private open class TypeEnforcementError(message: String) : CheckerResult.Error {
     override val error: Exception = IllegalStateException(message)

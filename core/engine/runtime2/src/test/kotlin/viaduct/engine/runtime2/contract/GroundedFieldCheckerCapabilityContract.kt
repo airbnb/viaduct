@@ -3,7 +3,6 @@ package viaduct.engine.runtime2.contract
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
@@ -54,7 +53,7 @@ interface GroundedFieldCheckerCapabilityContract {
 
             if (case.readC && case.cResult is ChainDenial && !case.bypassC) {
                 assertSame(case.cResult.error, assertIs<ErrorEngineResult>(bValue).errorData.cause)
-                val failure = assertFailsWith<Exception> { aCheckerResult.get() }
+                val failure = aCheckerResult.originalCheckerFailure()
                 assertTrue(failure.chainCauses().contains(case.cResult.error))
             } else {
                 assertEquals(42, bValue)

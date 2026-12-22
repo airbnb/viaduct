@@ -519,17 +519,20 @@ class ExecutorRegistryInputsTest {
     fun `resolution rejects legacy object maps and noncompliant nested scalar representations`() =
         runTest {
             val fixture = Fixture("type Query { box: Box } type Box { value: Int }")
-            val outputs = listOf(mapOf("value" to 7), fixture.resolved("Box", mapOf("value" to 7L)))
 
-            outputs.forEach { output ->
+            suspend fun execute(output: Any): ExecutionResult {
                 val executor = MockFieldUnbatchedResolverExecutor(resolverId = "Query.box") { _, _, _, _, _ -> output }
                 val inputs = fixture.adapt(listOf(("Query" to "box") to executor))
-
-                val result = fixture.execute(inputs, "{ box { value } }")
-
-                assertTrue(result.errors.isNotEmpty())
-                assertEquals(mapOf("box" to null), result.getData())
+                return fixture.execute(inputs, "{ box { value } }")
             }
+
+            val invalidBox = execute(mapOf("value" to 7))
+            assertEquals(listOf("box"), invalidBox.errors.single().path)
+            assertEquals(mapOf("box" to null), invalidBox.getData())
+
+            val invalidValue = execute(fixture.resolved("Box", mapOf("value" to 7L)))
+            assertEquals(listOf("box", "value"), invalidValue.errors.single().path)
+            assertEquals(mapOf("box" to mapOf("value" to null)), invalidValue.getData())
         }
 
     @Test
