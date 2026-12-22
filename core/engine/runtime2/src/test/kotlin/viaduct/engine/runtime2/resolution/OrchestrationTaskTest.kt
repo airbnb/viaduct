@@ -11,6 +11,8 @@ import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.runBlocking
@@ -339,10 +341,62 @@ class OrchestrationTaskTest : ResolutionDispatcherResource {
                 world.objectOf("Query") { },
                 Demand.checked(worldFixture.schemas.operationSelectionsFrom("{ value }")),
             )
-            assertTrue(task.hasActiveWork)
             operation.dispatcher.dispatchOrchestration(task)
+            assertTrue(task.hasActiveWork)
             assertEquals(listOf(0), requestChildrenWhileRunning)
             assertEquals(1, root.getCell(root.keys.single()).value.await())
+        }
+
+    @ParameterizedTest
+    @CsvSource("{ passive }, false", "{ items { value } }, true", "{ resolved }, true")
+    fun `an orchestration failure reaches the request only when the orchestration has active work`(
+        selections: String,
+        hasActiveWork: Boolean,
+    ): Unit =
+        runBlocking {
+            val worldFixture = TestWorld.fromDSL(
+                """
+                extend type Query {
+                  passive: Int
+                  items: [Item!]
+                  resolved: Int @resolver(script: "1")
+                }
+                type Item { value: Int }
+                """.trimIndent(),
+            )
+            val world = worldFixture.assumptions
+            val root = ObjectEngineResult.of(world.schema.requireQueryTypeDef(), mutable = true)
+            val failure = IllegalStateException("orchestration failure")
+            val observer = object : ResolutionObserver {
+                override val onTaskExecution: ((ResolutionTask, ResolutionTaskState, Throwable?) -> Unit)? = { task, state, _ ->
+                    if (task is OrchestrationTask && task.objectOER.occurrence.target === root && state == ResolutionTaskState.FINISHED) throw failure
+                }
+            }
+            val requestFailures = mutableListOf<Throwable>()
+            val requestJob = Job()
+            val requestScope = CoroutineScope(coroutineContext + requestJob + CoroutineExceptionHandler { _, cause -> requestFailures += cause })
+            val operation = OperationContext.create(SharedOperationContext.create(world, resolutionObserver = observer), requestScope)
+            val task = operation.passiveValues.closeAndPrepareOrchestration(
+                OEROccurrence(root, emptyList(), root),
+                world.objectOf("Query") {
+                    "passive" setTo 3
+                    "items" setTo List(16) { index -> world.objectOf("Item") { "value" setTo index } }
+                },
+                Demand.checked(worldFixture.schemas.operationSelectionsFrom(selections)),
+            )
+            PassiveValueResolutionLogic(operation).materializePassiveFields(
+                task,
+                task.closedConstructionDemand.objectRooted.constructionDemand,
+                task.objectOER.closedValueSelections,
+            )
+
+            val callerFailure = runCatching { operation.dispatcher.dispatchOrchestration(task) }.exceptionOrNull()
+
+            assertEquals(hasActiveWork, task.hasActiveWork)
+            assertSame(failure.takeUnless { hasActiveWork }, callerFailure)
+            assertEquals<List<Throwable>>(listOfNotNull(failure.takeIf { hasActiveWork }), requestFailures)
+            assertEquals(hasActiveWork, requestJob.isCancelled)
+            requestJob.cancel()
         }
 
     @Test

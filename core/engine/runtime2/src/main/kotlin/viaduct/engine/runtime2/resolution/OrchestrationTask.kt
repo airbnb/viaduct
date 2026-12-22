@@ -36,6 +36,8 @@ internal class OrchestrationTask private constructor(
         private set
     internal var typeCheckerPublications = emptyList<SymbolicTypeCheckerPublicationOccurrence>()
         private set
+    internal override var hasActiveWork = false
+        private set
     private val asyncPassivePublications = mutableListOf<SymbolicFieldPublicationOccurrence>()
 
     init {
@@ -116,20 +118,20 @@ internal class OrchestrationTask private constructor(
         }
     }
 
-    override val hasActiveWork: Boolean
-        get() = typeCheckerPublications.isNotEmpty() || asyncPassivePublications.isNotEmpty() || listOf(closedConstructionDemand.objectRooted, closedConstructionDemand.queryRooted).any {
-                closedOER ->
-            closedOER.fieldCheckerOccurrences.isNotEmpty() ||
-                closedOER.hasActiveFields ||
-                closedOER.variableProviderReadsByResolverOccurrence.values.any { it.isNotEmpty() }
-        }
-
-    /** Passive descent prepares the publication; field dispatch remains owned by this task. */
+    /** Starts an unconditional list during passive descent. Other lists start with this task's field work. */
     internal fun prepareAsyncPassiveValue(sourceOccurrence: PassiveValueOccurrence) {
-        asyncPassivePublications += FieldResolverTask.prepareAsyncPassiveValue(this, sourceOccurrence)
+        val publication = FieldResolverTask.prepareAsyncPassiveValue(this, sourceOccurrence)
+        if (sourceOccurrence.selection.inclusionCondition === InclusionCondition.Always) {
+            hasActiveWork = true
+            operation.dispatcher.dispatchFieldResolver(publication)
+        } else {
+            asyncPassivePublications += publication
+        }
     }
 
     override fun prepareAndDispatchFieldWork() {
+        // Set before anything here can throw, because the dispatcher uses it to route the failure.
+        hasActiveWork = hasActiveWork || hasFieldWork()
         val fieldPublications = FieldResolverTask.prepareAll(this)
         (fieldPublications + asyncPassivePublications).forEach(operation.dispatcher::dispatchFieldResolver)
         checkerPreparation.executablePublications.forEach { publication ->
@@ -153,6 +155,14 @@ internal class OrchestrationTask private constructor(
             }
         }
     }
+
+    private fun hasFieldWork(): Boolean =
+        typeCheckerPublications.isNotEmpty() || asyncPassivePublications.isNotEmpty() ||
+            listOf(closedConstructionDemand.objectRooted, closedConstructionDemand.queryRooted).any { closedOER ->
+                closedOER.fieldCheckerOccurrences.isNotEmpty() ||
+                    closedOER.hasActiveFields ||
+                    closedOER.variableProviderReadsByResolverOccurrence.values.any { it.isNotEmpty() }
+            }
 
     // Checks that passive values selected by closed construction demand were installed before task dispatch.
     override fun validateDispatch() {

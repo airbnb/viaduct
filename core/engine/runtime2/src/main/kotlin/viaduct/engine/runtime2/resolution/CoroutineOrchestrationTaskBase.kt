@@ -25,6 +25,13 @@ abstract class CoroutineOrchestrationTaskBase<O : SharedOperationContext<*>>(
 
     private val dispatched = AtomicBoolean(false)
 
+    /**
+     * Whether [run] launched any coroutines, such as a field-resolver task, on behalf of the OER being orchestrated.
+     *
+     * Valid once [run] has returned or thrown, and not cleared when those coroutines finish. If [run] throws, `true`
+     * means it had coroutines to launch, even if it failed before launching them. In production Resolution, this also
+     * covers unconditional lists launched during passive descent, before [run].
+     */
     internal abstract val hasActiveWork: Boolean
 
     /** Claims dispatch before validation or running the orchestration body. */

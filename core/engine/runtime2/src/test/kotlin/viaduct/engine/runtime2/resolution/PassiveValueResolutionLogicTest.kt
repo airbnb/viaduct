@@ -6,11 +6,16 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestCoroutineScheduler
 import viaduct.engine.api.EngineObjectData
 import viaduct.engine.api.ResolvedEngineObjectData
 import viaduct.engine.runtime2.model.Arguments
@@ -28,6 +33,7 @@ import viaduct.engine.runtime2.model.emptyFragmentOf
 import viaduct.engine.runtime2.model.outputType
 import viaduct.engine.runtime2.model.registry.Assumptions
 import viaduct.engine.runtime2.model.registry.fieldResolverOf
+import viaduct.engine.runtime2.model.requireField
 import viaduct.engine.runtime2.model.requireObjectField
 import viaduct.engine.runtime2.model.requireQueryTypeDef
 import viaduct.engine.runtime2.model.requireType
@@ -42,6 +48,7 @@ import viaduct.engine.runtime2.resolution.framework.Demand
 import viaduct.engine.runtime2.resolution.framework.ResolutionObserver
 import viaduct.engine.runtime2.resolution.framework.ResolutionTask
 import viaduct.engine.runtime2.resolution.framework.SharedOperationContext
+import viaduct.engine.runtime2.schema.operationSelectionsFrom
 import viaduct.graphql.schema.ViaductSchema
 
 class PassiveValueResolutionLogicTest : ResolutionDispatcherResource {
@@ -281,6 +288,122 @@ class PassiveValueResolutionLogicTest : ResolutionDispatcherResource {
         assertEquals(labels, values("first"))
         assertEquals(labels.reversed(), values("second"))
     }
+
+    @Test
+    fun `an unconditional large list starts while its object's later fields are still being resolved`() {
+        lateinit var containerTask: OrchestrationTask
+        val root = resolveContainer("{ container { items { value } tail { value } } }") { orchestration ->
+            containerTask = orchestration
+            val container = orchestration.objectOER.occurrence.target
+            assertTrue(container.cell("items").value.isCompleted, "The list waited for the later field")
+            val items = assertIs<ListEngineResult>(container.cell("items").value.get())
+            assertEquals(List(16) { "item-$it" }, items.map { assertIs<ObjectEngineResult>(it.value.get()).cell("value").value.get() })
+            assertFalse(container.cell("tail").value.isCompleted, "The later field was already resolved")
+        }
+
+        assertTrue(containerTask.hasActiveWork)
+        val container = assertIs<ObjectEngineResult>(root.cell("container").value.get())
+        assertEquals("tail", assertIs<ObjectEngineResult>(container.cell("tail").value.get()).cell("value").value.get())
+    }
+
+    @Test
+    fun `resolvers below an eagerly started list wait for parent fields that are not resolved yet`() {
+        val root = resolveContainer("{ container { items { derived } } }") { orchestration ->
+            val container = orchestration.objectOER.occurrence.target
+            assertTrue(container.cell("items").value.isCompleted, "The list waited for the later field")
+            val items = assertIs<ListEngineResult>(container.cell("items").value.get())
+            items.forEach { assertFalse(assertIs<ObjectEngineResult>(it.value.get()).cell("derived").value.isCompleted) }
+        }
+
+        val container = assertIs<ObjectEngineResult>(root.cell("container").value.get())
+        val derived = assertIs<ListEngineResult>(container.cell("items").value.get()).map { assertIs<ObjectEngineResult>(it.value.get()).cell("derived").value.get() }
+        assertEquals(List(16) { "tail computed" }, derived)
+    }
+
+    @Test
+    fun `a failure after a list has started reaches only the field that produced the object`() {
+        val failure = IllegalStateException("later field")
+        val requestJob = Job()
+
+        val root = resolveContainer("{ container { items { derived } } healthy }", requestJob) { orchestration ->
+            assertTrue(orchestration.objectOER.occurrence.target.cell("items").value.isCompleted, "The list waited for the later field")
+            throw failure
+        }
+
+        val error = assertIs<ErrorEngineResult>(root.cell("container").value.get()).errorData
+        assertSame(failure, error.cause)
+        assertEquals("healthy", root.cell("healthy").value.get())
+        assertTrue(requestJob.isActive, "The failure must not cancel the request")
+        assertEquals(16, requestJob.children.count(), "Resolvers waiting for the discarded object's fields stay pending")
+        requestJob.cancel()
+    }
+
+    /**
+     * Resolves [operation] on this thread. When passive descent of the container reaches `tail`, runs all
+     * work dispatched so far and then [beforeTail].
+     */
+    private fun resolveContainer(
+        operation: String,
+        requestJob: Job = Job(),
+        beforeTail: (OrchestrationTask) -> Unit,
+    ): ObjectEngineResult {
+        val scheduler = TestCoroutineScheduler()
+        var containerTask: OrchestrationTask? = null
+        var paused = false
+        val fixture = TestWorld.fromSDL(
+            """
+                directive @parent on FIELD_DEFINITION
+                type Query { container: Container healthy: String }
+                type Container { items: [Item!]! tail: Tail! computed: String }
+                type Item { parent: Container @parent value: String! derived: String }
+                type Tail { value: String! }
+            """.trimIndent(),
+            fieldResolvers = { schemas ->
+                val schema = schemas.loweredSchema
+
+                fun data(
+                    type: String,
+                    vararg fields: Pair<String, Any?>
+                ) = ResolvedEngineObjectData(schemas.graphQLSchema.getObjectType(type), mapOf(*fields))
+                val fields = data("Container", "items" to List(16) { data("Item", "value" to "item-$it") }, "tail" to data("Tail", "value" to "tail"))
+                val source = object : EngineObjectData.Sync by fields {
+                    override fun get(selection: String): Any? {
+                        val task = containerTask
+                        if (selection == "tail" && task != null && !paused) {
+                            paused = true
+                            scheduler.advanceUntilIdle()
+                            beforeTail(task)
+                        }
+                        return fields.get(selection)
+                    }
+                }
+                mapOf(
+                    schema.requireObjectField("Query", "container") to fieldResolverOf(schema.emptyFragmentOf("Query")) { _, _ -> source },
+                    schema.requireObjectField("Query", "healthy") to fieldResolverOf(schema.emptyFragmentOf("Query")) { _, _ -> "healthy" },
+                    schema.requireObjectField("Container", "computed") to fieldResolverOf(schema.emptyFragmentOf("Container")) { _, _ -> "computed" },
+                    schema.requireObjectField("Item", "derived") to
+                        fieldResolverOf(schemas.fragmentFrom("fragment ignored on Item { parent { tail { value } computed } }")) { input, _ ->
+                            val parent = input.get("parent") as EngineObjectData.Sync
+                            "${(parent.get("tail") as EngineObjectData.Sync).get("value")} ${parent.get("computed")}"
+                        },
+                )
+            },
+        )
+        val observer = object : ResolutionObserver {
+            override val onTaskPrepared: (ResolutionTask) -> Unit = { task ->
+                if (task is OrchestrationTask && task.objectOER.occurrence.target.type.name == "Container") containerTask = task
+            }
+        }
+        val root = OperationContext.create(
+            SharedOperationContext.create(fixture.assumptions, resolutionObserver = observer),
+            CoroutineScope(requestJob + StandardTestDispatcher(scheduler)),
+        ).startResolve(fixture.schemas.operationSelectionsFrom(operation))
+        scheduler.advanceUntilIdle()
+        assertTrue(paused, "Passive descent did not reach the later field")
+        return root
+    }
+
+    private fun ObjectEngineResult.cell(name: String) = getCell(type.requireField(name).key())
 
     @Test
     fun `passive-only object trees with small lists freeze synchronously as they are created`() {
