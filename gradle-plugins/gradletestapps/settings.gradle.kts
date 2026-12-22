@@ -14,8 +14,6 @@ pluginManagement {
 plugins {
     id("settings.common")
     id("com.airbnb.viaduct.settings-gradle-plugin")
-    id("com.airbnb.viaduct.foundation-federation")
-    id("com.airbnb.viaduct.apollo-schema")
 }
 
 @Suppress("UnstableApiUsage")
@@ -55,7 +53,6 @@ includeViaductApplication {
 includeViaductApplication {
     usePlugin("com.airbnb.viaduct.kotlinapi")
     usePlugin("com.airbnb.viaduct.javaapi")
-    usePlugin("com.airbnb.viaduct.foundation-federation")
     project(":multi-project")
     modulePackagePrefix("com.example.execution.multiproject")
 
@@ -82,19 +79,3 @@ includeViaductApplication {
 
 include(":validation-rules", ":validation-rule-support")
 include(":second-processor")
-
-includeViaductApplication {
-    usePlugin("com.airbnb.viaduct.kotlinapi")
-    usePlugin("com.airbnb.viaduct.apollo-schema")
-    project(":apollo-schema")
-    modulePackagePrefix("com.example.apollo")
-
-    includeModule {
-        project(":apollo-schema:catalog")
-        modulePackageSuffix("catalog")
-    }
-    includeModule {
-        project(":apollo-schema:users")
-        modulePackageSuffix("users")
-    }
-}

@@ -9,6 +9,4 @@ tasks.register("publishPlugins") {
     dependsOn(":conventions:publishPlugins")
     dependsOn(":module:publishPlugins")
     dependsOn(":module-java:publishPlugins")
-    dependsOn(":federation:publishPlugins")
-    dependsOn(":apollo:publishPlugins")
 }
