@@ -183,7 +183,9 @@ Generated resolver-base directories are added to the appropriate source sets. Ta
 
 This stage assembles the final schema as well as the runtime artifacts. A plugin can derive additional SDL from `centralSchemaFiles` and contribute its output through `pluginFinalSchema`. `assembleViaductFinalSchema` combines those additions with the unchanged central SDL, validates the complete result, and exposes it through `finalSchemaFiles`. Final additions do not feed back into central-schema assembly, GRT generation, resolver-base generation, or module manifest assembly. They extend the schema packaged for runtime without introducing a schema-generation cycle.
 
-Viaduct packages validated final SDL, scope definitions, resource indexes and application manifests in the owning application JAR. Module manifests remain with their owning module code. Private manifest transport feeds index generation without requiring the owning JAR, so compiler-dependent manifest generation does not create a packaging cycle. The collector retains the existing manifest model and duplicate-key validation; new identity and injection semantics are a separate change.
+Viaduct packages validated final SDL, scope definitions, resource indexes and application manifests in the owning application JAR. Module manifests remain with their owning module code. Private manifest transport feeds index generation without requiring the owning JAR, so compiler-dependent manifest generation does not create a packaging cycle. Registry assembly checks manifest origin, owner and producer identity before indexing. It rejects duplicate paths, manifest keys and resolver coordinates, and registrations outside the defining owner in the final schema. Manifest parsing checks version and injection rules. At runtime, Viaduct selects an injector for each manifest.
+
+The application conventions supply the final schema and the expected module manifest filenames from the declared module layouts. Index generation rejects misnamed module manifests before runtime package filtering can omit them. Direct registrations of the internal index task may omit this context for standalone indexing; those still check manifest identity and duplicates, but cannot check schema ownership or module filenames.
 
 For local execution against class directories, source-set runtime classpaths include resources-only JARs with the same entry names. They are source-set additions, rather than exported runtime dependency declarations, so consuming a packaged project JAR does not also receive its local resource JAR. The `classes` lifecycle and IDEA sync/build task triggers generate resources before delegated IDE launches. Compiler-dependent producers must depend on compiler outputs rather than the `classes`, `jar`, test or run lifecycle they support. Module test classpaths obtain application schema resources without depending on application classes.
 
@@ -219,6 +221,7 @@ These source and binary breaks ship together with matching build-time and runtim
 | --- | --- |
 | `com.airbnb.viaduct.application-gradle-plugin`, `ViaductApplicationPlugin` | Enable `com.airbnb.viaduct.kotlinapi` and/or `com.airbnb.viaduct.javaapi` through settings `usePlugin` |
 | `com.airbnb.viaduct.metamodule-gradle-plugin`, `ViaductMetamodulePlugin` | Tenant API plugins apply `ViaductModuleConventionsPlugin` directly |
+| `com.airbnb.viaduct.module-gradle-plugin` | Apply `com.airbnb.viaduct.module-kotlin-gradle-plugin`; the original producer ID remains in generated Kotlin manifest paths |
 | `ViaductApplicationExtension` | Typed `ViaductApplicationConventions` under the retained `viaductApplication` name |
 | `ViaductMetamoduleExtension`, `viaductMetamodule` | Typed `ViaductModuleConventions` under `viaductModule` |
 | `ViaductModuleConventionsPlugin.ID`, `ViaductModuleConventionsPlugin.EXTENSION_NAME` | Settings installs module conventions; obtain `ViaductModuleConventions` by type |
@@ -234,3 +237,30 @@ These source and binary breaks ship together with matching build-time and runtim
 | `viaductApplicationOutputs`, `VIADUCT_APPLICATION_OUTPUTS_EXTENSION_NAME`, `ViaductApplicationOutputProviders` | `centralSchemaFiles` for SDL; ordinary JVM GRT variants/capabilities for generated types |
 
 Application and tenant projects retain their own Java/Kotlin, KSP and hosting plugins. Configuration and resource registration do not supply resolver code dependencies or compile third-party generated sources.
+
+### Dependencies and tenant artifacts
+
+A plugin can compile against the convention interfaces in `com.airbnb.viaduct.gradle:common`. The `com.airbnb.viaduct.gradle:conventions` artifact also exports the build-time `viaduct.bootstrap` manifest model. The runtime publication supplies the executor SPI, manifest model and `CodeInjector`. Use matching Viaduct versions for build tooling, runtime and tenant artifacts, and rebuild those artifacts together.
+
+Name module manifests `<full-tenant-package>.json`, for example `example.independent.json`. Use the public `ViaductExecutionManifests` helpers from `conventions` for manifest identity: `moduleOwner(module.layout)` supplies the canonical module `tenantName`, `APPLICATION_OWNER` supplies the reserved application owner, and `apiName(pluginId)` supplies the producer's API identity. These share module identity with schema provenance and handle empty module suffixes. For example, `catalog.items` becomes `catalog/items`, the application owner is `viaduct.application`, and a third-party API identity is `dev.example.persistence:dev.example.persistence.gradle.plugin`.
+
+Each producer may contribute only one manifest per module or application owner. Different contribution names and filenames do not change the `(tenantName, apiName)` identity. Combine that producer's resolver entries for the owner into one manifest; manifests from different producers remain separate.
+
+New producers write manifest format version `2`. Omitting `injectionStrategy` retains service-defined injection, including for accepted version `1` module manifests. Explicit `NONE` requires version `2` and an omitted or null `bootstrapClass`. Application-owned manifests require `NONE` and a third-party producer. See [injector selection](../../impldocs/execution-registry-bootstrap.md#injector-selection).
+
+### Plugin contract checks
+
+The shared Gradle fixtures define their own plugin identities, SDL and executors. They have no dependency on the federation or Apollo plugins.
+
+| Claim | Evidence |
+| --- | --- |
+| A tenant API can interpret its own manifest payload without a first-party tenant API or service injector | [Independent API](../gradletestapps/independent-api) executes its own field resolver with `NONE` |
+| Local resources and packaged artifacts contain one copy of each indexed resource | The independent fixture runs with normal module JARs, module class directories plus resources-only JARs, and packaged application/module JARs |
+| A supplement can consume local SDL and early scoping, generate SDL, consume validated central SDL, and generate code plus manifests through private variants | [Persistence fixture](../gradletestapps/persistence/fixture-plugin) executes alongside a primary Kotlin resolver; the opted-out module contributes no persistence descriptor |
+| Capabilities stay within their selected application | Persistence and Kotlin belong to one application; the second has two application manifest producers, final-schema fields, no modules and no service injector |
+| Final-schema object types execute without tenant generated types | The application-only fixture queries nested values and type names from plugin-owned objects, and checks their absence from central SDL and both tenant GRT packages |
+| Manifest origins, owners, producer identities and resolver coordinates are valid | [Focused task tests](../conventions/src/test/kotlin/viaduct/gradle/ExecutionManifestValidationTest.kt) exercise invalid declarations; standalone consumers also check owner, API and missing-field diagnostics |
+| The public validation SPI gates both schema stages | The standalone persistence consumer rejects an invalid central contribution and an invalid final contribution through its own validation provider |
+| Published plugins expose the same contracts as the source build | [Published-consumer check](../../.github/scripts/check_plugin_api_consumers.py) runs these fixtures against an isolated Maven repository with no Viaduct source substitution |
+
+Run `./gradlew :gradle-plugins:gradletestapps:check` for source fixtures. The root `test` and `check` aggregates also include them. For published checks, follow [the contributor commands](../../CONTRIBUTING.md#verify-the-published-plugin-api). CI runs published API checks in the existing Linux/JDK 17 plugin-check job; the demoapps retain their ordinary platform/version matrix.

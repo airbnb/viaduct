@@ -17,6 +17,7 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.ValueSource
 
 class ViaductResourceContributionsTest {
@@ -84,6 +85,27 @@ class ViaductResourceContributionsTest {
         val preparation = project.tasks.getByName("prepareViaductSchemaScopingManifest")
         assertEquals(setOf(preparation), module.schemaScopingManifestFiles.buildDependencies.getDependencies(null))
         assertEquals(setOf(project.tasks.getByName("generateViaductSchemaScopingManifest")), preparation.taskDependencies.getDependencies(preparation))
+        val index = project.tasks.getByName("generateViaductExecutionRegistryResourceIndex") as viaduct.gradle.task.GenerateExecutionRegistryResourceIndexTask
+        val finalSchema = project.tasks.getByName("assembleViaductFinalSchema") as viaduct.gradle.task.AssembleFinalSchemaTask
+        assertEquals(finalSchema.outputDirectory.get(), index.finalSchemaDirectory.get())
+    }
+
+    @ParameterizedTest
+    @CsvSource("catalog,catalog,dev.example.app.catalog.json", "shop.catalog,shop/catalog,dev.example.app.shop.catalog.json", "'',dev/example/app,dev.example.app.json")
+    fun `manifest owners share canonical module identity including empty suffixes`(
+        suffix: String,
+        owner: String,
+        filename: String
+    ) {
+        val project = project()
+        topology(project, suffix)
+        project.pluginManager.apply(ViaductApplicationConventionsPlugin::class.java)
+        project.pluginManager.apply(ViaductModuleConventionsPlugin::class.java)
+        val module = project.extensions.getByType(ViaductModuleConventions::class.java)
+
+        assertEquals(owner, ViaductExecutionManifests.moduleOwner(module.layout))
+        val index = project.tasks.getByName("generateViaductExecutionRegistryResourceIndex") as viaduct.gradle.task.GenerateExecutionRegistryResourceIndexTask
+        assertEquals(mapOf(owner.replace('/', '.') to filename), index.moduleManifestFileNames.get())
     }
 
     @Test
@@ -372,9 +394,12 @@ class ViaductResourceContributionsTest {
         ViaductPluginCommon.validateResourcePaths(this)
     }
 
-    private fun topology(project: Project) {
+    private fun topology(
+        project: Project,
+        suffix: String = "catalog"
+    ) {
         project.gradle.sharedServices.registerIfAbsent(ViaductTopologyService.NAME, ViaductTopologyService::class.java) {
-            parameters.topologyJson.set(ViaductTopologyJson.encode(ViaductApplicationMap(mapOf(":" to ViaductApplicationTopology(":", "dev.example.app", mapOf(":" to "catalog"))))))
+            parameters.topologyJson.set(ViaductTopologyJson.encode(ViaductApplicationMap(mapOf(":" to ViaductApplicationTopology(":", "dev.example.app", mapOf(":" to suffix))))))
         }
     }
 }

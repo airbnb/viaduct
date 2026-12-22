@@ -1,0 +1,7 @@
+version: 1
+
+schemaScopes:
+  - catalog
+scopedSchemas:
+  - id: catalogSchema
+    scopes: [catalog]

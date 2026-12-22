@@ -129,5 +129,10 @@ Integrated rules run during assembly of both the central schema and the final sc
 | `viaduct.bootstrap.ExecutionRegistryConfigFile` | The manifest model, with `CURRENT_VERSION`, `parse`, and `toJson`. |
 | `viaduct.bootstrap.NodeEntryConfig`, `FieldEntryConfig` | Node-resolver and field-resolver registrations. |
 | `viaduct.bootstrap.InjectionStrategy` | `SE_DEFINED` or `NONE`. |
+| `viaduct.gradle.ViaductExecutionManifests.moduleOwner(layout)` | Canonical module `tenantName` from `ViaductModulePackageLayout`, including empty suffixes. |
+| `viaduct.gradle.ViaductExecutionManifests.APPLICATION_OWNER` | Reserved application `tenantName`: `viaduct.application`. |
+| `viaduct.gradle.ViaductExecutionManifests.apiName(pluginId)` | Canonical `apiName` for a producer, including the reserved first-party producer identities. |
 | `viaduct.engine.api.spi.ExecutorFactory` | Implemented by a runtime library to create executors from manifest entries. |
 | `viaduct.service.api.spi.CodeInjector` | Supplies resolver instances. `CodeInjector.Naive` is used for `NONE`. |
+
+The Gradle helpers are exported by `com.airbnb.viaduct.gradle:conventions`. Each producer can contribute only one manifest per module or application owner, even when it uses different contribution names. See [Manifest identity](../tenant_apis/index.md#manifest-identity).

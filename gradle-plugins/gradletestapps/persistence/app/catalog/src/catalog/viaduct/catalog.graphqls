@@ -1,0 +1,7 @@
+type CatalogItem @persisted @scope(to: ["catalog"]) {
+  sku: String
+}
+
+extend type Query @scope(to: ["catalog"]) {
+  catalogGreeting: String @resolver
+}

@@ -80,8 +80,14 @@ and runtime consumer use compatible code. Backward compatibility with registry f
 older Viaduct versions is not a supported invariant. The canonical-layout cutover requires rebuilding
 tenant artifacts with module language plugins and runtime libraries compatible with the Viaduct settings plugins.
 Automatic discovery uses the canonical execution-registry index only; it does not fall back to the
-old `META-INF/viaduct/modules` subtree. Integrations that supply explicit config sources own their
-resource selection.
+old `META-INF/viaduct/modules` subtree. `ExecutionRegistryConfigSourceCollector.fromResources(packagePrefix)`
+filters module manifests by the full tenant package in their JSON filename, matching complete package
+boundaries. Application-owned manifests are always included, regardless of their filenames or the
+module package prefix. For several prefixes, use the `fromResources(packagePrefixes)` collection overload:
+it selects the union of matching module resources and includes each application resource once. An empty
+collection selects only application resources. Distinct resources claiming the same config key still
+fail validation. Discovery without a prefix includes all indexed manifests. Integrations that supply
+explicit config sources own their resource selection.
 
 ### Injector selection
 

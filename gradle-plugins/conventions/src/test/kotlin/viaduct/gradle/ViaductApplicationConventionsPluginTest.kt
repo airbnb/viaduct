@@ -134,7 +134,7 @@ class ViaductApplicationConventionsPluginTest {
         val root = tempDir.resolve("manifest-output").toFile()
         val manifest = root.resolve("viaduct/execution-manifest/module/example/generated/com.airbnb.viaduct.module-gradle-plugin/example.json").apply {
             parentFile.mkdirs()
-            writeText(registryJson("example/tenant"))
+            writeText(registryJson("example"))
         }
         val indexTask = project.tasks.register("testManifestRemoval", GenerateExecutionRegistryResourceIndexTask::class.java).get().apply {
             moduleClasspath.from(root)
@@ -178,10 +178,10 @@ class ViaductApplicationConventionsPluginTest {
         val directory = tempDir.resolve("directory").toFile()
         directory.resolve(canonical).apply {
             parentFile.mkdirs()
-            writeText(registryJson("catalog"))
+            writeText(registryJson("catalog", "dev.generator:dev.generator.gradle.plugin"))
         }
         val jar = tempDir.resolve("manifest.jar").toFile()
-        writeJar(jar, "META-INF/$canonical" to registryJson("catalog"))
+        writeJar(jar, "META-INF/$canonical" to registryJson("catalog", "dev.generator:dev.generator.gradle.plugin"))
         val indexes = listOf(directory, jar).mapIndexed { index, artifact ->
             project.tasks.register("parity$index", GenerateExecutionRegistryResourceIndexTask::class.java).get().apply {
                 moduleClasspath.from(artifact)
@@ -204,7 +204,7 @@ class ViaductApplicationConventionsPluginTest {
         }
         val canonicalJar = tempDir.resolve("canonical.jar").toFile()
         val canonicalPath = "META-INF/viaduct/execution-manifest/module/catalog/generated/dev.generator/resolvers.json"
-        writeJar(canonicalJar, canonicalPath to registryJson("catalog"))
+        writeJar(canonicalJar, canonicalPath to registryJson("catalog", "dev.generator:dev.generator.gradle.plugin"))
 
         listOf(legacyJar, legacyDirectory).forEachIndexed { index, legacyArtifact ->
             val indexTask = project.tasks.register("legacyManifest$index", GenerateExecutionRegistryResourceIndexTask::class.java).get().apply {
@@ -324,7 +324,7 @@ class ViaductApplicationConventionsPluginTest {
         val moduleJar = tempDir.resolve("module.jar").toFile()
         writeJar(
             moduleJar,
-            "META-INF/viaduct/execution-manifest/module/com.example.module/generated/com.airbnb.viaduct.module-gradle-plugin/com.example.module.json" to registryJson("example/module"),
+            "META-INF/viaduct/execution-manifest/module/com.example.module/generated/com.airbnb.viaduct.module-gradle-plugin/com.example.module.json" to registryJson("com/example/module"),
         )
         val schemaIndexTask = project.tasks.register("testGenerateSchemaResourceIndex", GenerateSchemaResourceIndexTask::class.java).get().apply {
             centralSchemaDirectory.set(schemaDir)
@@ -360,8 +360,8 @@ class ViaductApplicationConventionsPluginTest {
         val moduleJar = tempDir.resolve("duplicate-module.jar").toFile()
         writeJar(
             moduleJar,
-            "META-INF/viaduct/execution-manifest/module/com.example.first/generated/com.airbnb.viaduct.module-gradle-plugin/com.example.first.json" to registryJson("example/duplicate"),
-            "META-INF/viaduct/execution-manifest/module/com.example.second/generated/com.airbnb.viaduct.module-gradle-plugin/com.example.second.json" to registryJson("example/duplicate"),
+            "META-INF/viaduct/execution-manifest/module/example/generated/com.airbnb.viaduct.module-gradle-plugin/first/com.example.json" to registryJson("example"),
+            "META-INF/viaduct/execution-manifest/module/example/generated/com.airbnb.viaduct.module-gradle-plugin/second/com.example.json" to registryJson("example"),
         )
         val indexTask =
             project.tasks.register(
@@ -571,13 +571,16 @@ class ViaductApplicationConventionsPluginTest {
         }
     }
 
-    private fun registryJson(tenantName: String): String =
+    private fun registryJson(
+        tenantName: String,
+        apiName: String = "kotlin"
+    ): String =
         """
         {
           "version": "1",
           "executorFactory": "com.example.ExecutorFactory",
           "tenantName": "$tenantName",
-          "apiName": "kotlin",
+          "apiName": "$apiName",
           "nodes": [],
           "fields": []
         }

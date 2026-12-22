@@ -1,0 +1,49 @@
+package @PACKAGE@
+
+import viaduct.bootstrap.ExecutionRegistryConfigFile
+import viaduct.bootstrap.FieldEntryConfig
+import viaduct.bootstrap.NodeEntryConfig
+import viaduct.engine.api.EngineExecutionContext
+import viaduct.engine.api.EngineSchema
+import viaduct.engine.api.ResolverMetadata
+import viaduct.engine.api.ResolverType
+import viaduct.engine.api.instrumentation.resolver.ResolverInstrumentationContext
+import viaduct.engine.api.spi.ExecutorFactory
+import viaduct.engine.api.spi.FieldResolverExecutor
+import viaduct.engine.api.spi.NodeResolverExecutor
+import viaduct.service.api.spi.CodeInjector
+
+class PersistenceExecutorFactory(
+    private val injector: CodeInjector,
+    @Suppress("UNUSED_PARAMETER") manifest: ExecutionRegistryConfigFile,
+) : ExecutorFactory {
+    override fun createFieldResolverExecutor(configData: FieldEntryConfig, schema: EngineSchema): FieldResolverExecutor {
+        val provider = injector.getProvider(PersistenceResolver::class.java)
+        return object : FieldResolverExecutor {
+            override val objectSelectionSet = null
+            override val querySelectionSet = null
+            override val isSelective = false
+            override val isBatching = false
+            override val resolverId = "${configData.typeName}.${configData.fieldName}"
+            override val metadata = ResolverMetadata("persistence-fixture", configData.attribution, ResolverType.FIELD)
+
+            override suspend fun batchResolve(
+                selectors: List<FieldResolverExecutor.Selector>,
+                context: EngineExecutionContext,
+                instrumentationContext: ResolverInstrumentationContext?,
+            ): Map<FieldResolverExecutor.Selector, Result<Any?>> =
+                mapOf(selectors.single() to Result.success(provider.get().resolve(configData.tenantAPIData.getValue("type") as String)))
+        }
+    }
+
+    override fun createNodeResolverExecutor(configData: NodeEntryConfig, schema: EngineSchema): NodeResolverExecutor =
+        error("The persistence fixture contributes a field resolver")
+}
+
+class PersistenceResolver {
+    fun resolve(type: String): String {
+        val (_, modelType, scope) = "@MODEL@".split('|')
+        check(type == modelType)
+        return "$type in $scope"
+    }
+}

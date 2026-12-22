@@ -12,8 +12,10 @@ import viaduct.utils.resources.requireResourceUrl
 private const val REGISTRY_RESOURCE_PATH = "META-INF/${ViaductResourcePaths.MANIFEST_ROOT}"
 
 object ExecutionRegistryConfigSourceCollector {
-    /** Loads indexed module configs as immutable snapshots, rejecting duplicate tenant/API keys. */
+    /** Loads indexed configs, filtering only module manifests by [packagePrefix] and rejecting duplicate tenant/API keys. */
     fun fromResources(packagePrefix: String? = null): List<ModuleConfigSource> = fromResources(packagePrefix, discoveryClassLoader())
+
+    fun fromResources(packagePrefixes: Collection<String>): List<ModuleConfigSource> = fromResources(packagePrefixes, discoveryClassLoader())
 
     fun fromResourcesIfPresent(): List<ModuleConfigSource> = fromResources(null, discoveryClassLoader(), requireIndex = false)
 
@@ -21,6 +23,17 @@ object ExecutionRegistryConfigSourceCollector {
         packagePrefix: String?,
         classLoader: ClassLoader,
         requireIndex: Boolean = true,
+    ): List<ModuleConfigSource> = collectResources(packagePrefix?.let(::listOf), classLoader, requireIndex)
+
+    internal fun fromResources(
+        packagePrefixes: Collection<String>,
+        classLoader: ClassLoader,
+    ): List<ModuleConfigSource> = collectResources(packagePrefixes, classLoader, requireIndex = true)
+
+    private fun collectResources(
+        packagePrefixes: Collection<String>?,
+        classLoader: ClassLoader,
+        requireIndex: Boolean,
     ): List<ModuleConfigSource> {
         val prefix = "$REGISTRY_RESOURCE_PATH/"
         val index = ClasspathResourceIndex.load(ViaductResourceIndexes.EXECUTION_REGISTRY, classLoader)
@@ -37,7 +50,10 @@ object ExecutionRegistryConfigSourceCollector {
         val paths = index.paths.filter { it.startsWith(prefix) && it.endsWith(".json") }.filter { path ->
             val resourcePath = ViaductResourcePaths.fromArchive(path)
             claims.claim(resourcePath, path)
-            ViaductResourcePaths.matchesPackage(ViaductResourcePaths.manifestPackage(resourcePath), packagePrefix)
+            resourcePath.startsWith("${ViaductResourcePaths.MANIFEST_ROOT}/application/") ||
+                packagePrefixes == null || packagePrefixes.any { packagePrefix ->
+                    ViaductResourcePaths.matchesPackage(ViaductResourcePaths.manifestPackage(resourcePath), packagePrefix)
+                }
         }
         return fromResourcePaths(paths, classLoader)
     }

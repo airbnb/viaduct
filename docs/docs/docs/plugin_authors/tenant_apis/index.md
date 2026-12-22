@@ -14,7 +14,7 @@ Each manifest is one JSON document that deserializes to `viaduct.bootstrap.Execu
 | Member | Meaning |
 | --- | --- |
 | `version` | The manifest format version. Use `ExecutionRegistryConfigFile.CURRENT_VERSION`. |
-| `tenantName` | The tenant module that owns the registrations. Required and non-blank. |
+| `tenantName` | The module or application owner of the registrations. Required and non-blank. |
 | `apiName` | The stable name of the tenant API or plugin that produced the manifest. Required and non-blank. |
 | `executorFactory` | Fully qualified name of the class that turns this manifest's entries into executors. |
 | `injectionStrategy` | `SE_DEFINED` or `NONE`. Defaults to `SE_DEFINED` when omitted. See [below](#choose-an-injection-strategy). |
@@ -30,11 +30,12 @@ Build manifests with the shared model rather than writing JSON by hand:
 import viaduct.bootstrap.ExecutionRegistryConfigFile
 import viaduct.bootstrap.FieldEntryConfig
 import viaduct.bootstrap.InjectionStrategy
+import viaduct.gradle.ViaductExecutionManifests
 
 val manifest = ExecutionRegistryConfigFile(
     executorFactory = "dev.example.persistence.runtime.PersistenceExecutorFactory",
-    tenantName = moduleTenantName,
-    apiName = "dev.example.persistence:dev.example.persistence.gradle.plugin",
+    tenantName = ViaductExecutionManifests.moduleOwner(viaduct.layout),
+    apiName = ViaductExecutionManifests.apiName("dev.example.persistence"),
     injectionStrategy = InjectionStrategy.NONE,
     fields = listOf(
         FieldEntryConfig(
@@ -54,9 +55,11 @@ The model is on the classpath of a plugin that depends on `com.airbnb.viaduct.gr
 
 ### Manifest identity
 
-A manifest is identified by the pair `(tenantName, apiName)`. There can be at most one manifest for each pair across an application; duplicates fail the build when the application's manifest index is generated, and again at startup. A module can therefore carry several manifests, for example one from its primary tenant API and one from your plugin, as long as their `apiName`s differ. Contributions that would share a pair must be combined into one manifest.
+A manifest is identified by the pair `(tenantName, apiName)`. Each producer can contribute only one manifest per module or application owner; duplicates fail the build when the application's manifest index is generated, and again at startup. Different contribution names or JSON filenames do not create distinct manifest identities. Combine a producer's resolver entries for one owner into a single manifest. A module can carry several manifests from different producers, for example its primary tenant API and your plugin.
 
-For `apiName`, a third-party plugin uses its versionless plugin-marker coordinate:
+Use `ViaductExecutionManifests` from `com.airbnb.viaduct.gradle:conventions` to obtain the identity values. Compute the module owner while configuring your generator and pass it as a declared task input.
+
+For `apiName`, `ViaductExecutionManifests.apiName(pluginId)` returns the third-party plugin's versionless plugin-marker coordinate:
 
 ```text
 <plugin-id>:<plugin-id>.gradle.plugin
@@ -64,7 +67,7 @@ For `apiName`, a third-party plugin uses its versionless plugin-marker coordinat
 
 For example, `dev.example.persistence:dev.example.persistence.gradle.plugin`. Viaduct's own producers use short identifiers such as `kotlin` and `java`; do not reuse those.
 
-For `tenantName`, a module plugin should use the same name the module's primary tenant API uses, so that all of a module's registrations are attributed to it. Viaduct's Kotlin and Java tenant APIs use the module's package suffix with dots replaced by slashes: `catalog` for the suffix `catalog`, and `shop/catalog` for the suffix `shop.catalog`. A module with an empty suffix uses the application's package prefix instead. Derive the name from `ViaductModuleConventions.layout`.
+For `tenantName`, use `ViaductExecutionManifests.moduleOwner(viaduct.layout)`, where `viaduct` is the module's `ViaductModuleConventions`. This returns the same owner as the primary tenant API: `catalog` for the suffix `catalog`, and `shop/catalog` for the suffix `shop.catalog`. It also handles a module with an empty suffix by using the application's package prefix, with dots replaced by slashes.
 
 ## Choose an injection strategy
 
@@ -110,6 +113,8 @@ contribution.from(project.files(generateManifest.flatMap { it.outputDirectory })
 
 `GeneratePersistenceManifest` is your task, with declared inputs and outputs. It writes `.json` files, with relative names, into the supplied directory.
 
+Name a module's manifest `<full-tenant-package>.json`, using `viaduct.layout.fullTenantPackage`; for example, `com.example.catalog.json`. Application assembly checks this name against the declared module layout, including modules with an empty package suffix. When a caller supplies a package prefix to runtime manifest discovery, that filename determines whether the module's manifest is selected. Prefixes match complete package boundaries: `com.example` includes `com.example.catalog`, but excludes `com.exampleish`.
+
 Registering the contribution does three things:
 
 - It transports the manifest to the application, where it is included in the application's manifest index.
@@ -139,7 +144,9 @@ contribution.from(project.files(generate.flatMap { it.outputDirectory }))
 
 Viaduct includes these manifests in the application's manifest index and packages them in the application's JAR. No extra tenant module is needed.
 
-Give the manifest a `tenantName` that names the application-level owner and that no tenant module uses, your plugin's `apiName`, `InjectionStrategy.NONE`, and no bootstrap class. Several application plugins can share a `tenantName` as long as their `apiName`s differ.
+Application-owned manifests are always included during indexed runtime discovery, even when a caller filters module manifests by package prefix. Their filenames can be any relative `.json` names; they do not represent tenant packages. Application-wide resolvers therefore remain available regardless of which module packages the caller selects.
+
+Set `tenantName` to `ViaductExecutionManifests.APPLICATION_OWNER`, the reserved owner `viaduct.application`, and `apiName` to `ViaductExecutionManifests.apiName(pluginId)`. Use `InjectionStrategy.NONE` and no bootstrap class. Every application plugin uses that application owner; distinct producers have distinct `apiName`s. Each producer contributes one application manifest, combining all of its application-owned resolver entries.
 
 This is how the fictitious directory plugin makes its `Query.directory` field executable: it [contributes the field](../final_schema/index.md) to the final schema, [generates a resolver](../generated_code/index.md#example-application-owned-resolvers) into the application's source set, and emits a manifest that registers the resolver.
 

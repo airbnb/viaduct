@@ -11,6 +11,10 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.api.io.TempDir
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
+import viaduct.bootstrap.ExecutionRegistryConfigFile
+import viaduct.bootstrap.InjectionStrategy
 import viaduct.bootstrap.ViaductResourceIndexes
 
 class ExecutionRegistryConfigSourceCollectorTest {
@@ -35,6 +39,62 @@ class ExecutionRegistryConfigSourceCollectorTest {
             val sources = ExecutionRegistryConfigSourceCollector.fromResources("com.example", classLoader)
 
             assertThat(sources.map { it.tenantName }).containsExactly("indexed", "package")
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["com.example", "com.nomatch"])
+    fun `package filtering retains application manifests regardless of filename`(packagePrefix: String) {
+        val modulePath = "META-INF/viaduct/execution-manifest/module/catalog/generated/com.airbnb.viaduct.module-gradle-plugin/com.example.catalog.json"
+        writeResource(modulePath, registryJson("catalog"))
+        val producers = listOf("dev.example.first", "dev.example.second")
+        val applicationPaths = producers.zip(listOf("viaduct.application.json", "fixture.json")).map { (producer, filename) ->
+            applicationManifest(producer, filename)
+        }
+        val paths = applicationPaths + modulePath
+        writeResource(ViaductResourceIndexes.EXECUTION_REGISTRY, paths.sorted().joinToString("\n", postfix = "\n"))
+
+        URLClassLoader(arrayOf(tempDir.toUri().toURL()), null).use { classLoader ->
+            val sources = ExecutionRegistryConfigSourceCollector.fromResources(packagePrefix, classLoader)
+
+            val expected = producers.map { "$it:$it.gradle.plugin" } + if (packagePrefix == "com.example") listOf("kotlin") else emptyList()
+            assertThat(sources.map { it.apiName }).containsExactlyInAnyOrderElementsOf(expected)
+        }
+    }
+
+    @Test
+    fun `multiple prefixes select each matching resource once and retain application manifests`() {
+        val catalog = "META-INF/viaduct/execution-manifest/module/catalog/generated/dev.example.catalog/com.example.catalog.json"
+        val other = "META-INF/viaduct/execution-manifest/module/other/generated/dev.example.other/com.other.json"
+        writeResource(catalog, registryJson("catalog"))
+        writeResource(other, registryJson("other"))
+        val application = applicationManifest("dev.example.application", "fixture.json")
+        writeResource(ViaductResourceIndexes.EXECUTION_REGISTRY, listOf(application, catalog, other).sorted().joinToString("\n", postfix = "\n"))
+        val cases = listOf(
+            listOf("com.example", "com.example.catalog") to listOf("viaduct.application", "catalog"),
+            listOf("com.example", "com.other") to listOf("viaduct.application", "catalog", "other"),
+            emptyList<String>() to listOf("viaduct.application"),
+        )
+
+        URLClassLoader(arrayOf(tempDir.toUri().toURL()), null).use { classLoader ->
+            cases.forEach { (prefixes, expected) ->
+                val sources = ExecutionRegistryConfigSourceCollector.fromResources(prefixes, classLoader)
+
+                assertThat(sources.map { it.tenantName }).describedAs("Prefixes %s", prefixes).containsExactlyElementsOf(expected)
+            }
+        }
+    }
+
+    @Test
+    fun `multiple prefixes do not hide duplicate identities from different resources`() {
+        val first = applicationManifest("dev.example.application", "first.json")
+        val second = applicationManifest("dev.example.application", "second.json")
+        writeResource(ViaductResourceIndexes.EXECUTION_REGISTRY, "$first\n$second\n")
+
+        URLClassLoader(arrayOf(tempDir.toUri().toURL()), null).use { classLoader ->
+            assertThatThrownBy { ExecutionRegistryConfigSourceCollector.fromResources(listOf("com.example", "com.other"), classLoader) }
+                .isInstanceOf(IllegalArgumentException::class.java)
+                .hasMessageContaining("Duplicate execution registry config sources")
         }
     }
 
@@ -202,6 +262,21 @@ class ExecutionRegistryConfigSourceCollectorTest {
             parent.createDirectories()
             writeText(contents)
         }
+    }
+
+    private fun applicationManifest(
+        producer: String,
+        filename: String
+    ): String {
+        val path = "META-INF/viaduct/execution-manifest/application/generated/$producer/resolvers/$filename"
+        val config = ExecutionRegistryConfigFile(
+            tenantName = "viaduct.application",
+            apiName = "$producer:$producer.gradle.plugin",
+            executorFactory = "com.example.ExecutorFactory",
+            injectionStrategy = InjectionStrategy.NONE,
+        )
+        writeResource(path, ExecutionRegistryConfigFile.toJson(config))
+        return path
     }
 
     private fun registryJson(tenantName: String): String =

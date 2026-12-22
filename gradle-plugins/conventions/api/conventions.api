@@ -6,6 +6,13 @@ public abstract class viaduct/gradle/ViaductApplicationConventionsPlugin : org/g
 	public fun apply (Lorg/gradle/api/Project;)V
 }
 
+public final class viaduct/gradle/ViaductExecutionManifests {
+	public static final field APPLICATION_OWNER Ljava/lang/String;
+	public static final field INSTANCE Lviaduct/gradle/ViaductExecutionManifests;
+	public final fun apiName (Ljava/lang/String;)Ljava/lang/String;
+	public final fun moduleOwner (Lviaduct/gradle/ViaductModulePackageLayout;)Ljava/lang/String;
+}
+
 public final class viaduct/gradle/ViaductModuleConventionsPlugin : org/gradle/api/Plugin {
 	public static final field Companion Lviaduct/gradle/ViaductModuleConventionsPlugin$Companion;
 	public static final field SCHEMA_CONTRIBUTIONS_EXTENSION_NAME Ljava/lang/String;

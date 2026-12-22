@@ -111,8 +111,8 @@ class PluginExecutionSmokeTest {
         ).readText()
 
         assertEquals(
-            "META-INF/viaduct/execution-manifest/application/generated/dev.example.fixture/first/fixture.json\n" +
-                "META-INF/viaduct/execution-manifest/application/generated/dev.example.fixture/second/fixture.json\n" +
+            "META-INF/viaduct/execution-manifest/application/generated/dev.example.fixture-first/first/fixture.json\n" +
+                "META-INF/viaduct/execution-manifest/application/generated/dev.example.fixture-second/second/fixture.json\n" +
                 "META-INF/viaduct/execution-manifest/module/alpha/generated/com.airbnb.viaduct.module-gradle-plugin/resolvers/com.example.execution.multiproject.alpha.json\n" +
                 "META-INF/viaduct/execution-manifest/module/beta/generated/com.airbnb.viaduct.module-java-gradle-plugin/resolvers/com.example.execution.multiproject.beta.json\n",
             registryIndex,
@@ -124,7 +124,7 @@ class PluginExecutionSmokeTest {
         val schema = buildDir.resolve("viaduct/centralSchema/viaduct/central-schema/module/alpha/source/nested/local.graphqls")
         assertEquals("type LocalSourceFixture { value: String }\n", schema.readText())
         listOf("first", "second").forEach { name ->
-            val path = "META-INF/viaduct/execution-manifest/application/generated/dev.example.fixture/$name/fixture.json"
+            val path = "META-INF/viaduct/execution-manifest/application/generated/dev.example.fixture-$name/$name/fixture.json"
             val resources = javaClass.classLoader.getResources(path).toList()
             assertEquals(1, resources.size)
             assertTrue(resources.single().readText().contains("fixture-$name"))

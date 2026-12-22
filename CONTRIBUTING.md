@@ -86,10 +86,22 @@ If you have questions about the contribution process or want to discuss specific
 To build and publish all Viaduct artifacts to your local Maven repository:
 
 ```bash
-./gradlew publishToMavenLocal -x :tools:publishToMavenLocal
+./gradlew publishToMavenLocal -PpublishMinimal
 ```
 
-This will publish all Viaduct libraries and Gradle plugins to your local Maven repository. You can then use these artifacts in your own projects by adding `mavenLocal()` to your repositories list. The version of the artifacts will be `0.0.0-SNAPSHOT`.
+This publishes the runtime libraries and Gradle plugins to your local Maven repository, using the version in `VERSION`. Consumers can resolve them with `mavenLocal()`. Omit `-PpublishMinimal` to include sources, documentation, and their validation.
+
+### Verify the published plugin API
+
+Run the independent API and persistence fixtures against a fresh repository to avoid resolving artifacts left by earlier builds:
+
+```bash
+repository="$(mktemp -d)"
+./gradlew publishToMavenLocal -PpublishMinimal -Dmaven.repo.local="$repository"
+python3 .github/scripts/check_plugin_api_consumers.py "$repository" --no-daemon
+```
+
+The check copies the same fixtures used by the source build into standalone consumers. They resolve Viaduct exclusively from the supplied repository and run with isolated projects. They cover independent executors, supplemental code generation, application-only manifests, packaged execution, and invalid manifest/schema diagnostics. Logs and fixture copies are retained on failure; remove the temporary Maven repository when finished. See the [plugin contract inventory](gradle-plugins/impldocs/plugin-design.md#plugin-contract-checks).
 
 ## Binary compatibility validation (BCV)
 

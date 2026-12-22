@@ -115,6 +115,10 @@ jobs:
           python3 .github/scripts/check_demoapp_rebuilds.py demoapps/starwars-java ~/.m2/repository --no-daemon
         shell: bash
 
+      - name: Check published third-party plugin API consumers
+        run: python3 .github/scripts/check_plugin_api_consumers.py ~/.m2/repository --no-daemon
+        shell: bash
+
   test-starters:
     needs: publish-to-maven-local
     runs-on: ubuntu-latest

@@ -2,6 +2,9 @@
 
 import fixtures.GenerateFinalSchema
 import fixtures.PluginSchemaResources
+import viaduct.bootstrap.ExecutionRegistryConfigFile
+import viaduct.bootstrap.InjectionStrategy
+import viaduct.gradle.ViaductExecutionManifests
 import viaduct.gradle.viaductApplicationConventions
 
 plugins {
@@ -80,12 +83,18 @@ abstract class GenerateApplicationManifest : DefaultTask() {
     fun generate() {
         outputDirectory.get().asFile.resolve("fixture.json").apply {
             parentFile.mkdirs()
-            writeText("""{"version":"1","executorFactory":"viaduct.tenant.runtime.bootstrap.ViaductModernExecutorFactory","tenantName":"fixture-${fixtureName.get()}","apiName":"kotlin","nodes":[],"fields":[]}""")
+            val id = "dev.example.fixture-${fixtureName.get()}"
+            writeText(ExecutionRegistryConfigFile.toJson(ExecutionRegistryConfigFile(
+                executorFactory = "viaduct.tenant.runtime.bootstrap.ViaductModernExecutorFactory",
+                tenantName = ViaductExecutionManifests.APPLICATION_OWNER,
+                apiName = ViaductExecutionManifests.apiName(id),
+                injectionStrategy = InjectionStrategy.NONE,
+            )))
         }
     }
 }
 listOf("first", "second").forEach { name ->
-    val manifest = applicationConventions.applicationManifests.create("dev.example.fixture", name)
+    val manifest = applicationConventions.applicationManifests.create("dev.example.fixture-$name", name)
     val producer = tasks.register<GenerateApplicationManifest>("generate${name.replaceFirstChar { it.uppercase() }}ApplicationManifest") {
         fixtureName.set(name)
         outputDirectory.set(manifest.outputDirectory)

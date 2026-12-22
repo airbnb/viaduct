@@ -145,7 +145,16 @@ abstract class ViaductApplicationConventionsPlugin : Plugin<Project> {
                 ),
             )
             val registryIndex = setupGenerateExecutionRegistryResourceIndexTask(manifests.get()).also { task ->
-                task.configure { moduleClasspath.from(preparedApplicationManifests.map { it.destinationDir }) }
+                task.configure {
+                    applicationClasspath.from(preparedApplicationManifests.map { it.destinationDir })
+                    finalSchemaDirectory.set(finalSchema.flatMap { it.outputDirectory })
+                    moduleManifestFileNames.set(
+                        topology.modulePackageSuffixes.values.associate { suffix ->
+                            val moduleLayout = ViaductModulePluginSupport.modulePackageLayout(topology.modulePackagePrefix, suffix)
+                            ViaductModulePluginSupport.schemaModuleId(moduleLayout) to "${moduleLayout.fullTenantPackage}.json"
+                        }
+                    )
+                }
             }
             val schemaResourceIndex = setupGenerateSchemaResourceIndexTask(finalSchema.flatMap { it.outputDirectory })
             val schemaResourceFiles = files(

@@ -181,7 +181,13 @@ class ExecutionRegistryConfigFileTest {
 
     @Test
     fun `api names accept existing identifiers and versionless plugin marker coordinates`() {
-        val validNames = listOf("java", KOTLIN_API_NAME, "builtin_query_node2", "dev.example.supplemental-plugin:dev.example.supplemental-plugin.gradle.plugin")
+        val validNames = listOf(
+            "java",
+            KOTLIN_API_NAME,
+            "builtin_query_node2",
+            "dev.example.supplemental-plugin:dev.example.supplemental-plugin.gradle.plugin",
+            "dev.example_plugin:dev.example_plugin.gradle.plugin",
+        )
         validNames.forEach(ExecutionRegistryConfigFile::requireValidApiName)
     }
 
@@ -195,7 +201,6 @@ class ExecutionRegistryConfigFileTest {
             "kotlin.api",
             "1kotlin",
             "dev..example:dev..example.gradle.plugin",
-            "dev.example_plugin:dev.example_plugin.gradle.plugin",
             "dev.example:dev.other.gradle.plugin",
             "dev.example:dev.example.gradle.plugin:1.0",
         )

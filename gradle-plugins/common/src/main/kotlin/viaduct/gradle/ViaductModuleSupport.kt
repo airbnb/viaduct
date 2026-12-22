@@ -52,11 +52,13 @@ object ViaductModulePluginSupport {
                 "Project ${project.prettyPath()} is declared as a Viaduct module, but no " +
                     "modulePackageSuffix is present for it in the Viaduct settings topology.",
             )
-        return DefaultViaductModulePackageLayout(
-            modulePackagePrefix = topology.modulePackagePrefix,
-            modulePackageSuffix = suffix,
-        )
+        return modulePackageLayout(topology.modulePackagePrefix, suffix)
     }
+
+    fun modulePackageLayout(
+        modulePackagePrefix: String,
+        modulePackageSuffix: String,
+    ): ViaductModulePackageLayout = DefaultViaductModulePackageLayout(modulePackagePrefix, modulePackageSuffix)
 
     fun configureDirectModuleDependencyChecks(project: Project) {
         val topology = project.requireViaductTopology("module")

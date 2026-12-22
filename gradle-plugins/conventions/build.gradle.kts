@@ -16,6 +16,7 @@ java {
 dependencies {
     api(project(":common"))
 
+    api(libs.viaduct.shared.bootstrap)
     bundled(libs.viaduct.shared.bootstrap)
 
     testImplementation(libs.kotest.assertions.core.jvm)

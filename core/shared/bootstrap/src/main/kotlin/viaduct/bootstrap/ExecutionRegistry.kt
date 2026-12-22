@@ -110,7 +110,7 @@ data class ExecutionRegistryConfigFile(
         const val CURRENT_VERSION = "2"
 
         private const val SERVICE_INJECTION_VERSION = "1"
-        private val pluginIdPattern = Regex("[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)*")
+        private val pluginIdPattern = Regex("[A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+)*")
         private val objectMapper = jacksonObjectMapper().enable(DeserializationFeature.FAIL_ON_NUMBERS_FOR_ENUMS)
 
         fun requireValidApiName(apiName: String) {
