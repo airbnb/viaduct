@@ -165,6 +165,20 @@ class SyncProxyEngineObjectDataTest {
     }
 
     @Test
+    fun `strict accessor handling surfaces stored field errors unwrapped`() {
+        val storedException = FieldErrorsException(emptyList(), "Obj" to "x")
+        val eod = SyncProxyEngineObjectData(
+            obj,
+            mapOf("x" to storedException)
+        )
+
+        val thrown = assertThrows<FieldErrorsException> {
+            handleFrameworkErrors("Obj.x") { eod.get("x") }
+        }
+        assertSame(storedException, thrown)
+    }
+
+    @Test
     fun `soft accessor handling returns null for stored field errors`() {
         val eod = SyncProxyEngineObjectData(
             obj,

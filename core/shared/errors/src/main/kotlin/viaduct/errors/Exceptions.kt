@@ -15,14 +15,11 @@ import viaduct.apiannotations.StableApi
 interface PassthroughException
 
 /**
- * Marker interface for exceptions that should be attributed to tenant code.
+ * Marker interface for exceptions that should be attributed to tenant code, including reads of a
+ * field whose resolver reported errors or whose access check threw.
  */
 @InternalApi
 interface TenantException
-
-/** Marker for failures produced while resolving or materializing field data. */
-@InternalApi
-interface DataFailureException
 
 /**
  * Used in the tenant API and dependencies to indicate that an error is due to framework code
@@ -55,7 +52,7 @@ open class TenantUsageException(
 class TenantResolverException(
     override val cause: Throwable,
     val resolver: String,
-) : Exception(cause), PassthroughException, DataFailureException {
+) : Exception(cause), PassthroughException {
     // The call chain of resolvers, e.g. "User.fullName > User.firstName" means
     // User.fullName's resolver called User.firstName's resolver which threw an exception
     val resolversCallChain: String by lazy {
@@ -90,7 +87,7 @@ data class FieldError(
 @OptIn(InternalApi::class)
 class ErroneousFieldException(
     val fieldErrors: List<FieldError>,
-) : Exception(), TenantException, DataFailureException
+) : Exception(), TenantException
 
 /**
  * Throws [TenantUsageException] if [value] is null, otherwise returns [value].
@@ -196,7 +193,7 @@ private fun hasDataFailureInPassthroughChain(exception: Exception): Boolean {
     var current: Throwable? = exception
     while (current != null) {
         if (current is TenantUsageException) return false
-        if (current is DataFailureException || current is TenantException) return true
+        if (current is TenantResolverException || current is TenantException) return true
         if (current !is PassthroughException) return false
         current = current.cause
     }

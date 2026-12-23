@@ -22,13 +22,14 @@ Marks exceptions that have already been classified and should propagate through 
 
 ### `TenantException`
 
-Exceptions that indicate a misuse of the Tenant API by tenant code. These exceptions are **not** `PassthroughException`. Framework entry points preserve them as-is so tenant misuse is not mislabeled as a framework bug. Executor tenant boundaries, however, intentionally wrap them in `TenantResolverException` so executor outputs are normalized to framework-vs-tenant attribution.
+Exceptions that indicate a misuse of the Tenant API by tenant code, or a read of a field that is in an error state. These exceptions are **not** `PassthroughException`. Framework entry points preserve them as-is so tenant misuse is not mislabeled as a framework bug. Executor tenant boundaries, however, intentionally wrap them in `TenantResolverException` so executor outputs are normalized to framework-vs-tenant attribution.
 
 | Class | Description |
 |---|---|
 | `TenantUsageException` | Invalid API usage by tenant, detected by the framework |
 | `UnsetFieldException` | Tenant accessed a field not in the required selection set |
 | `ErroneousFieldException` | Tenant accessed a field that is in an error state; carries `graphQLErrors: List<GraphQLError>` which must not be discarded |
+| `FieldErrorsException` | Tenant strictly read a field whose resolver reported GraphQL errors; the message names the field |
 
 `TenantException` is therefore preserved by framework boundaries but normalized by tenant boundaries (see [Handler Semantics](#handler-semantics) below). `TenantResolverException` itself remains passthrough, and may be explicitly re-wrapped at a framework call site when code intentionally wants to extend the resolver call chain.
 

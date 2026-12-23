@@ -15,8 +15,8 @@ import org.junit.jupiter.api.assertThrows
 import viaduct.engine.api.EngineObjectData
 import viaduct.engine.runtime2.model.registry.ResolutionExecutionContext
 import viaduct.engine.runtime2.model.testing.TestWorld
-import viaduct.errors.DataFailureException
 import viaduct.errors.FrameworkException
+import viaduct.errors.TenantException
 import viaduct.errors.TenantResolverException
 import viaduct.errors.TenantUsageException
 import viaduct.errors.handleAccessorErrors
@@ -52,8 +52,8 @@ class EngineErrorDataReadExceptionTest {
     }
 
     @Test
-    fun `soft reads recover from data failures without tenant attribution`() {
-        val cause = object : RuntimeException("data unavailable"), DataFailureException {}
+    fun `soft reads recover from stored tenant exceptions`() {
+        val cause = object : RuntimeException("data unavailable"), TenantException {}
 
         assertNull(nullOnDataFailure { handleAccessorErrors("Item.value") { read(EngineErrorData.of(cause)) } })
     }

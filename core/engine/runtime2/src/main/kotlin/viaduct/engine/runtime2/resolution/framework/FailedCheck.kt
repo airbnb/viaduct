@@ -5,7 +5,7 @@ import kotlinx.coroutines.ensureActive
 import viaduct.engine.api.CheckerResult
 import viaduct.engine.api.CheckerResultContext
 import viaduct.engine.runtime2.model.Promise
-import viaduct.errors.DataFailureException
+import viaduct.errors.TenantException
 import viaduct.errors.isJvmSignal
 
 internal class FailedCheck(val failure: Exception) : CheckerResult.Error {
@@ -15,7 +15,7 @@ internal class FailedCheck(val failure: Exception) : CheckerResult.Error {
 
     override fun combine(fieldResult: CheckerResult.Error): CheckerResult.Error = this
 
-    private class AccessDenied : SecurityException("Access denied"), DataFailureException
+    private class AccessDenied : SecurityException("Access denied"), TenantException
 }
 
 internal suspend inline fun publishCheckerResult(

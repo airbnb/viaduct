@@ -1,7 +1,9 @@
 package viaduct.engine.runtime
 
+import graphql.GraphQLError
 import graphql.execution.ResultPath
 import graphql.schema.GraphQLObjectType
+import viaduct.engine.api.Coordinate
 import viaduct.engine.api.EngineSelectionSet
 import viaduct.engine.api.FieldDirectives
 import viaduct.engine.api.instrumentation.resolver.ResolverInstrumentationContext
@@ -9,7 +11,7 @@ import viaduct.engine.api.instrumentation.resolver.ViaductResolverInstrumentatio
 import viaduct.engine.runtime.ObjectEngineResultImpl.Companion.ACCESS_CHECK_SLOT
 import viaduct.engine.runtime.ObjectEngineResultImpl.Companion.RAW_VALUE_SLOT
 import viaduct.engine.runtime.result.ObjectEngineResult
-import viaduct.errors.DataFailureException
+import viaduct.errors.TenantException
 
 /**
  * Factory for creating [SyncProxyEngineObjectData] by eagerly resolving all selections
@@ -87,6 +89,7 @@ object SyncEngineObjectDataFactory {
         // Phase 1: collect per-selection state and the cell slot Values to await (non-suspending).
         data class SelectionState(
             val selectionName: String,
+            val coordinate: Coordinate,
             val selectionPath: ResultPath?,
             val cell: Any?,
             val subselections: EngineSelectionSet?,
@@ -132,7 +135,15 @@ object SyncEngineObjectDataFactory {
             } else {
                 emptyList()
             }
-            selectionStates += SelectionState(selectionName, selectionPath, cell, subselections, fieldDirectives, slotValues)
+            selectionStates += SelectionState(
+                selectionName,
+                Coordinate(objectEngineResult.type.name, engineSelection.fieldName),
+                selectionPath,
+                cell,
+                subselections,
+                fieldDirectives,
+                slotValues,
+            )
         }
 
         instrumentationContext?.let { context ->
@@ -162,6 +173,7 @@ object SyncEngineObjectDataFactory {
         for (state in selectionStates) {
             data[state.selectionName] = unwrap(
                 state.cell,
+                state.coordinate,
                 state.subselections,
                 errorMessage,
                 state.selectionPath,
@@ -191,12 +203,14 @@ object SyncEngineObjectDataFactory {
      * - [FieldResolutionResult]: Unwraps and recurses on engineResult
      * - [Cell]: Extracts raw value and access check, then recurses
      *
+     * @param coordinate the selected field, reported when it or one of its list elements has errors.
      * @param fieldDirectives directives from the original field selection, propagated through
      *   nested list items so checker errors can evaluate resolver-read directive context.
      * @return The unwrapped value, or an [Exception] if an error was encountered
      */
     private suspend fun unwrap(
         value: Any?,
+        coordinate: Coordinate,
         subselections: EngineSelectionSet?,
         errorMessage: String,
         parentPath: ResultPath? = null,
@@ -213,6 +227,7 @@ object SyncEngineObjectDataFactory {
             is List<*> -> value.mapIndexed { index, it ->
                 val v = unwrap(
                     it,
+                    coordinate,
                     subselections,
                     errorMessage,
                     parentPath?.segment(index),
@@ -237,10 +252,11 @@ object SyncEngineObjectDataFactory {
 
             is FieldResolutionResult -> {
                 if (value.errors.isNotEmpty()) {
-                    return FieldErrorsException(value.errors) // Store exception, don't throw
+                    return FieldErrorsException(value.errors, coordinate) // Store exception, don't throw
                 }
                 unwrap(
                     value.engineResult,
+                    coordinate,
                     subselections,
                     errorMessage,
                     parentPath,
@@ -270,6 +286,7 @@ object SyncEngineObjectDataFactory {
                 }
                 unwrap(
                     cellRaw,
+                    coordinate,
                     subselections,
                     errorMessage,
                     parentPath,
@@ -321,6 +338,13 @@ object SyncEngineObjectDataFactory {
     }
 }
 
+/**
+ * Thrown when a resolver strictly reads a field whose result carries [graphQLErrors].
+ *
+ * Uncaught, the message reaches clients. It names only the field: the upstream errors may come from a
+ * required selection that the client did not request.
+ */
 class FieldErrorsException(
-    val graphQLErrors: List<graphql.GraphQLError>
-) : RuntimeException(), DataFailureException
+    val graphQLErrors: List<GraphQLError>,
+    coordinate: Coordinate? = null,
+) : RuntimeException("${coordinate?.let { (type, field) -> "$type.$field" } ?: "Field"} resolved with errors"), TenantException

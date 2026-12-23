@@ -17,6 +17,7 @@ Marks exceptions that classify an error as caused by tenant code. These exceptio
 | `TenantUsageException` | Invalid API usage by tenant, detected by the framework |
 | `UnsetFieldException` | Tenant accessed a field not in the required selection set |
 | `ErroneousFieldException` | Tenant accessed a selected field that is in an error state |
+| `FieldErrorsException` | Tenant strictly read a field whose resolver reported GraphQL errors; the message names the field |
 
 Use this exception when "in framework code" to flag detected tenant errors: these will pass through `handleFrameworkError` and will get wrapped by `handleTenantError`.  Do **not** use these when "in tenant code:" instead use "natural" exceptions like `IllegalArgumentException` or `NoSuchElementException`.
 
@@ -52,3 +53,4 @@ This means:
 
 - `TenantUsageException` (and subclasses) pass through framework boundaries without being wrapped in `FrameworkException`
 - `TenantUsageException` thrown inside tenant code is wrapped by `handleTenantErrors` into `TenantResolverException`, attributing it to the tenant
+- Soft accessors (`nullOnDataFailure`) return `null` for a `TenantException` or `TenantResolverException`, including one inside passthrough wrappers. `TenantUsageException`, framework failures and cancellation still propagate

@@ -35,6 +35,7 @@ import viaduct.engine.runtime.ObjectEngineResultImpl.Companion.newCell
 import viaduct.engine.runtime.ObjectEngineResultImpl.Companion.setCheckerValue
 import viaduct.engine.runtime.ObjectEngineResultImpl.Companion.setRawValue
 import viaduct.engine.runtime.ObjectEngineResultTestHelper
+import viaduct.engine.runtime.SlotSetter
 import viaduct.engine.runtime.SyncEngineObjectDataFactory
 import viaduct.engine.runtime.SyncProxyEngineObjectData
 import viaduct.engine.runtime.Value
@@ -343,7 +344,68 @@ class SyncEngineObjectDataFactoryTest {
                 syncData.get("listField")
             }
             assertEquals(listOf(err), exc.graphQLErrors)
+            assertEquals("Query.listField resolved with errors", exc.message)
         }
+    }
+
+    @Test
+    fun `field error message names the schema field for an aliased selection`() {
+        Fixture("type Query { value: String }") {
+            val oer = ObjectEngineResultImpl.newForType(schema.schema.queryType)
+            oer.putFieldError("value", alias = "shown")
+
+            val syncData = resolveSyncData(oer, "error", mkSelectionSet("Query", "shown: value"))
+
+            val exc = assertThrows<FieldErrorsException> { syncData.get("shown") }
+            assertEquals("Query.value resolved with errors", exc.message)
+        }
+    }
+
+    @Test
+    fun `field error message names the nested field and leaves its parents readable`() {
+        Fixture(
+            """
+                type Query { items: [Item] }
+                type Item { detail: Detail }
+                type Detail { value: String }
+            """.trimIndent()
+        ) {
+            val detail = ObjectEngineResultImpl.newForType(schema.schema.getObjectType("Detail"))
+            detail.putFieldError("value")
+            val item = ObjectEngineResultImpl.newForType(schema.schema.getObjectType("Item"))
+            item.putFieldResult("detail", detail)
+            val oer = ObjectEngineResultImpl.newForType(schema.schema.queryType)
+            oer.putFieldResult("items", listOf(newCell { it.setFieldResult(item) }))
+
+            val syncData = resolveSyncData(oer, "error", mkSelectionSet("Query", "items { detail { value } }"))
+
+            val items = syncData.get("items") as List<*>
+            val readDetail = (items.single() as EngineObjectData.Sync).get("detail") as EngineObjectData.Sync
+            val exc = assertThrows<FieldErrorsException> { readDetail.get("value") }
+            assertEquals("Detail.value resolved with errors", exc.message)
+        }
+    }
+
+    private fun ObjectEngineResultImpl.putFieldError(
+        name: String,
+        alias: String? = null
+    ) = putFieldResult(name, value = null, alias = alias, errors = listOf(GraphQLError.newError().message("upstream detail").build()))
+
+    private fun ObjectEngineResultImpl.putFieldResult(
+        name: String,
+        value: Any?,
+        alias: String? = null,
+        errors: List<GraphQLError> = emptyList(),
+    ) {
+        computeIfAbsent(ObjectEngineResult.Key(name, alias)) { it.setFieldResult(value, errors) }
+    }
+
+    private fun SlotSetter.setFieldResult(
+        value: Any?,
+        errors: List<GraphQLError> = emptyList()
+    ) {
+        setRawValue(Value.fromValue(FieldResolutionResult(value, errors, CompositeLocalContext.empty, emptyMap(), value)))
+        setCheckerValue(Value.fromValue(CheckerResult.Success))
     }
 
     // ============================================================================

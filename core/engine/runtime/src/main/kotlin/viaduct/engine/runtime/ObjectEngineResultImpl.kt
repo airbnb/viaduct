@@ -10,6 +10,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import viaduct.deferred.completedDeferred
 import viaduct.engine.api.CheckerResult
 import viaduct.engine.api.CheckerResultContext
+import viaduct.engine.api.Coordinate
 import viaduct.engine.api.FieldDirectives
 import viaduct.engine.runtime.result.ObjectEngineResult
 
@@ -292,7 +293,7 @@ suspend fun ObjectEngineResultImpl.fetchFieldResultForResolver(
     val fieldResult = fetch(key, ObjectEngineResultImpl.RAW_VALUE_SLOT) as? FieldResolutionResult
         ?: error("Expected raw slot for `$key` to contain a FieldResolutionResult")
     if (fieldResult.errors.isNotEmpty()) {
-        throw FieldErrorsException(fieldResult.errors)
+        throw FieldErrorsException(fieldResult.errors, Coordinate(type.name, key.name))
     }
     extractResolverCheckerException(
         fetch(key, ObjectEngineResultImpl.ACCESS_CHECK_SLOT),

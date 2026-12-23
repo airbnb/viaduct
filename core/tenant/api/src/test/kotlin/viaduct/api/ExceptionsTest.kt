@@ -8,8 +8,8 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Test
-import viaduct.errors.DataFailureException
 import viaduct.errors.FrameworkException
+import viaduct.errors.TenantException
 import viaduct.errors.TenantResolverException
 import viaduct.errors.TenantUsageException
 import viaduct.errors.handleAccessorErrors
@@ -18,7 +18,7 @@ import viaduct.errors.handleFrameworkErrorsSuspend
 import viaduct.errors.nullOnDataFailure
 
 class ExceptionsTest {
-    private class TestDataFailureException : RuntimeException(), DataFailureException
+    private class TestTenantException : RuntimeException(), TenantException
 
     @Test
     fun `test handleFrameworkErrors with TenantException`() {
@@ -86,12 +86,12 @@ class ExceptionsTest {
     }
 
     @Test
-    fun `test nullOnDataFailure catches a wrapped data failure`() {
+    fun `test nullOnDataFailure catches a wrapped tenant exception`() {
         assertNull(
             nullOnDataFailure<String> {
                 throw FrameworkException(
                     "field failed",
-                    FrameworkException("fetch failed", TestDataFailureException())
+                    FrameworkException("fetch failed", TestTenantException())
                 )
             }
         )

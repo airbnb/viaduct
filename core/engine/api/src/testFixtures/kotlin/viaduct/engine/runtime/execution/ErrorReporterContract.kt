@@ -231,7 +231,7 @@ interface SourceReportingContract : ErrorReporterContract {
             val reports = Reports(expectedCount = if (fails) 2 else 1)
             val failure = IllegalStateException("private checker failure")
             val raw = IllegalStateException("private raw failure")
-            EngineTestModule("extend type Query { secret: String @resolver copy: String @resolver }") {
+            EngineTestModule("extend type Query { secret: String @resolver copy: String @resolver soft: String @resolver }") {
                 field("Query" to "secret") {
                     resolver { fn { _, _, _, _, _ -> if (fails) throw raw else "secret" } }
                     checkerExecutor {
@@ -254,12 +254,19 @@ interface SourceReportingContract : ErrorReporterContract {
                         }
                     }
                 }
+                field("Query" to "soft") {
+                    resolver {
+                        objectSelections("secret")
+                        fn { _, obj, _, _, _ -> if (nullOnDataFailure { obj.get("secret") } == null) "recovered" else "unexpected" }
+                    }
+                }
             }.runContractTest(engineConfig = reports.config) {
-                val result = runQuery("{ secret copy }")
-                assertEquals(mapOf("secret" to null, "copy" to null), result.getData())
+                val result = runQuery("{ secret copy soft }")
+                assertEquals(mapOf("secret" to null, "copy" to null, "soft" to "recovered"), result.getData())
                 assertEquals(setOf(listOf("secret"), listOf("copy")), result.errors.map { it.path }.toSet())
                 assertTrue(result.errors.all { it.message.contains("Access denied") }, result.errors.toString())
                 assertFalse(result.errors.any { it.message.contains("private") })
+                assertTrue(result.errors.all { it.extensions["isFrameworkError"] == "false" }, result.errors.toString())
             }
             if (fails) reports.assertFailures(failure, raw) else reports.assertFailures(failure)
         }

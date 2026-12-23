@@ -4,6 +4,7 @@
 package viaduct.engine.runtime
 
 import graphql.schema.GraphQLObjectType
+import io.mockk.every
 import io.mockk.mockk
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
@@ -748,6 +749,7 @@ class ObjectEngineResultImplTest {
         @Test
         fun `raw field errors take precedence over checker errors`() =
             runBlocking {
+                every { graphQLObjectType.name } returns "Item"
                 val fieldError = mockk<graphql.GraphQLError>()
                 val engine = newOER().withFieldResult(
                     fieldResult(errors = listOf(fieldError)),
@@ -759,6 +761,7 @@ class ObjectEngineResultImplTest {
                 }
 
                 assertEquals(listOf(fieldError), thrown.graphQLErrors)
+                assertEquals("Item.field resolved with errors", thrown.message)
             }
 
         @Test

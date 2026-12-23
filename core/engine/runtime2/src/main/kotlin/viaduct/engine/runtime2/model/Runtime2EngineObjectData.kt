@@ -4,7 +4,6 @@ import graphql.schema.GraphQLObjectType
 import kotlinx.coroutines.CancellationException
 import viaduct.apiannotations.InternalApi
 import viaduct.engine.api.EngineObjectData
-import viaduct.errors.DataFailureException
 import viaduct.errors.PassthroughException
 import viaduct.errors.TenantException
 import viaduct.errors.UnsetFieldException
@@ -198,7 +197,7 @@ internal open class EngineErrorDataReadException private constructor(
     companion object {
         fun of(errorData: EngineErrorData): EngineErrorDataReadException =
             when (errorData.cause) {
-                is PassthroughException, is TenantException, is DataFailureException, is CancellationException -> Attributed(errorData)
+                is PassthroughException, is TenantException, is CancellationException -> Attributed(errorData)
                 else -> EngineErrorDataReadException(errorData)
             }
     }
