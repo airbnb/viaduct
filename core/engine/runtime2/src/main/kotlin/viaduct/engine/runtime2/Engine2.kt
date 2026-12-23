@@ -69,6 +69,7 @@ import viaduct.engine.runtime2.execution.Runtime2NodeLoaders
 import viaduct.engine.runtime2.execution.Runtime2WiringFactory
 import viaduct.engine.runtime2.execution.completeResolvedData
 import viaduct.engine.runtime2.execution.instrumentForRuntime2
+import viaduct.engine.runtime2.execution.legacyRequestContext
 import viaduct.engine.runtime2.execution.runtime2NodeReferenceOf
 import viaduct.engine.runtime2.execution.runtime2RootFieldReferenceOf
 import viaduct.engine.runtime2.model.registry.Assumptions
@@ -174,13 +175,11 @@ class Engine2(
     ): EngineExecutionContext = RequestEngineExecutionContext(requestContext)
 
     private fun invocationContext(invocation: ExecutionContext): DispatcherExecutionContext {
-        // GraphQL Java substitutes its GraphQLContext when no legacy context was supplied.
-        val legacyRequestContext = invocation.getContext<Any?>()?.takeUnless { it === invocation.graphQLContext }
         // Another engine's context when the request started on a scoped schema and this execution uses the full schema.
         val callerContext = (invocation.getLocalContext<Any?>() as? CompositeLocalContext)?.get<RequestEngineExecutionContext>()
         val request = invocation.graphQLContext.get<RequestContext?>(requestContextKey)?.engineExecutionContext
             ?: callerContext?.takeIf { it.engine === this }
-            ?: RequestEngineExecutionContext(legacyRequestContext)
+            ?: RequestEngineExecutionContext(invocation.legacyRequestContext())
         val fieldLoaders = ConcurrentHashMap<FieldResolverExecutor, FieldLoader>()
         val nodeLoaders = Runtime2NodeLoaders()
         return object : DispatcherExecutionContext by request, Engine2ExecutionContext, Runtime2NodeLoaderContext {

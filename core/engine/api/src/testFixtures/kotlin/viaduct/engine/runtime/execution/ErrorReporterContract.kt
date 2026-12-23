@@ -1,14 +1,20 @@
 @file:OptIn(viaduct.apiannotations.InternalApi::class)
+@file:Suppress("DEPRECATION", "ForbiddenImport")
 
 package viaduct.engine.runtime.execution
 
+import graphql.ExecutionInput
 import java.util.concurrent.ConcurrentLinkedQueue
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.future.await
+import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import viaduct.engine.EngineConfiguration
+import viaduct.engine.airbnb.EngineGraphQLJavaCompat
 import viaduct.engine.api.CheckerResult
 import viaduct.engine.api.EngineExecutionContext
 import viaduct.engine.api.EngineObjectData
@@ -17,6 +23,7 @@ import viaduct.engine.api.mocks.EngineTestModule
 import viaduct.engine.api.mocks.createSchemaWithWiring
 import viaduct.engine.api.mocks.featureTestDefault
 import viaduct.engine.api.spi.CheckerExecutor
+import viaduct.engine.runtime.context.CompositeLocalContext
 import viaduct.engine.runtime.observability.ResolverOutputMissingFieldException
 import viaduct.errors.FrameworkException
 import viaduct.errors.nullOnDataFailure
@@ -80,6 +87,42 @@ interface ErrorReporterContract : QueryExecutionContract {
         assertEquals("Query", metadata.parentType)
         assertEquals("broken", metadata.fieldName)
         assertEquals(listOf("broken"), metadata.executionPath)
+    }
+
+    @Test
+    fun `reports carry the GraphQL request context when the engine context was created without one`() {
+        val graphQLRequestContext = Any()
+        assertSame(graphQLRequestContext, reportedRequestContext(graphQLRequestContext, engineRequestContext = null))
+    }
+
+    @Test
+    fun `reports prefer the GraphQL request context over a different engine request context`() {
+        val graphQLRequestContext = Any()
+        assertSame(graphQLRequestContext, reportedRequestContext(graphQLRequestContext, engineRequestContext = Any()))
+    }
+
+    fun reportedRequestContext(
+        graphQLRequestContext: Any?,
+        engineRequestContext: Any?
+    ): Any? {
+        val reports = Reports()
+        EngineTestModule("extend type Query { broken: String @resolver }") {
+            field("Query" to "broken") { resolver { fn { _, _, _, _, _ -> error("resolver failed") } } }
+        }.runContractTest(engineConfig = reports.config) {
+            val compat = engine as EngineGraphQLJavaCompat
+            val input = ExecutionInput.newExecutionInput()
+                .query("{ broken }")
+                .apply { graphQLRequestContext?.let { context(it) } }
+                .localContext(CompositeLocalContext.withContexts(compat.createEngineExecutionContext(engineRequestContext)))
+                .build()
+            val result = runBlocking {
+                DefaultCoroutineInterop.enterThreadLocalCoroutineContext(coroutineContext) {
+                    compat.getGraphQL().executeAsync(input).await()
+                }.await()
+            }
+            assertEquals(listOf("broken"), result.errors.single().path)
+        }
+        return reports.events.single().second.requestContext
     }
 
     @Test

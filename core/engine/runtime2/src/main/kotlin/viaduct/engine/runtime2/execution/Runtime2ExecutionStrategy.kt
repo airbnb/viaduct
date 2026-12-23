@@ -172,7 +172,13 @@ class Runtime2ExecutionStrategy(
                     engineExecutionContext = engineExecutionContext,
                     missingFieldErrorsEnabled = missingFieldErrorsEnabled,
                     onError = { path, failure ->
-                        reportFailure(path, failure, executionContext, engineExecutionContext?.requestContext)
+                        reportFailure(
+                            path,
+                            failure,
+                            executionContext,
+                            // Embedders can create the engine context before the request context exists.
+                            executionContext.legacyRequestContext() ?: engineExecutionContext?.requestContext,
+                        )
                     },
                     resolutionObserver = executionContext.graphQLContext.getOrDefault<ResolutionObserver>(
                         ResolutionObserver::class.java,
@@ -249,6 +255,10 @@ class Runtime2ExecutionStrategy(
         return resultFuture
     }
 }
+
+/** Returns the legacy context the caller supplied, or null when GraphQL Java substituted its own GraphQLContext. */
+@Suppress("DEPRECATION")
+internal fun ExecutionContext.legacyRequestContext(): Any? = getContext<Any?>()?.takeUnless { it === graphQLContext }
 
 internal fun IncrementalExecutionResult.withRequestLifetime(requestJob: Job): IncrementalExecutionResult {
     val original = incrementalItemPublisher

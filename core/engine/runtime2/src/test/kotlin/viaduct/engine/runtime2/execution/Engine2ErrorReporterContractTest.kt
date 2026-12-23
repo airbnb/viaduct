@@ -6,6 +6,7 @@ import graphql.ExecutionInput
 import graphql.schema.GraphQLFieldDefinition
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertSame
 import kotlinx.coroutines.future.await
 import kotlinx.coroutines.runBlocking
 import viaduct.engine.EngineConfiguration
@@ -20,6 +21,12 @@ import viaduct.service.api.spi.ErrorReporter
 import viaduct.service.api.spi.ResolverErrorBuilder
 
 class Engine2ErrorReporterContractTest : SourceReportingContract, Engine2QueryExecutionContract {
+    @Test
+    fun `reports carry the engine request context when the GraphQL execution was given none`() {
+        val engineRequestContext = Any()
+        assertSame(engineRequestContext, reportedRequestContext(graphQLRequestContext = null, engineRequestContext))
+    }
+
     @Test
     fun `source reports use the schema field and operation local context even for an alias`() {
         val reports = mutableListOf<ErrorReporter.Metadata>()
