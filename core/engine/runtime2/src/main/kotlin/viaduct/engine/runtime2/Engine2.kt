@@ -57,6 +57,7 @@ import viaduct.engine.runtime2.airbnb.DispatcherResolverRegistryFactory
 import viaduct.engine.runtime2.airbnb.Engine2ResolverRegistryFactory
 import viaduct.engine.runtime2.execution.EmptyFieldExecutionScope
 import viaduct.engine.runtime2.execution.Engine2ExecutionContext
+import viaduct.engine.runtime2.execution.OutermostRequestJob
 import viaduct.engine.runtime2.execution.RequestLifetimeInstrumentation
 import viaduct.engine.runtime2.execution.Runtime2CallerCancellation
 import viaduct.engine.runtime2.execution.Runtime2CallerCancellationKey
@@ -175,15 +176,16 @@ class Engine2(
     private fun invocationContext(invocation: ExecutionContext): DispatcherExecutionContext {
         // GraphQL Java substitutes its GraphQLContext when no legacy context was supplied.
         val legacyRequestContext = invocation.getContext<Any?>()?.takeUnless { it === invocation.graphQLContext }
+        // Another engine's context when the request started on a scoped schema and this execution uses the full schema.
+        val callerContext = (invocation.getLocalContext<Any?>() as? CompositeLocalContext)?.get<RequestEngineExecutionContext>()
         val request = invocation.graphQLContext.get<RequestContext?>(requestContextKey)?.engineExecutionContext
-            ?: (invocation.getLocalContext<Any?>() as? CompositeLocalContext)
-                ?.get<RequestEngineExecutionContext>()
-                ?.takeIf { it.engine === this }
+            ?: callerContext?.takeIf { it.engine === this }
             ?: RequestEngineExecutionContext(legacyRequestContext)
         val fieldLoaders = ConcurrentHashMap<FieldResolverExecutor, FieldLoader>()
         val nodeLoaders = Runtime2NodeLoaders()
         return object : DispatcherExecutionContext by request, Engine2ExecutionContext, Runtime2NodeLoaderContext {
             override val graphQLExecutionContext = invocation
+            override val outermostRequestJob = callerContext?.outermostRequestJob
             override val fieldScope = object : EngineExecutionContext.FieldExecutionScope by request.fieldScope {
                 override val fragments = invocation.fragmentsByName
                 override val variables = invocation.coercedVariables.toMap()
@@ -270,6 +272,8 @@ class Engine2(
     private inner class RequestEngineExecutionContext(
         override val requestContext: Any?,
     ) : DispatcherExecutionContext {
+        val outermostRequestJob = OutermostRequestJob()
+
         override val fullSchema: FullSchema get() = this@Engine2.fullSchema
         override val scopedSchema: EngineSchema get() = schema
         override val activeSchema: EngineSchema get() = fullSchema

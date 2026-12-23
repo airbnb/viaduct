@@ -22,6 +22,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.InternalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.future.future
 import org.reactivestreams.Publisher
@@ -123,6 +124,7 @@ class Runtime2ExecutionStrategy(
 
         val engineExecutionContext = engineExecutionContextFactory(executionContext)
         val requestJob = Job()
+        val outermostJob = (engineExecutionContext as? Runtime2NodeLoaderContext)?.outermostRequestJob?.enter(requestJob) ?: requestJob
         executionContext.graphQLContext
             .get<Runtime2CallerCancellation>(Runtime2CallerCancellationKey)
             ?.attach(requestJob)
@@ -228,7 +230,9 @@ class Runtime2ExecutionStrategy(
                 resultFuture.complete(result)
                 if (!executionContext.incrementalCallState.incrementalCallsDetected) {
                     executionContext.graphQLContext.delete(lifetimeKey)
-                    requestJob.cancel(requestCancellation("GraphQL request completed"))
+                    // Drop the failure callbacks, which hold this execution's results, in case requestJob stays active.
+                    requestFailure.cancel(false)
+                    requestJob.cancelWith(outermostJob)
                 }
             }
         }
@@ -310,6 +314,31 @@ internal fun IncrementalExecutionResult.withRequestLifetime(requestJob: Job): In
         .fromIncrementalExecutionResult(this)
         .incrementalItemPublisher(wrapped)
         .build()
+}
+
+/** Identifies the outermost GraphQL execution of a request, which Classic fragment loading nests others in. */
+internal class OutermostRequestJob {
+    private val current = AtomicReference<Job?>()
+
+    /** Returns the outermost execution's job: [requestJob] itself, unless another execution is already in progress. */
+    fun enter(requestJob: Job): Job = checkNotNull(current.updateAndGet { it?.takeIf(Job::isActive) ?: requestJob })
+}
+
+/**
+ * Cancels a completed execution's leftover work when the [outermost] execution of its request ends.
+ *
+ * Request-scoped loaders are shared by every GraphQL execution of a request, and a load runs on the job of the
+ * execution that asked first. Another execution can still be waiting for that load when the first one completes.
+ */
+@OptIn(InternalCoroutinesApi::class)
+private fun Job.cancelWith(outermost: Job) {
+    val cancellation = requestCancellation("GraphQL request completed")
+    if (outermost === this) {
+        cancel(cancellation)
+        return
+    }
+    val registration = outermost.invokeOnCompletion(onCancelling = true) { cancel(cancellation) }
+    invokeOnCompletion { registration.dispose() }
 }
 
 internal fun requestCancellation(

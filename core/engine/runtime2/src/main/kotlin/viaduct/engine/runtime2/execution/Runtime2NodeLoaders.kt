@@ -11,6 +11,9 @@ import viaduct.engine.runtime2.model.registry.ResolutionExecutionContext
 
 /** Dispatcher context that chooses node loaders per resolver invocation. */
 internal interface Runtime2NodeLoaderContext : DispatcherExecutionContext {
+    /** Shared by every execution of one request, or null when the caller does not track nesting. */
+    val outermostRequestJob: OutermostRequestJob? get() = null
+
     /** The loader for [resolver] in [invocation]'s execution scope; an immediate loader when its lookups are not shared. */
     fun nodeDataLoader(
         resolver: NodeResolverExecutor,
