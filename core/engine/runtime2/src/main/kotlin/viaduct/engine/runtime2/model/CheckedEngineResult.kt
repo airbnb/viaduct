@@ -20,15 +20,15 @@ data object EngineResultIsPending
  * required slot is unfinished.
  *
  * The field result belongs to this cell; when its completed raw value is an object, the type result
- * belongs to that [ObjectEngineResult]. When both results
- * exist, the type result combines with the field result through the production [CheckerResult]
- * contract, and the consumer decides on the combined result. An applicable field error therefore
- * waits for the value and its type result unless [isFieldCheckerFinal] says that no type result can
- * combine with it. Then the denial returns without reading the value, so the outcome never depends
- * on which slot completes first. The caller supplies [isFieldCheckerFinal] from the resolver registry
- * for a field's cell. It is false for a list element, which has no field checker. Access failures
- * are represented as [ErrorEngineResult] so downstream materializers handle raw and access-check
- * failures uniformly.
+ * belongs to that [ObjectEngineResult]. If a checker threw, its [ThrownCheckError] decides, and the
+ * type checker's error wins when both threw. Otherwise, when both results exist, the type result
+ * combines with the field result through the production [CheckerResult] contract. The consumer
+ * decides on the resulting error. An applicable field error therefore waits for the value and its
+ * type result unless [isFieldCheckerFinal] says that no type result can combine with it. Then the
+ * denial returns without reading the value, so the outcome never depends on which slot completes
+ * first. The caller supplies [isFieldCheckerFinal] from the resolver registry for a field's cell. It
+ * is false for a list element, which has no field checker. Access failures are represented as
+ * [ErrorEngineResult] so downstream materializers handle raw and access-check failures uniformly.
  */
 fun EngineResultCell.materializeCheckedValue(
     isFieldCheckerFinal: Boolean,
@@ -52,7 +52,8 @@ fun EngineResultCell.materializeCheckedValue(
     val combinedResult =
         when {
             typeResult == null -> fieldResult
-            fieldResult == null -> typeResult
+            fieldResult == null || typeResult is ThrownCheckError -> typeResult
+            fieldResult is ThrownCheckError -> fieldResult
             else -> typeResult.combine(fieldResult)
         }
     val error = combinedResult?.asError
@@ -90,6 +91,9 @@ suspend fun EngineResultCell.awaitCheckedValue(
     }
     return completed
 }
+
+/** The engine's error for a checker that threw. No service policy can weaken it. */
+internal interface ThrownCheckError : CheckerResult.Error
 
 private suspend fun <T> Promise<T>.awaitPreservingTerminalFailure(): T =
     try {

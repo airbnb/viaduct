@@ -48,12 +48,15 @@ import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.ValueSource
 import viaduct.engine.api.CheckerResult
 import viaduct.engine.api.CheckerResultContext
+import viaduct.engine.runtime.execution.CheckOutcome
+import viaduct.engine.runtime.execution.ExemptDenial
 import viaduct.engine.runtime2.execution.testing.ExecutionTestFixture
 import viaduct.engine.runtime2.model.EngineErrorData
 import viaduct.engine.runtime2.model.ErrorEngineResult
 import viaduct.engine.runtime2.model.ListEngineResult
 import viaduct.engine.runtime2.model.ObjectEngineResult
 import viaduct.engine.runtime2.model.Promise
+import viaduct.engine.runtime2.model.awaitCheckedValue
 import viaduct.engine.runtime2.model.outputType
 import viaduct.engine.runtime2.model.registry.Assumptions
 import viaduct.engine.runtime2.model.requireObjectField
@@ -61,6 +64,7 @@ import viaduct.engine.runtime2.model.requireQueryTypeDef
 import viaduct.engine.runtime2.model.requireType
 import viaduct.engine.runtime2.model.testing.TestWorld
 import viaduct.engine.runtime2.model.testing.engineResultOf
+import viaduct.engine.runtime2.resolution.framework.FailedCheck
 import viaduct.engine.runtime2.schema.ViaductAndGJSchema
 import viaduct.graphql.schema.ViaductSchema
 
@@ -715,6 +719,100 @@ class Runtime2WiringFactoryTest {
             assertTrue(result.errors.single().message.contains("completion denied"))
             assertFalse(cell.value.isCompleted)
         }
+
+    @ParameterizedTest(name = "value resolved before completion={0}")
+    @ValueSource(booleans = [true, false])
+    fun `completion withholds the value when combining exempted errors throws`(resolvedBefore: Boolean) =
+        runTest {
+            val sdl = "type Query { item: Item } type Item { name: String }"
+            val world = TestWorld.fromSDL(sdl).assumptions
+            val item =
+                ObjectEngineResult.of(
+                    type = world.schema.requireType("Item") as ViaductSchema.Object,
+                    typeCheckerResult = Promise.of(ExemptDenial("type denied") { throw IllegalStateException("combine failed") }),
+                    values = mapOf(ObjectEngineResult.GroundKey.of(world.schema.requireObjectField("Item", "name"), emptyMap()) to "classified"),
+                )
+            val root = ObjectEngineResult.of(world.schema.requireQueryTypeDef(), mutable = true)
+            val cell = root.reserveCell(ObjectEngineResult.GroundKey.of(world.schema.requireObjectField("Query", "item"), emptyMap()))
+            cell.setActivated(true)
+            cell.fieldCheckerResult.complete(ExemptDenial("field denied"))
+            if (resolvedBefore) cell.value.set(item)
+            val fixture =
+                ExecutionTestFixture.fromResolvedRoot(
+                    schemaSDL = sdl,
+                    schema = world.schema,
+                    root = root,
+                    requestScope = backgroundScope,
+                )
+
+            val execution = fixture.runQueryAsync("{ item { name } }")
+            assertEquals(resolvedBefore, execution.isDone)
+            if (!resolvedBefore) cell.value.set(item)
+            val result = execution.await()
+
+            assertEquals(mapOf("item" to null), result.getData())
+            assertEquals(listOf("item"), result.errors.single().path)
+            assertTrue(result.errors.single().message.contains("combine failed"))
+        }
+
+    @ParameterizedTest(name = "field check={0}, type check={1}")
+    @CsvSource(
+        "THROWS, THROWS",
+        "THROWS, SUCCEEDS",
+        "THROWS, ALLOWS",
+        "SUCCEEDS, THROWS",
+        "ALLOWS, THROWS",
+    )
+    fun `the error of a checker that throws decides without combine and the type checker's wins`(
+        fieldOutcome: CheckOutcome,
+        typeOutcome: CheckOutcome,
+    ) = runTest {
+        val sdl = "type Query { item: Item } type Item { name: String }"
+        val world = TestWorld.fromSDL(sdl).assumptions
+        var combineCalls = 0
+
+        fun result(outcome: CheckOutcome): CheckerResult =
+            when (outcome) {
+                CheckOutcome.THROWS -> FailedCheck(IllegalStateException("checker failed"))
+                CheckOutcome.SUCCEEDS -> CheckerResult.Success
+                CheckOutcome.ALLOWS ->
+                    ExemptDenial("exempt") {
+                        combineCalls++
+                        ExemptDenial("combined")
+                    }
+            }
+        val fieldResult = result(fieldOutcome)
+        val typeResult = result(typeOutcome)
+        val item =
+            ObjectEngineResult.of(
+                type = world.schema.requireType("Item") as ViaductSchema.Object,
+                typeCheckerResult = Promise.of(typeResult),
+                values = mapOf(ObjectEngineResult.GroundKey.of(world.schema.requireObjectField("Item", "name"), emptyMap()) to "classified"),
+            )
+        val key = ObjectEngineResult.GroundKey.of(world.schema.requireObjectField("Query", "item"), emptyMap())
+        val root =
+            ObjectEngineResult.of(
+                type = world.schema.requireQueryTypeDef(),
+                values = mapOf(key to item),
+                fieldCheckerResults = mapOf(key to fieldResult),
+            )
+        val fixture =
+            ExecutionTestFixture.fromResolvedRoot(
+                schemaSDL = sdl,
+                schema = world.schema,
+                root = root,
+                requestScope = backgroundScope,
+            )
+
+        val completed = fixture.runQueryAsync("{ item { name } }").await()
+        val resolverRead = root.getCell(key).awaitCheckedValue(isFieldCheckerFinal = false) { it.isErrorForResolver(CheckerResultContext()) }
+
+        assertEquals(mapOf("item" to null), completed.getData())
+        assertEquals(listOf("item"), completed.errors.single().path)
+        val expected = if (typeOutcome == CheckOutcome.THROWS) typeResult else fieldResult
+        assertSame(expected.asError!!.error, assertInstanceOf(ErrorEngineResult::class.java, resolverRead).errorData.cause)
+        assertEquals(0, combineCalls)
+    }
 
     @ParameterizedTest
     @ValueSource(booleans = [true, false])

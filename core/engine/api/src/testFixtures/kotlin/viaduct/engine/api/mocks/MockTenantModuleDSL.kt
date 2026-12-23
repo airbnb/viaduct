@@ -482,6 +482,10 @@ class MockTenantModuleDSL<F : Any>(
             nodeResolverExecutors.putIfMissingOrFail(typeName) { MockNodeUnbatchedResolverExecutor(typeName, selective, block) }
         }
 
+        fun checkerExecutor(block: TypeScope.() -> CheckerExecutor) {
+            typeCheckerExecutors.putIfMissingOrFail(typeName) { block() }
+        }
+
         fun checker(block: CheckerScope.() -> Unit) =
             typeCheckerExecutors.putIfMissingOrFail(typeName) {
                 val c = CheckerScope().apply { block() }

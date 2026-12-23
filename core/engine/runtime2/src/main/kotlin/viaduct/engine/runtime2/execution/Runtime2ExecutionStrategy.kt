@@ -198,7 +198,7 @@ class Runtime2ExecutionStrategy(
             try {
                 val completionParameters =
                     parameters.transform { builder ->
-                        builder.source(Runtime2ExecutionSource(resolution.root, requestScope, resolverExceptionHandler))
+                        builder.source(Runtime2ExecutionSource(resolution.root, requestScope, resolverExceptionHandler, executionContext.getLocalContext()))
                     }
                 if (executionContext.operationDefinition.operation == OperationDefinition.Operation.MUTATION) {
                     // Null propagation can finish GraphQL completion early. Every mutation must

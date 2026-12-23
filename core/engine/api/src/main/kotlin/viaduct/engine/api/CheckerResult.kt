@@ -7,9 +7,9 @@ package viaduct.engine.api
  * There are two flavors of results: successes, and errors. Successes are simple to understand, but
  * there's a subtlety to errors. In particular, we check errors in two different contexts: when
  * we're populating the output of an operation, and when we read a value from a resolver.
- * [CheckerResult.Error] results always cause an error when populating the result of an operation.
- * However, the engine allows policies that bypass checks in some circumstances
- * when reading values from a resolver.
+ * By default, [CheckerResult.Error] results cause an error when populating the result of an operation.
+ * The engine allows policies that bypass checks in some circumstances, with a separate decision
+ * for each context: [Error.isErrorForCompletion] and [Error.isErrorForResolver].
  *
  * The Viaduct engine allows access checks to be placed on types _and_ fields.  Where checks are
  * placed on both, and they both fail, then the engine needs to understand how to combine those
@@ -39,12 +39,31 @@ sealed interface CheckerResult {
         fun isErrorForResolver(ctx: CheckerResultContext): Boolean
 
         /**
-         * If both the field and field's type results are errors, this function is called to
-         * to produce a final result for the field. The result of the field's type-checker
-         * will always be [this] argument of this call, while the result of the field
-         * checker will always be passed as [fieldResult].
+         * Returns a boolean indicating whether this error should be treated as an error when
+         * populating the result of an operation. The default enforces the error.
+         *
+         * Only `runtime2` consults this function. When field and type checkers both fail, it is
+         * called on their [combine]d error.
+         *
+         * @param ctx Contextual information about the field this checker is applied to. When the
+         * operation selects the field more than once under one response key, a directive is
+         * present only if every occurrence has it.
          */
-        fun combine(fieldResult: CheckerResult.Error): CheckerResult.Error
+        fun isErrorForCompletion(ctx: CheckerResultContext): Boolean = true
+
+        /**
+         * When both the field and type checkers return errors, the engine calls this function on
+         * the type checker's error, passing the field checker's error as [fieldResult]. The
+         * returned error alone decides whether access is denied. The default returns the type
+         * checker's error.
+         *
+         * The engine calls this function only when neither checker throws. If a checker throws, the
+         * engine denies access itself, no matter what the other checker does. If both throw,
+         * `runtime2` reports the type checker's exception and `runtime` reports the field checker's.
+         *
+         * If this function throws, the engine must fail closed and withhold the value.
+         */
+        fun combine(fieldResult: CheckerResult.Error): CheckerResult.Error = this
 
         override val asError: CheckerResult.Error get() = this
     }

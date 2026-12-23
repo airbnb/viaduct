@@ -2,6 +2,7 @@ package viaduct.engine.api
 
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
@@ -48,5 +49,17 @@ class CheckerResultTest {
         val successResult1 = CheckerResult.Success
         assertEquals(successResult, successResult.combine(successResult1))
         assertEquals(successResult1, successResult1.combine(successResult))
+    }
+
+    @Test
+    fun `combine returns the type checker error by default`() {
+        class DefaultError : CheckerResult.Error {
+            override val error = IllegalStateException("denied")
+
+            override fun isErrorForResolver(ctx: CheckerResultContext): Boolean = true
+        }
+        val typeError = DefaultError()
+
+        assertSame(typeError, typeError.combine(DefaultError()))
     }
 }

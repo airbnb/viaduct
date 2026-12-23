@@ -2,12 +2,15 @@ package viaduct.engine.runtime2.execution
 
 import graphql.GraphqlErrorBuilder
 import graphql.TypeResolutionEnvironment
+import graphql.execution.CoercedVariables
 import graphql.execution.DataFetcherExceptionHandler
 import graphql.execution.DataFetcherExceptionHandlerParameters
 import graphql.execution.DataFetcherExceptionHandlerResult
 import graphql.execution.DataFetcherResult
 import graphql.execution.ResultPath
 import graphql.execution.SimpleDataFetcherExceptionHandler
+import graphql.execution.ValuesResolver
+import graphql.language.Directive
 import graphql.language.OperationDefinition
 import graphql.schema.DataFetcher
 import graphql.schema.DataFetchingEnvironment
@@ -36,6 +39,9 @@ import kotlinx.coroutines.future.await
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import viaduct.apiannotations.InternalApi
+import viaduct.engine.api.CheckerResult
+import viaduct.engine.api.CheckerResultContext
+import viaduct.engine.api.FieldDirectives
 import viaduct.engine.runtime.execution.ViaductDataFetcherExceptionHandler
 import viaduct.engine.runtime.observability.ResolverOutputMissingFieldException
 import viaduct.engine.runtime.validation.SubscriptionDeferChecks
@@ -106,6 +112,7 @@ internal data class Runtime2ExecutionSource(
     val objectResult: ObjectEngineResult,
     val requestScope: CoroutineScope,
     val exceptionHandler: DataFetcherExceptionHandler = SimpleDataFetcherExceptionHandler(),
+    val operationLocalContext: Any? = null,
 )
 
 /**
@@ -164,13 +171,45 @@ private fun requireExecutionSource(source: Any?): Runtime2ExecutionSource =
     source as? Runtime2ExecutionSource
         ?: error("Runtime2 field access requires a Runtime2ExecutionSource with a request scope")
 
+/** Lets the checker error decide whether it applies to the selected field, including the field's list elements. */
+private fun DataFetchingEnvironment.enforces(error: CheckerResult.Error): Boolean =
+    error.isErrorForCompletion(
+        CheckerResultContext(
+            fieldDirectives = MergedFieldDirectives(this),
+            operationLocalContext = requireExecutionSource(getSource()).operationLocalContext,
+        ),
+    )
+
+/** Exposes a directive only when every merged occurrence matches, so one occurrence cannot weaken another. */
+private class MergedFieldDirectives(
+    private val environment: DataFetchingEnvironment,
+) : FieldDirectives {
+    override fun hasDirective(
+        name: String,
+        args: ((Map<String, Any?>) -> Boolean)?,
+    ): Boolean =
+        environment.mergedField.fields.all { field ->
+            field.getDirectives(name).any { args == null || args(argumentValues(it)) }
+        }
+
+    private fun argumentValues(directive: Directive): Map<String, Any?> =
+        ValuesResolver.getArgumentValues(
+            environment.graphQLSchema.codeRegistry,
+            environment.graphQLSchema.getDirective(directive.name).arguments,
+            directive.arguments,
+            CoercedVariables.of(environment.variables),
+            environment.graphQlContext,
+            environment.locale,
+        )
+}
+
 private fun EngineResultCell.toGraphQLJavaValue(
     source: Runtime2ExecutionSource,
     environment: DataFetchingEnvironment,
     isFieldCheckerFinal: Boolean,
     path: ResultPath = environment.executionStepInfo.path,
 ): Any? {
-    val attempt = materializeCheckedValue(isFieldCheckerFinal) { true }
+    val attempt = materializeCheckedValue(isFieldCheckerFinal) { environment.enforces(it) }
     if (attempt !== EngineResultIsPending) {
         return attempt.toGraphQLJavaValue(source, environment, path)
     }
@@ -196,14 +235,14 @@ private fun EngineResult?.toGraphQLJavaValue(
         is ListEngineResult ->
             if (completesOnOwnTask(environment)) {
                 source.requestScope.asCompletableFuture(
-                    preferredFailure = this::preferredTerminalFailureOrNull,
+                    preferredFailure = { preferredTerminalFailureOrNull(environment) },
                 ) {
                     this@toGraphQLJavaValue.toGraphQLJavaListAwaiting(source, environment, path)
                 }
             } else {
                 val ready = if (source.requestScope.isActive) toGraphQLJavaListIfReady(source, environment, path) else null
                 ready?.takeIf { source.requestScope.isActive } ?: source.requestScope.asCompletableFuture(
-                    preferredFailure = this::preferredTerminalFailureOrNull,
+                    preferredFailure = { preferredTerminalFailureOrNull(environment) },
                 ) {
                     this@toGraphQLJavaValue.toGraphQLJavaListAwaiting(source, environment, path)
                 }
@@ -274,7 +313,7 @@ private fun EngineResultCell.toGraphQLJavaListElementIfReady(
     index: Int,
 ): Any? {
     val attempt = try {
-        materializeCheckedValue(isFieldCheckerFinal = false) { true }
+        materializeCheckedValue(isFieldCheckerFinal = false) { environment.enforces(it) }
     } catch (failure: Exception) {
         // The async path applies list-wide failure selection.
         return PendingListElement(index, failure)
@@ -292,7 +331,7 @@ private suspend fun EngineResultCell.awaitGraphQLJavaValue(
     environment: DataFetchingEnvironment,
     path: ResultPath,
     isFieldCheckerFinal: Boolean,
-): Any? = awaitCheckedValue(isFieldCheckerFinal) { true }.toGraphQLJavaValueAwaiting(source, environment, path)
+): Any? = awaitCheckedValue(isFieldCheckerFinal) { environment.enforces(it) }.toGraphQLJavaValueAwaiting(source, environment, path)
 
 private data class PendingListElement(val index: Int, val failure: Exception? = null)
 
@@ -324,7 +363,7 @@ private suspend fun ListEngineResult.toGraphQLJavaListAwaiting(
             try {
                 awaiting.awaitAll()
             } catch (failure: Exception) {
-                throw (preferredTerminalFailureOrNull() ?: failure)
+                throw (preferredTerminalFailureOrNull(environment) ?: failure)
             }
         }
     }
@@ -379,7 +418,7 @@ private fun EngineResultCell.preferredTerminalFailureOrNull(): Exception? {
     }
 }
 
-private fun ListEngineResult.preferredTerminalFailureOrNull(): Exception? {
+private fun ListEngineResult.preferredTerminalFailureOrNull(environment: DataFetchingEnvironment): Exception? {
     var cancellation: Exception? = null
     forEach { cell ->
         val failure = cell.preferredTerminalFailureOrNull()
@@ -390,12 +429,12 @@ private fun ListEngineResult.preferredTerminalFailureOrNull(): Exception? {
         }
         val attempt =
             try {
-                cell.materializeCheckedValue(isFieldCheckerFinal = false) { true }
+                cell.materializeCheckedValue(isFieldCheckerFinal = false) { environment.enforces(it) }
             } catch (_: Exception) {
                 return@forEach
             }
         if (attempt is ListEngineResult) {
-            val nestedFailure = attempt.preferredTerminalFailureOrNull()
+            val nestedFailure = attempt.preferredTerminalFailureOrNull(environment)
             if (nestedFailure != null) {
                 if (nestedFailure !is CancellationException) return nestedFailure
                 if (cancellation == null) cancellation = nestedFailure
