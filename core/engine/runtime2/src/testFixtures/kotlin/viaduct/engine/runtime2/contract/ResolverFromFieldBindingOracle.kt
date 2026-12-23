@@ -174,7 +174,9 @@ private fun ObjectEngineResult.readCompletedProvider(
             current.findStoredKey(operation, specialized)
                 ?: error("Completed provider key is absent from result: $specialized")
         // Resolver variables read their sources through access checks, so a denied source binds an error.
-        val attempt = current.getCell(key).materializeCheckedValue { error -> error.isErrorForResolver(CheckerResultContext(selection.fieldDirectives)) }
+        val attempt = current.getCell(key).materializeCheckedValue(
+            isFieldCheckerFinal = operation.world.resolverRegistry.isFieldCheckerFinal(key.field),
+        ) { error -> error.isErrorForResolver(CheckerResultContext(selection.fieldDirectives)) }
         check(attempt !== EngineResultIsPending) { "Completed provider cell $key is still pending" }
         // Bazel's Kotlin needs this cast; the Gradle build's Kotlin infers it.
         @Suppress("USELESS_CAST")

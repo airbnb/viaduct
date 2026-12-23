@@ -59,11 +59,15 @@ import viaduct.graphql.schema.ViaductSchema
  *
  * The execution strategy supplies a [Runtime2ExecutionSource] as the root source. Nested object values
  * retain the same request scope so pending runtime2 promises can be exposed as completion stages.
+ *
+ * [isFieldCheckerFinal] answers [viaduct.engine.runtime2.model.registry.ResolverRegistry.isFieldCheckerFinal]
+ * for the registry that produced the results. The default is always safe: denied fields then wait for their values.
  */
 class Runtime2WiringFactory(
     schema: ViaductSchema,
+    isFieldCheckerFinal: (ViaductSchema.ObjectField) -> Boolean = { false },
 ) : WiringFactory {
-    private val dataFetcher = ObjectEngineResultDataFetcher(schema)
+    private val dataFetcher = ObjectEngineResultDataFetcher(schema, isFieldCheckerFinal)
 
     /** Replaces executable-schema field and abstract-type wiring with runtime2 completion wiring. */
     fun wire(sourceSchema: GraphQLSchema): GraphQLSchema {
@@ -120,6 +124,7 @@ fun isRuntime2CompletionSource(value: Any?): Boolean = value is Runtime2Executio
 
 private class ObjectEngineResultDataFetcher(
     private val schema: ViaductSchema,
+    private val isFieldCheckerFinal: (ViaductSchema.ObjectField) -> Boolean,
 ) : DataFetcher<Any?> {
     override fun get(environment: DataFetchingEnvironment): Any? {
         val source = requireExecutionSource(environment.getSource())
@@ -143,7 +148,7 @@ private class ObjectEngineResultDataFetcher(
         val value =
             objectResult
                 .getCell(publicationKey)
-        return value.toGraphQLJavaValue(source, environment)
+        return value.toGraphQLJavaValue(source, environment, isFieldCheckerFinal(field))
     }
 }
 
@@ -162,16 +167,17 @@ private fun requireExecutionSource(source: Any?): Runtime2ExecutionSource =
 private fun EngineResultCell.toGraphQLJavaValue(
     source: Runtime2ExecutionSource,
     environment: DataFetchingEnvironment,
+    isFieldCheckerFinal: Boolean,
     path: ResultPath = environment.executionStepInfo.path,
 ): Any? {
-    val attempt = materializeCheckedValue { true }
+    val attempt = materializeCheckedValue(isFieldCheckerFinal) { true }
     if (attempt !== EngineResultIsPending) {
         return attempt.toGraphQLJavaValue(source, environment, path)
     }
     return source.requestScope.asCompletableFuture(
         preferredFailure = this::preferredTerminalFailureOrNull,
     ) {
-        awaitGraphQLJavaValue(source, environment, path)
+        awaitGraphQLJavaValue(source, environment, path, isFieldCheckerFinal)
     }
 }
 
@@ -268,7 +274,7 @@ private fun EngineResultCell.toGraphQLJavaListElementIfReady(
     index: Int,
 ): Any? {
     val attempt = try {
-        materializeCheckedValue { true }
+        materializeCheckedValue(isFieldCheckerFinal = false) { true }
     } catch (failure: Exception) {
         // The async path applies list-wide failure selection.
         return PendingListElement(index, failure)
@@ -285,7 +291,8 @@ private suspend fun EngineResultCell.awaitGraphQLJavaValue(
     source: Runtime2ExecutionSource,
     environment: DataFetchingEnvironment,
     path: ResultPath,
-): Any? = awaitCheckedValue { true }.toGraphQLJavaValueAwaiting(source, environment, path)
+    isFieldCheckerFinal: Boolean,
+): Any? = awaitCheckedValue(isFieldCheckerFinal) { true }.toGraphQLJavaValueAwaiting(source, environment, path)
 
 private data class PendingListElement(val index: Int, val failure: Exception? = null)
 
@@ -311,7 +318,7 @@ private suspend fun ListEngineResult.toGraphQLJavaListAwaiting(
             val awaiting = pending.map { (index, failure) ->
                 async(start = CoroutineStart.UNDISPATCHED) {
                     if (failure != null) throw failure
-                    values[index] = get(index).awaitGraphQLJavaValue(source, environment, path.segment(index))
+                    values[index] = get(index).awaitGraphQLJavaValue(source, environment, path.segment(index), isFieldCheckerFinal = false)
                 }
             }
             try {
@@ -364,7 +371,8 @@ private fun EngineResultCell.preferredTerminalFailureOrNull(): Exception? {
     if (cancellation != null) return cancellation
     if (!allCheckersCompleted) return null
     return try {
-        materializeCheckedValue { true }
+        // Only a thrown failure matters here, and it doesn't depend on whether the field check is final.
+        materializeCheckedValue(isFieldCheckerFinal = false) { true }
         null
     } catch (failure: Exception) {
         failure
@@ -382,7 +390,7 @@ private fun ListEngineResult.preferredTerminalFailureOrNull(): Exception? {
         }
         val attempt =
             try {
-                cell.materializeCheckedValue { true }
+                cell.materializeCheckedValue(isFieldCheckerFinal = false) { true }
             } catch (_: Exception) {
                 return@forEach
             }

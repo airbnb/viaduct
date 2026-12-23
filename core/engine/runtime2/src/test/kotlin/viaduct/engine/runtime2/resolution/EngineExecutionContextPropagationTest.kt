@@ -240,9 +240,9 @@ class EngineExecutionContextPropagationTest : ResolutionDispatcherResource {
                     assertEquals(if (enabled) 1 else 0, checkerCalls.get())
                     assertSame(if (enabled) denial else null, itemResult.typeCheckerResult.get())
                     if (enabled) {
-                        assertSame(denial.error, assertIs<ErrorEngineResult>(itemCell.materializeCheckedValue { true }).errorData.cause)
+                        assertSame(denial.error, assertIs<ErrorEngineResult>(itemCell.materializeCheckedValue(isFieldCheckerFinal = false) { true }).errorData.cause)
                     } else {
-                        val visible = assertIs<ObjectEngineResult>(itemCell.materializeCheckedValue { true })
+                        val visible = assertIs<ObjectEngineResult>(itemCell.materializeCheckedValue(isFieldCheckerFinal = false) { true })
                         assertEquals(42, visible.getCell(ObjectEngineResult.GroundKey.of(value, emptyMap())).value.get())
                     }
                     // Producer lookahead retains checker inputs even when this request skips its checker.

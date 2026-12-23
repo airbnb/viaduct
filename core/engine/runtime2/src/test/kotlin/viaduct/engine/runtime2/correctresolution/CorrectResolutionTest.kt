@@ -28,6 +28,7 @@ import viaduct.engine.runtime2.model.ObjectEngineResult
 import viaduct.engine.runtime2.model.ObjectSelectionForest
 import viaduct.engine.runtime2.model.ResolverOccurrenceId
 import viaduct.engine.runtime2.model.ResolverTarget
+import viaduct.engine.runtime2.model.accessDenialOf
 import viaduct.engine.runtime2.model.emptyFragmentOf
 import viaduct.engine.runtime2.model.engineObjectDataOf
 import viaduct.engine.runtime2.model.materializedEngineObjectDataOf
@@ -694,9 +695,10 @@ class CorrectResolutionTest : ResolutionDispatcherResource {
         }
 
         assertFalse(result.correctResolution(operation(1), fragment))
+        assertFalse(result.correctResolution(operation(EngineErrorData.of(denial.error)), fragment))
         assertTrue(
             result.correctResolution(
-                operation(EngineErrorData.of(denial.error)),
+                operation(accessDenialOf(denial.error)),
                 fragment,
             ),
             "Expected matching access-error input evidence",

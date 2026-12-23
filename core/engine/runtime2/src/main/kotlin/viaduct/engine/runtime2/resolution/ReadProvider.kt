@@ -86,7 +86,12 @@ private suspend fun ObjectEngineResult.readProvider(
         val value =
             if (reader.kind == CycleTaskKind.FIELD_RESOLVER) {
                 val source = element.sourceSelections.fetchIncluded(operation).collect(current.type).byResponseKey().values.single()
-                cell.materializeCheckedValueForResolver(fieldDirectives = source.fieldDirectives, reader = reader, cycleChecker = operation.cycleChecker)
+                cell.materializeCheckedValueForResolver(
+                    fieldDirectives = source.fieldDirectives,
+                    reader = reader,
+                    cycleChecker = operation.cycleChecker,
+                    isFieldCheckerFinal = operation.world.resolverRegistry.isFieldCheckerFinal(objectKey.field),
+                )
             } else {
                 // This branch is for reads done by checkers; those reads do not need to be checked.
                 operation.cycleChecker.cycleCheck(reader, cell, CycleSlotKind.VALUE)

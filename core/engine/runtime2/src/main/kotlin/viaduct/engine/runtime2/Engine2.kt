@@ -109,7 +109,7 @@ class Engine2(
     private val requestLifetimeInstrumentation = RequestLifetimeInstrumentation()
     private val graphql =
         GraphQL
-            .newGraphQL(Runtime2WiringFactory(schemas.loweredSchema).wire(schema.schema))
+            .newGraphQL(Runtime2WiringFactory(schemas.loweredSchema, resolverRegistry::isFieldCheckerFinal).wire(schema.schema))
             .preparsedDocumentProvider(IncrementalDirectiveValidation(documentProvider, schema))
             .queryExecutionStrategy(createExecutionStrategy())
             .mutationExecutionStrategy(createExecutionStrategy())

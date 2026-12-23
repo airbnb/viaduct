@@ -50,6 +50,17 @@ interface ResolverRegistry {
     /** Returns the checker for [type], or null when no type checker applies. */
     fun typeChecker(type: ViaductSchema.Object): TypeCheckerResolver? = null
 
+    /**
+     * Whether [field]'s checker result alone decides access to the field, because no type-checker
+     * result can combine with it. This holds when the field returns a scalar, an enum, a list (each
+     * element carries its own type check), or a composite type with no type checker on any possible
+     * object type.
+     *
+     * False is always safe: a checked read then waits for the value and its type check. A decorator
+     * that adds type checkers must override this function.
+     */
+    fun isFieldCheckerFinal(field: ViaductSchema.ObjectField): Boolean = false
+
     /** Selects prepared construction inputs for this execution, or null when templates are unavailable. */
     fun precomputedConstructionDemand(
         field: ViaductSchema.ObjectField,

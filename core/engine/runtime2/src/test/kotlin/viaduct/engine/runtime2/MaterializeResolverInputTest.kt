@@ -10,8 +10,12 @@ import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.yield
 import viaduct.engine.api.CheckerResult
 import viaduct.engine.api.CheckerResultContext
 import viaduct.engine.api.EngineObjectData
@@ -23,6 +27,7 @@ import viaduct.engine.runtime2.model.ObjectEngineResult
 import viaduct.engine.runtime2.model.Promise
 import viaduct.engine.runtime2.model.outputType
 import viaduct.engine.runtime2.model.outputValue
+import viaduct.engine.runtime2.model.registry.TypeCheckerResolver
 import viaduct.engine.runtime2.model.requireObjectField
 import viaduct.engine.runtime2.model.requireQueryTypeDef
 import viaduct.engine.runtime2.model.requireType
@@ -207,12 +212,17 @@ private suspend fun assertSlotDrivenMaterialization(
                 type Query {
                   value: Value!
                   values: [Value!]!
+                  scalar: String!
                 }
 
                 type Value {
                   text: String!
                 }
             """.trimIndent(),
+            typeCheckers = { schema ->
+                val value = schema.loweredSchema.requireType("Value") as viaduct.graphql.schema.ViaductSchema.Object
+                mapOf(value to TypeCheckerResolver.of(value, schema.loweredSchema.requireQueryTypeDef()) { _, _ -> CheckerResult.Success })
+            },
         )
     val world = worldFixture.assumptions
     val operation = SharedOperationContext.create(world)
@@ -374,9 +384,11 @@ private suspend fun assertSlotDrivenMaterialization(
 
     assertSame(rawFailure, failedInput.outputValue("value"))
 
+    val scalarKey = ObjectEngineResult.GroundKey.of(world.schema.requireObjectField("Query", "scalar"), emptyMap())
+    val scalarSelections = worldFixture.schemas.fragmentFrom("fragment ignored on Query { scalar }").materializeSelections
     val shortCircuitDenial = ResolverInputDenial("short circuit")
     val shortCircuitedResult = ObjectEngineResult.of(world.schema.requireQueryTypeDef(), mutable = true)
-    val shortCircuitedCell = shortCircuitedResult.reserveCell(key)
+    val shortCircuitedCell = shortCircuitedResult.reserveCell(scalarKey)
     shortCircuitedCell.value
     shortCircuitedCell.setActivated(true)
     shortCircuitedCell.fieldCheckerResult.complete(shortCircuitDenial)
@@ -385,25 +397,82 @@ private suspend fun assertSlotDrivenMaterialization(
             materialize(
                 shortCircuitedResult,
                 operation,
-                selections,
-                shortCircuitedResult.fieldResolverCycleTask(listOf(key)),
+                scalarSelections,
+                shortCircuitedResult.fieldResolverCycleTask(listOf(scalarKey)),
             )
         }
 
     assertSame(
         shortCircuitDenial.error,
-        assertIs<EngineErrorData>(shortCircuitedInput.outputValue("value")).cause,
+        assertIs<EngineErrorData>(shortCircuitedInput.outputValue("scalar")).cause,
     )
     assertFalse(shortCircuitedCell.value.isCompleted)
+
+    shortCircuitedCell.value.claim()
+    shortCircuitedCell.value.fail(IllegalStateException("failed value promise"))
+    val failedValueInput =
+        materialize(
+            shortCircuitedResult,
+            operation,
+            scalarSelections,
+            shortCircuitedResult.fieldResolverCycleTask(listOf(scalarKey)),
+        )
+    assertSame(
+        shortCircuitDenial.error,
+        assertIs<EngineErrorData>(failedValueInput.outputValue("scalar")).cause,
+    )
+
+    val firstDenial = ResolverInputDenial("field denial")
+    val applicableDenial = ResolverInputDenial("combined denial")
+    val exemptDenial = ResolverInputDenial("exempt denial", applicable = false)
+    listOf(applicableDenial, exemptDenial).forEach { combined ->
+        listOf(true, false).forEach { denialFirst ->
+            val pendingResult = ObjectEngineResult.of(world.schema.requireQueryTypeDef(), mutable = true)
+            val pendingCell = pendingResult.reserveCell(key)
+            pendingCell.value
+            pendingCell.setActivated(true)
+            val completions =
+                listOf(
+                    { pendingCell.fieldCheckerResult.complete(firstDenial) },
+                    { pendingCell.value.set(valueResult("late", CombiningTypeDenial(firstDenial, combined))) },
+                )
+            val input =
+                coroutineScope {
+                    val reading =
+                        async(start = CoroutineStart.UNDISPATCHED) {
+                            materialize(
+                                pendingResult,
+                                operation,
+                                selections,
+                                pendingResult.fieldResolverCycleTask(listOf(key)),
+                            )
+                        }
+                    (if (denialFirst) completions else completions.reversed()).forEach { complete ->
+                        complete()
+                        // Lets the reader observe this slot before the next one completes.
+                        yield()
+                    }
+                    withTimeout(1_000) { reading.await() }
+                }
+
+            val order = "denialFirst=$denialFirst"
+            val value = input.outputValue("value")
+            if (combined === exemptDenial) {
+                assertEquals("late", assertIs<EngineObjectData.Sync>(value, order).get("text"), order)
+            } else {
+                assertSame(combined.error, assertIs<EngineErrorData>(value, order).cause, order)
+            }
+        }
+    }
 }
 
-private class ResolverInputDenial(message: String) : CheckerResult.Error {
+private class ResolverInputDenial(message: String, private val applicable: Boolean = true) : CheckerResult.Error {
     override val error: Exception = IllegalStateException(message)
 
     override fun isErrorForResolver(ctx: CheckerResultContext): Boolean {
         val directives = checkNotNull(ctx.fieldDirectives)
         check(!directives.hasDirective("testDirective"))
-        return true
+        return applicable
     }
 
     override fun combine(fieldResult: CheckerResult.Error): CheckerResult.Error = this

@@ -172,7 +172,7 @@ class ExecutionTestFixture private constructor(
             val runtimeWiring =
                 RuntimeWiring
                     .newRuntimeWiring()
-                    .wiringFactory(Runtime2WiringFactory(world.schema))
+                    .wiringFactory(Runtime2WiringFactory(world.schema, world.assumptions.resolverRegistry::isFieldCheckerFinal))
                     .build()
             val graphQLSchema =
                 SchemaGenerator().makeExecutableSchema(
@@ -212,11 +212,12 @@ class ExecutionTestFixture private constructor(
             schema: ViaductSchema,
             root: ObjectEngineResult,
             requestScope: CoroutineScope,
+            isFieldCheckerFinal: (ViaductSchema.ObjectField) -> Boolean = { false },
         ): ExecutionTestFixture {
             val runtimeWiring =
                 RuntimeWiring
                     .newRuntimeWiring()
-                    .wiringFactory(Runtime2WiringFactory(schema))
+                    .wiringFactory(Runtime2WiringFactory(schema, isFieldCheckerFinal))
                     .build()
             val graphQLSchema =
                 SchemaGenerator().makeExecutableSchema(

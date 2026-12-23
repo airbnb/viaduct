@@ -25,6 +25,7 @@ import viaduct.engine.runtime2.model.inputType
 import viaduct.engine.runtime2.model.matchingVariableTypes
 import viaduct.engine.runtime2.model.merge
 import viaduct.engine.runtime2.model.mutationNamespaceTypes
+import viaduct.engine.runtime2.model.outputType
 import viaduct.engine.runtime2.model.registry.Assumptions
 import viaduct.engine.runtime2.model.registry.CheckerParentConstructionDemand
 import viaduct.engine.runtime2.model.registry.CheckerResolverBase
@@ -424,6 +425,10 @@ private class ResolverRegistryImpl(
 
     private val checkerParentDemand = (fieldCheckers.values + typeCheckers.values).associateWith { CheckerParentConstructionDemand() }
 
+    private val typesWithoutTypeCheckers: Set<ViaductSchema.TypeDef> =
+        schema.types.values.filterIsInstance<ViaductSchema.CompositeTypeDef>()
+            .filterTo(HashSet()) { type -> type.possibleObjectTypes.none { it in typeCheckers } }
+
     private val sourceFieldResolvers = fieldResolverDefinitions
     private val fieldResolvers: Map<ViaductSchema.Field, FieldValueResolver>
     private val precomputedDemand: Map<ViaductSchema.ObjectField, Map<FieldResolverDependencies, ConstructionDemandTemplate>>
@@ -747,6 +752,11 @@ private class ResolverRegistryImpl(
             "${type.name} is not canonical in this registry's schema"
         }
         return typeCheckers[type]
+    }
+
+    override fun isFieldCheckerFinal(field: ViaductSchema.ObjectField): Boolean {
+        val type = field.outputType
+        return type.isList || type.baseTypeDef is ViaductSchema.SimpleTypeDef || type.baseTypeDef in typesWithoutTypeCheckers
     }
 
     private fun validateProviderContainment(

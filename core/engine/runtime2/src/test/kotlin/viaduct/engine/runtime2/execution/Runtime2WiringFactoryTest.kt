@@ -35,6 +35,7 @@ import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.future.await
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.yield
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertInstanceOf
@@ -684,7 +685,7 @@ class Runtime2WiringFactoryTest {
         }
 
     @Test
-    fun `completion denial does not wait for the raw value`() =
+    fun `final completion denial does not wait for the raw value`() =
         runTest {
             val world = TestWorld.fromSDL("type Query { value: String }").assumptions
             val key =
@@ -704,6 +705,7 @@ class Runtime2WiringFactoryTest {
                     schema = world.schema,
                     root = root,
                     requestScope = backgroundScope,
+                    isFieldCheckerFinal = world.resolverRegistry::isFieldCheckerFinal,
                 )
 
             val result = fixture.runQueryAsync("{ value }").await()
@@ -711,6 +713,87 @@ class Runtime2WiringFactoryTest {
             assertEquals(mapOf("value" to null), result.getData())
             assertEquals(listOf("value"), result.errors.single().path)
             assertTrue(result.errors.single().message.contains("completion denied"))
+            assertFalse(cell.value.isCompleted)
+        }
+
+    @ParameterizedTest
+    @ValueSource(booleans = [true, false])
+    fun `completion reports the combined denial in either completion order`(denialFirst: Boolean) =
+        runTest {
+            val sdl = "type Query { value: Value } type Value { text: String }"
+            val world = TestWorld.fromSDL(sdl).assumptions
+            val key =
+                ObjectEngineResult.GroundKey.of(
+                    world.schema.requireObjectField("Query", "value"),
+                    emptyMap(),
+                )
+            val typeDenial = TestCheckerError("type denied", combined = TestCheckerError("combined denied"))
+            val value =
+                ObjectEngineResult.of(
+                    type = world.schema.requireType("Value") as ViaductSchema.Object,
+                    typeCheckerResult = Promise.of(typeDenial),
+                )
+            val root = ObjectEngineResult.of(world.schema.requireQueryTypeDef(), mutable = true)
+            val cell = root.reserveCell(key)
+            cell.value
+            cell.setActivated(true)
+            val completions =
+                listOf(
+                    { cell.fieldCheckerResult.complete(TestCheckerError("field denied")) },
+                    { cell.value.set(value) },
+                )
+            val fixture =
+                ExecutionTestFixture.fromResolvedRoot(
+                    schemaSDL = sdl,
+                    schema = world.schema,
+                    root = root,
+                    requestScope = backgroundScope,
+                )
+
+            val response = fixture.runQueryAsync("{ value { text } }")
+            (if (denialFirst) completions else completions.reversed()).forEach { complete ->
+                complete()
+                // Lets completion observe this slot before the next one completes.
+                yield()
+            }
+            val result = response.await()
+
+            assertEquals(mapOf("value" to null), result.getData())
+            assertEquals(listOf("value"), result.errors.single().path)
+            assertTrue(result.errors.single().message.contains("combined denied"), result.errors.single().message)
+        }
+
+    @Test
+    fun `request cancellation releases a denied field that still waits for its value`() =
+        runTest {
+            val sdl = "type Query { value: Value } type Value { text: String }"
+            val world = TestWorld.fromSDL(sdl).assumptions
+            val key =
+                ObjectEngineResult.GroundKey.of(
+                    world.schema.requireObjectField("Query", "value"),
+                    emptyMap(),
+                )
+            val root = ObjectEngineResult.of(world.schema.requireQueryTypeDef(), mutable = true)
+            val cell = root.reserveCell(key)
+            cell.value
+            cell.setActivated(true)
+            cell.fieldCheckerResult.complete(TestCheckerError("field denied"))
+            val requestJob = Job()
+            val fixture =
+                ExecutionTestFixture.fromResolvedRoot(
+                    schemaSDL = sdl,
+                    schema = world.schema,
+                    root = root,
+                    requestScope = CoroutineScope(coroutineContext + requestJob),
+                )
+            val response = fixture.runQueryAsync("{ value { text } }")
+            testScheduler.runCurrent()
+            assertFalse(response.isDone)
+
+            requestJob.cancel()
+            testScheduler.runCurrent()
+
+            assertTrue(response.isDone)
             assertFalse(cell.value.isCompleted)
         }
 
@@ -850,10 +933,11 @@ class Runtime2WiringFactoryTest {
 private class TestCheckerError(
     message: String,
     private val resolverError: Boolean = true,
+    private val combined: CheckerResult.Error? = null,
 ) : CheckerResult.Error {
     override val error: Exception = SecurityException(message)
 
     override fun isErrorForResolver(ctx: CheckerResultContext): Boolean = resolverError
 
-    override fun combine(fieldResult: CheckerResult.Error): CheckerResult.Error = this
+    override fun combine(fieldResult: CheckerResult.Error): CheckerResult.Error = combined ?: this
 }

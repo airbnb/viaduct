@@ -462,8 +462,8 @@ interface SelectiveTypeCheckerExactnessContract {
     }
 
     @Test
-    fun `correctness replay preserves early field denial before a later type denial`() {
-        val consumerEntered = CompletableDeferred<Unit>()
+    fun `consumer and correctness replay see the combined denial when the field check finishes first`() {
+        val fieldCheckerEntered = CompletableDeferred<Unit>()
         val fieldDenial = TypeExactnessDenial()
         val typeDenial = TypeExactnessDenial()
         val worldFixture =
@@ -472,14 +472,13 @@ interface SelectiveTypeCheckerExactnessContract {
                 fieldResolvers = { schema ->
                     mapOf(
                         schema.loweredSchema.requireObjectField("Query", "item") to fieldResolverOf(schema.loweredSchema.emptyFragmentOf("Query")) { _, _ ->
-                            consumerEntered.await()
+                            fieldCheckerEntered.await()
                             schema.loweredSchema.objectOf("Item") {
                                 "value" setTo 1
                                 "policy" setTo 7
                             }
                         },
                         schema.loweredSchema.requireObjectField("Query", "consume") to fieldResolverOf(schema.fragmentFrom("fragment Input on Query { alias: item { value } }")) { input, _ ->
-                            consumerEntered.complete(Unit)
                             val error = input.outputValue("alias") as EngineErrorData
                             when (error.cause) {
                                 fieldDenial.error -> 1
@@ -491,7 +490,12 @@ interface SelectiveTypeCheckerExactnessContract {
                 },
                 fieldCheckers = { schema ->
                     val item = schema.loweredSchema.requireObjectField("Query", "item")
-                    mapOf(item to FieldCheckerResolver.of(item, schema.loweredSchema.requireQueryTypeDef()) { _, _, _ -> fieldDenial })
+                    mapOf(
+                        item to FieldCheckerResolver.of(item, schema.loweredSchema.requireQueryTypeDef()) { _, _, _ ->
+                            fieldCheckerEntered.complete(Unit)
+                            fieldDenial
+                        }
+                    )
                 },
                 typeCheckers = { schema ->
                     val item = schema.loweredSchema.requireType("Item") as ViaductSchema.Object
@@ -506,8 +510,100 @@ interface SelectiveTypeCheckerExactnessContract {
         val world = worldFixture.assumptions
         val run = resolveTypeExactness(worldFixture, "{ consume }")
         val itemKey = world.t4Key("Query", "item")
-        assertEquals(1, run.result.getCell(world.t4Key("Query", "consume")).value.get())
+        assertEquals(2, run.result.getCell(world.t4Key("Query", "consume")).value.get())
         run.validate(listOf(run.field(listOf(itemKey)), run.type("Item", listOf(itemKey))))
+    }
+
+    @Test
+    fun `correctness replay accepts a combined denial that is a new exception on every read`() {
+        val worldFixture =
+            TestWorld.fromSDL(
+                schemaSDL = "type Query { item: Item! items: [Item!]! consume: Int! } type Item { value: Int! }",
+                fieldResolvers = { schema ->
+                    val item = { schema.loweredSchema.objectOf("Item") { "value" setTo 1 } }
+                    mapOf(
+                        schema.loweredSchema.requireObjectField("Query", "item") to fieldResolverOf(schema.loweredSchema.emptyFragmentOf("Query")) { _, _ -> item() },
+                        schema.loweredSchema.requireObjectField("Query", "items") to fieldResolverOf(schema.loweredSchema.emptyFragmentOf("Query")) { _, _ -> listOf(item()) },
+                        schema.loweredSchema.requireObjectField("Query", "consume") to
+                            fieldResolverOf(schema.fragmentFrom("fragment Input on Query { alias: item { value } items { value } }")) { input, _ ->
+                                val denials = listOf(input.outputValue("alias"), (input.outputValue("items") as List<*>).single())
+                                denials.count { it is EngineErrorData }
+                            },
+                    )
+                },
+                fieldCheckers = { schema ->
+                    val item = schema.loweredSchema.requireObjectField("Query", "item")
+                    mapOf(item to FieldCheckerResolver.of(item, schema.loweredSchema.requireQueryTypeDef()) { _, _, _ -> TypeExactnessDenial() })
+                },
+                typeCheckers = { schema ->
+                    val item = schema.loweredSchema.requireType("Item") as ViaductSchema.Object
+                    mapOf(item to TypeCheckerResolver.of(item, schema.loweredSchema.requireQueryTypeDef()) { _, _ -> FreshlyCombinedDenial() })
+                },
+            )
+        val world = worldFixture.assumptions
+        val run = resolveTypeExactness(worldFixture, "{ consume }")
+        val itemKey = world.t4Key("Query", "item")
+        assertEquals(2, run.result.getCell(world.t4Key("Query", "consume")).value.get())
+        run.validate(
+            listOf(
+                run.field(listOf(itemKey)),
+                run.type("Item", listOf(itemKey)),
+                run.type("Item", listOf(world.t4Key("Query", "items"), ListEngineResult.Index.of(0))),
+            ),
+        )
+    }
+
+    @Test
+    fun `field denial reaches its consumer before the value when no type check can apply`() {
+        listOf("scalar", "items { value }", "plain { value }", "plainInterface { value }").forEach { selection ->
+            val fieldName = selection.substringBefore(" ")
+            val consumerEntered = CompletableDeferred<Unit>()
+            val denial = TypeExactnessDenial()
+            val worldFixture =
+                TestWorld.fromSDL(
+                    schemaSDL = """
+                    type Query { scalar: Int! items: [Item!]! plain: Plain! plainInterface: PlainInterface! consume: Int! }
+                    interface PlainInterface { value: Int! }
+                    type Plain implements PlainInterface { value: Int! }
+                    type Item { value: Int! }
+                    """.trimIndent(),
+                    fieldResolvers = { schema ->
+                        fun source(
+                            name: String,
+                            value: () -> Any
+                        ) = schema.loweredSchema.requireObjectField("Query", name) to
+                            fieldResolverOf(schema.loweredSchema.emptyFragmentOf("Query")) { _, _ ->
+                                // Waits for the consumer, so the test hangs if the consumer waits for this value.
+                                if (name == fieldName) consumerEntered.await()
+                                value()
+                            }
+                        val plain = { schema.loweredSchema.objectOf("Plain") { "value" setTo 1 } }
+                        mapOf(
+                            source("scalar") { 1 },
+                            source("items") { listOf(schema.loweredSchema.objectOf("Item") { "value" setTo 1 }) },
+                            source("plain", plain),
+                            source("plainInterface", plain),
+                            schema.loweredSchema.requireObjectField("Query", "consume") to
+                                fieldResolverOf(schema.fragmentFrom("fragment Input on Query { alias: $selection }")) { input, _ ->
+                                    consumerEntered.complete(Unit)
+                                    if ((input.outputValue("alias") as EngineErrorData).cause === denial.error) 1 else 2
+                                },
+                        )
+                    },
+                    fieldCheckers = { schema ->
+                        val field = schema.loweredSchema.requireObjectField("Query", fieldName)
+                        mapOf(field to FieldCheckerResolver.of(field, schema.loweredSchema.requireQueryTypeDef()) { _, _, _ -> denial })
+                    },
+                    typeCheckers = { schema ->
+                        val item = schema.loweredSchema.requireType("Item") as ViaductSchema.Object
+                        mapOf(item to TypeCheckerResolver.of(item, schema.loweredSchema.requireQueryTypeDef()) { _, _ -> CheckerResult.Success })
+                    },
+                )
+
+            val run = resolveTypeExactness(worldFixture, "{ consume }")
+
+            assertEquals(1, run.result.getCell(worldFixture.assumptions.t4Key("Query", "consume")).value.get(), fieldName)
+        }
     }
 
     private fun resolveTypeExactness(
@@ -599,4 +695,12 @@ private class TypeExactnessDenial : CheckerResult.Error {
     override fun isErrorForResolver(ctx: CheckerResultContext): Boolean = true
 
     override fun combine(fieldResult: CheckerResult.Error): CheckerResult.Error = this
+}
+
+private class FreshlyCombinedDenial : CheckerResult.Error {
+    override val error = IllegalStateException("type denied")
+
+    override fun isErrorForResolver(ctx: CheckerResultContext): Boolean = true
+
+    override fun combine(fieldResult: CheckerResult.Error): CheckerResult.Error = FreshlyCombinedDenial()
 }

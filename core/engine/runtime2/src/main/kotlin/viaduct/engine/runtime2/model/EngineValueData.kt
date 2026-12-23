@@ -124,6 +124,9 @@ sealed interface EngineErrorData {
     /** The executor failure represented by this error, when one crossed the adapter boundary. */
     val cause: Throwable?
 
+    /** Whether a checked read created this error to deny access. */
+    val isAccessDenial: Boolean
+
     companion object {
         /** Creates an output error with no metadata. */
         fun of(): EngineErrorData = EngineErrorDataImpl(null)
@@ -135,8 +138,17 @@ sealed interface EngineErrorData {
 
 private class EngineErrorDataImpl(
     override val cause: Throwable?,
-) : EngineErrorData {
-    val reported = AtomicBoolean()
+    override val isAccessDenial: Boolean = false,
+    val reported: AtomicBoolean = AtomicBoolean(),
+) : EngineErrorData
+
+/**
+ * Creates the error for a checked read that [cause] denies. If [cause] is a read failure, the denial
+ * keeps the stored error's cause and shares its report claim, so that failure is still reported once.
+ */
+internal fun accessDenialOf(cause: Throwable): EngineErrorData {
+    val readError = (cause as? EngineErrorDataReadException)?.errorData as EngineErrorDataImpl? ?: return EngineErrorDataImpl(cause, isAccessDenial = true)
+    return EngineErrorDataImpl(readError.cause, isAccessDenial = true, reported = readError.reported)
 }
 
 internal fun EngineErrorData.claimReport(): Boolean = (this as EngineErrorDataImpl).reported.compareAndSet(false, true)

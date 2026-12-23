@@ -22,24 +22,28 @@ data object EngineResultIsPending
  * The field result belongs to this cell; when its completed raw value is an object, the type result
  * belongs to that [ObjectEngineResult]. When both results
  * exist, the type result combines with the field result through the production [CheckerResult]
- * contract. A completed applicable field error can short-circuit an unfinished raw value. Access
- * failures are represented as [ErrorEngineResult] so downstream materializers handle raw and
- * access-check failures uniformly.
+ * contract, and the consumer decides on the combined result. An applicable field error therefore
+ * waits for the value and its type result unless [isFieldCheckerFinal] says that no type result can
+ * combine with it. Then the denial returns without reading the value, so the outcome never depends
+ * on which slot completes first. The caller supplies [isFieldCheckerFinal] from the resolver registry
+ * for a field's cell. It is false for a list element, which has no field checker. Access failures
+ * are represented as [ErrorEngineResult] so downstream materializers handle raw and access-check
+ * failures uniformly.
  */
-fun EngineResultCell.materializeCheckedValue(isErrorForConsumer: (CheckerResult.Error) -> Boolean): EngineResultMaterializationAttempt {
+fun EngineResultCell.materializeCheckedValue(
+    isFieldCheckerFinal: Boolean,
+    isErrorForConsumer: (CheckerResult.Error) -> Boolean,
+): EngineResultMaterializationAttempt {
     val fieldPromise = fieldCheckerResult
     if (!fieldPromise.isCompleted) return EngineResultIsPending
 
     val fieldResult = fieldPromise.get()
-    val valuePromise = value
-    if (!valuePromise.isCompleted) {
+    if (isFieldCheckerFinal) {
         val fieldError = fieldResult?.asError
-        return if (fieldError != null && isErrorForConsumer(fieldError)) {
-            ErrorEngineResult.of(EngineErrorData.of(fieldError.error).also { it.claimReport() })
-        } else {
-            EngineResultIsPending
-        }
+        if (fieldError != null && isErrorForConsumer(fieldError)) return fieldError.toErrorEngineResult()
     }
+    val valuePromise = value
+    if (!valuePromise.isCompleted) return EngineResultIsPending
 
     val value = valuePromise.get()
     val typePromise = (value as? ObjectEngineResult)?.typeCheckerResult
@@ -52,31 +56,35 @@ fun EngineResultCell.materializeCheckedValue(isErrorForConsumer: (CheckerResult.
             else -> typeResult.combine(fieldResult)
         }
     val error = combinedResult?.asError
-    if (error != null && isErrorForConsumer(error)) {
-        return ErrorEngineResult.of(EngineErrorData.of(error.error).also { it.claimReport() })
-    }
+    if (error != null && isErrorForConsumer(error)) return error.toErrorEngineResult()
 
     return value
 }
 
+/** The checker already reported this error, so the denial claims its report. */
+private fun CheckerResult.Error.toErrorEngineResult(): ErrorEngineResult = ErrorEngineResult.of(accessDenialOf(error).also { it.claimReport() })
+
 /**
  * Awaits and returns this cell's checked value.
  *
- * The field-checker slot is awaited before the value slot so an applicable field denial can
- * return without waiting for an unfinished raw value. Once a raw object is available, its
- * type-checker promise is also awaited before the value is returned.
+ * The field-checker slot is awaited before the value slot so a final field denial can return
+ * without waiting for an unfinished raw value. Any other result waits for the raw value and, when
+ * that value is an object, for its type-checker promise.
  */
-suspend fun EngineResultCell.awaitCheckedValue(isErrorForConsumer: (CheckerResult.Error) -> Boolean): EngineResult? {
+suspend fun EngineResultCell.awaitCheckedValue(
+    isFieldCheckerFinal: Boolean,
+    isErrorForConsumer: (CheckerResult.Error) -> Boolean,
+): EngineResult? {
     fieldCheckerResult.awaitPreservingTerminalFailure()
 
-    val attempt = materializeCheckedValue(isErrorForConsumer)
+    val attempt = materializeCheckedValue(isFieldCheckerFinal, isErrorForConsumer)
     if (attempt !== EngineResultIsPending) return attempt
 
     val value = value.awaitPreservingTerminalFailure()
     if (value is ObjectEngineResult) {
         value.typeCheckerResult.awaitPreservingTerminalFailure()
     }
-    val completed = materializeCheckedValue(isErrorForConsumer)
+    val completed = materializeCheckedValue(isFieldCheckerFinal, isErrorForConsumer)
     check(completed !== EngineResultIsPending) {
         "Completed checked-value slots produced a pending materialization attempt"
     }

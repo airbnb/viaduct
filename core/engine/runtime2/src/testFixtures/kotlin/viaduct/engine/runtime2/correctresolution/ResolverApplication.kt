@@ -10,6 +10,7 @@ import viaduct.engine.runtime2.model.Arguments
 import viaduct.engine.runtime2.model.EngineErrorData
 import viaduct.engine.runtime2.model.EngineResult
 import viaduct.engine.runtime2.model.ListEngineResult
+import viaduct.engine.runtime2.model.MaterializeSelectionForest
 import viaduct.engine.runtime2.model.NodeReferenceIdentity
 import viaduct.engine.runtime2.model.ObjectEngineResult
 import viaduct.engine.runtime2.model.ObjectSelectionForest
@@ -34,6 +35,7 @@ import viaduct.engine.runtime2.model.registry.VariableInstanceDefinition
 import viaduct.engine.runtime2.model.requireQueryTypeDef
 import viaduct.engine.runtime2.model.schemaType
 import viaduct.engine.runtime2.model.selectionForestOf
+import viaduct.engine.runtime2.resolution.framework.CycleTask
 import viaduct.engine.runtime2.resolution.framework.RootFieldReferenceInvocationObservation
 import viaduct.engine.runtime2.resolution.framework.SharedOperationContext
 import viaduct.engine.runtime2.resolution.framework.fieldResolverCycleTask
@@ -428,17 +430,14 @@ private class ResolverReplayLogic(
             ) {
                 return@getOrPut null
             }
-            val input: EngineObjectData.Sync =
-                runBlocking {
-                    materializeResult(
-                        operation = operation,
-                        selections =
-                            resolver.declaredDependencies.instantiateObjectMaterializationSelections(
-                                objectFragment.resolverOccurrenceId,
-                            ),
-                        reader = resolverApplicationCache.root.fieldResolverCycleTask(coordinate),
-                    )
-                }
+            val input =
+                reconstructInput(
+                    selections =
+                        resolver.declaredDependencies.instantiateObjectMaterializationSelections(
+                            objectFragment.resolverOccurrenceId,
+                        ),
+                    reader = resolverApplicationCache.root.fieldResolverCycleTask(coordinate),
+                )
             val resolverArguments =
                 Arguments.Resolved.of(
                     field = key.field,
@@ -448,7 +447,7 @@ private class ResolverReplayLogic(
             val queryFragment = fragments.queryFragment
             val queryValue =
                 if (queryFragment.constructionSelections.isEmpty()) {
-                    engineObjectDataOf(operation.world.schema.requireQueryTypeDef())
+                    ReconstructedResolverInput(engineObjectDataOf(operation.world.schema.requireQueryTypeDef()))
                 } else {
                     val queryResult =
                         (operation.resolutionObserver as? CorrectnessResolverObserver)
@@ -467,22 +466,16 @@ private class ResolverReplayLogic(
                     ) {
                         return@getOrPut null
                     }
-                    runBlocking {
-                        queryResult.materializeResult(
-                            operation = operation,
-                            selections =
-                                resolver.declaredDependencies.instantiateQueryMaterializationSelections(
-                                    queryFragment.resolverOccurrenceId,
-                                ),
-                            reader = resolverApplicationCache.root.fieldResolverCycleTask(coordinate),
-                        )
-                    }
+                    queryResult.reconstructInput(
+                        selections =
+                            resolver.declaredDependencies.instantiateQueryMaterializationSelections(
+                                queryFragment.resolverOccurrenceId,
+                            ),
+                        reader = resolverApplicationCache.root.fieldResolverCycleTask(coordinate),
+                    )
                 }
             val replayInputs = operation.resolverInputsForReplay(
                 occurrenceId = resolverOccurrenceId,
-                objectResult = this,
-                objectSelections = resolver.declaredDependencies.instantiateObjectMaterializationSelections(resolverOccurrenceId),
-                querySelections = resolver.declaredDependencies.instantiateQueryMaterializationSelections(resolverOccurrenceId),
                 expectedObjectValue = input,
                 expectedQueryValue = queryValue,
             ) ?: return@getOrPut null
@@ -498,6 +491,14 @@ private class ResolverReplayLogic(
                 },
             )
         }
+
+    private fun ObjectEngineResult.reconstructInput(
+        selections: MaterializeSelectionForest,
+        reader: CycleTask,
+    ): ReconstructedResolverInput {
+        fun project(checked: Boolean) = runBlocking { materializeResult(operation, selections, reader, checked = checked) }
+        return ReconstructedResolverInput(project(checked = true)) { project(checked = false) }
+    }
 
     private fun VariableInstanceDefinition.hasProviderError(): Boolean =
         operation.variableBindings.isBound(requireNotNull(variable.instanceId)) &&
@@ -609,7 +610,7 @@ private class ResolverReplayLogic(
         if (!fragments.objectFragment.constructionSelections.isEmpty()) {
             return null
         }
-        val input = engineObjectDataOf(invocationKey.field.containingDef)
+        val input = ReconstructedResolverInput(engineObjectDataOf(invocationKey.field.containingDef))
         val resolverArguments =
             Arguments.Resolved.of(
                 field = invocationKey.field,
@@ -639,7 +640,7 @@ private class ResolverReplayLogic(
         val queryFragment = fragments.queryFragment
         val queryValue =
             if (queryFragment.constructionSelections.isEmpty()) {
-                engineObjectDataOf(operation.world.schema.requireQueryTypeDef())
+                ReconstructedResolverInput(engineObjectDataOf(operation.world.schema.requireQueryTypeDef()))
             } else {
                 val queryResult =
                     (operation.resolutionObserver as? CorrectnessResolverObserver)
@@ -659,22 +660,16 @@ private class ResolverReplayLogic(
                 ) {
                     return null
                 }
-                runBlocking {
-                    queryResult.materializeResult(
-                        operation = operation,
-                        selections =
-                            resolver.declaredDependencies.instantiateQueryMaterializationSelections(
-                                queryFragment.resolverOccurrenceId,
-                            ),
-                        reader = invocationRoot.fieldResolverCycleTask(invocationPath),
-                    )
-                }
+                queryResult.reconstructInput(
+                    selections =
+                        resolver.declaredDependencies.instantiateQueryMaterializationSelections(
+                            queryFragment.resolverOccurrenceId,
+                        ),
+                    reader = invocationRoot.fieldResolverCycleTask(invocationPath),
+                )
             }
         val replayInputs = operation.resolverInputsForReplay(
             occurrenceId = resolverOccurrenceId,
-            objectResult = null,
-            objectSelections = resolver.declaredDependencies.instantiateObjectMaterializationSelections(resolverOccurrenceId),
-            querySelections = resolver.declaredDependencies.instantiateQueryMaterializationSelections(resolverOccurrenceId),
             expectedObjectValue = input,
             expectedQueryValue = queryValue,
         ) ?: return null

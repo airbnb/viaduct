@@ -98,6 +98,7 @@ private class MaterializationLogic(
                 cell.materializeValueForConsumer(
                     fieldDirectives = selection.fieldDirectives,
                     reader = reader,
+                    isFieldCheckerFinal = operation.world.resolverRegistry.isFieldCheckerFinal(storedKey.field),
                 )
             val selectedValue =
                 if (value is ErrorEngineResult) {
@@ -169,6 +170,7 @@ private class MaterializationLogic(
                 cell.materializeValueForConsumer(
                     fieldDirectives = fieldDirectives,
                     reader = reader,
+                    isFieldCheckerFinal = false,
                 )
             materialized +=
                 if (value is ErrorEngineResult) {
@@ -189,12 +191,14 @@ private class MaterializationLogic(
     private suspend fun EngineResultCell.materializeValueForConsumer(
         fieldDirectives: FieldDirectives?,
         reader: CycleTask,
+        isFieldCheckerFinal: Boolean,
     ): EngineResult? =
         if (checked) {
             materializeCheckedValueForResolver(
                 fieldDirectives = fieldDirectives,
                 reader = reader,
                 cycleChecker = cycleChecker,
+                isFieldCheckerFinal = isFieldCheckerFinal,
             )
         } else {
             cycleChecker.cycleCheck(reader, this, CycleSlotKind.VALUE)
@@ -207,30 +211,26 @@ internal suspend fun EngineResultCell.materializeCheckedValueForResolver(
     fieldDirectives: FieldDirectives?,
     reader: CycleTask,
     cycleChecker: CycleCheckState,
+    isFieldCheckerFinal: Boolean,
 ): EngineResult? {
     cycleChecker.cycleCheck(reader, this, CycleSlotKind.FIELD_CHECKER)
     fieldCheckerResult.await()
 
-    suspend fun awaitTypeChecker(value: EngineResult?) {
+    fun materialize() =
+        materializeCheckedValue(isFieldCheckerFinal) { error ->
+            error.isErrorForResolver(CheckerResultContext(fieldDirectives))
+        }
+
+    cycleChecker.cycleCheck(reader, this, CycleSlotKind.VALUE)
+    // Only a final field denial can return before the value and its type check are read.
+    var attempt = if (isFieldCheckerFinal) materialize() else EngineResultIsPending
+    if (attempt === EngineResultIsPending) {
+        val value = value.await()
         if (value is ObjectEngineResult) {
             cycleChecker.cycleCheck(reader, value, CycleSlotKind.TYPE_CHECKER)
             value.typeCheckerResult.await()
         }
-    }
-
-    cycleChecker.cycleCheck(reader, this, CycleSlotKind.VALUE)
-    val valuePromise = value
-    if (valuePromise.isCompleted) awaitTypeChecker(valuePromise.get())
-    var attempt =
-        materializeCheckedValue { error ->
-            error.isErrorForResolver(CheckerResultContext(fieldDirectives))
-        }
-    if (attempt === EngineResultIsPending) {
-        awaitTypeChecker(valuePromise.await())
-        attempt =
-            materializeCheckedValue { error ->
-                error.isErrorForResolver(CheckerResultContext(fieldDirectives))
-            }
+        attempt = materialize()
     }
     check(attempt !== EngineResultIsPending) {
         "Completed resolver-input slots produced a pending materialization attempt"

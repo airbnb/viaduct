@@ -34,8 +34,8 @@ import viaduct.graphql.schema.ViaductSchema
  * install them, then await values and argument bindings without rekeying the cells. [reader]
  * identifies the consuming resolver; [resultPath] identifies the selected object's occurrence.
  * The caller independently supplies [cycleChecker] for the reads. Claimed field- and type-checker
- * slots are awaited, combined, and enforced before the raw value is awaited; unclaimed slots
- * default open, and an applicable denial short-circuits the raw read.
+ * slots are awaited, combined, and enforced before a value is returned; unclaimed slots default
+ * open. A field denial returns before the raw value only when no type result can combine with it.
  *
  * A nested `ctx.query` call is distinct from a resolver's declared Query fragment: its result
  * uses [viaduct.engine.runtime2.resolution.framework.materializeResult]. Correctness replay also uses that shared API to
@@ -87,6 +87,7 @@ private class ResolverInputMaterializationLogic(
                 cell.materializeValueForConsumer(
                     fieldDirectives = selection.fieldDirectives,
                     reader = reader,
+                    isFieldCheckerFinal = operation.world.resolverRegistry.isFieldCheckerFinal(storedKey.field),
                 )
             val selectedValue: EngineOutputData? =
                 if (checkedValue is ErrorEngineResult) {
@@ -142,6 +143,7 @@ private class ResolverInputMaterializationLogic(
                             cell.materializeValueForConsumer(
                                 fieldDirectives = fieldDirectives,
                                 reader = reader,
+                                isFieldCheckerFinal = false,
                             )
                         if (checkedValue is ErrorEngineResult) {
                             checkedValue.errorData
@@ -163,9 +165,10 @@ private class ResolverInputMaterializationLogic(
     private suspend fun viaduct.engine.runtime2.model.EngineResultCell.materializeValueForConsumer(
         fieldDirectives: FieldDirectives?,
         reader: CycleTask,
+        isFieldCheckerFinal: Boolean,
     ): EngineResult? =
         if (checked) {
-            materializeCheckedValueForResolver(fieldDirectives, reader, cycleChecker)
+            materializeCheckedValueForResolver(fieldDirectives, reader, cycleChecker, isFieldCheckerFinal)
         } else {
             cycleChecker.cycleCheck(reader, this, CycleSlotKind.VALUE)
             value.await()

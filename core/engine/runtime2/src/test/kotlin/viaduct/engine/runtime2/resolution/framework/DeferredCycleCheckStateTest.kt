@@ -79,7 +79,7 @@ class DeferredCycleCheckStateTest {
     }
 
     @Test
-    fun `denial can release a recorded dependency and allow a historical cycle to finish`(): Unit =
+    fun `final denial can release a recorded dependency and allow a historical cycle to finish`(): Unit =
         runTest {
             val fixture = Fixture()
             val first = fixture.node(0)
@@ -95,9 +95,9 @@ class DeferredCycleCheckStateTest {
                 override fun combine(fieldResult: CheckerResult.Error): CheckerResult.Error = this
             }
             second.cell.fieldCheckerResult.complete(denial)
-            assertIs<ErrorEngineResult>(second.cell.materializeCheckedValueForResolver(null, first.task, fixture.checker))
+            assertIs<ErrorEngineResult>(second.cell.materializeCheckedValueForResolver(null, first.task, fixture.checker, isFieldCheckerFinal = true))
             first.cell.value.complete(1)
-            assertEquals(1, first.cell.materializeCheckedValueForResolver(null, second.task, fixture.checker))
+            assertEquals(1, first.cell.materializeCheckedValueForResolver(null, second.task, fixture.checker, isFieldCheckerFinal = true))
             second.cell.value.complete(2)
             assertTrue(first.cell.value.isCompleted && second.cell.value.isCompleted)
             assertEquals(3, checkNotNull(fixture.checker.findCycle()).size)

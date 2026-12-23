@@ -2,22 +2,13 @@
 
 package viaduct.engine.runtime2.correctresolution
 
-import viaduct.engine.api.CheckerResultContext
 import viaduct.engine.api.EngineObjectData
-import viaduct.engine.api.FieldDirectives
 import viaduct.engine.runtime2.model.EngineErrorData
-import viaduct.engine.runtime2.model.EngineResultCell
-import viaduct.engine.runtime2.model.ListEngineResult
-import viaduct.engine.runtime2.model.MaterializeSelectionForest
-import viaduct.engine.runtime2.model.ObjectEngineResult
 import viaduct.engine.runtime2.model.ResolverOccurrenceId
 import viaduct.engine.runtime2.model.ResolverOutputData
-import viaduct.engine.runtime2.model.materializeSelectionForestOf
 import viaduct.engine.runtime2.model.outputValue
 import viaduct.engine.runtime2.model.schemaType
 import viaduct.engine.runtime2.resolution.framework.SharedOperationContext
-import viaduct.engine.runtime2.resolution.framework.findStoredKey
-import viaduct.engine.runtime2.resolution.framework.isIncluded
 
 class ResolverReplayInputs(
     val objectValue: EngineObjectData.Sync,
@@ -25,33 +16,39 @@ class ResolverReplayInputs(
 )
 
 /**
+ * One resolver input reconstructed from the completed result. [checked] is the value that the resolver
+ * should have seen. [raw] is the same projection without access checks, and tells a denial apart from
+ * an error that the selected cell itself holds.
+ */
+class ReconstructedResolverInput(
+    val checked: EngineObjectData.Sync,
+    reconstructRaw: () -> EngineObjectData.Sync = { checked },
+) {
+    val raw: EngineObjectData.Sync by lazy(reconstructRaw)
+}
+
+/**
  * Validates observed projections against completed results before using them for relation replay.
- * A field denial may have short-circuited an unfinished object before its type result existed.
- * Completed slots alone cannot recover which allowed denial the consumer saw. Accept only the
- * exact applicable field error at that selection as an alternative to the final combined value;
- * this is value conformance, not a claim about the read's timing.
+ * A checked read does not depend on the order in which slots complete, so every observed input must
+ * make the reconstructed grant or denial at each selection. A grant must also have the reconstructed
+ * value. Two denials agree even when their exceptions differ, because `combine` may create a new
+ * exception on every read. A denial never agrees with the cell's own error, even when both have the
+ * same cause. The returned inputs are the observed ones, so the replayed resolver sees the exceptions
+ * that the original one saw.
  */
 fun SharedOperationContext<*>.resolverInputsForReplay(
     occurrenceId: ResolverOccurrenceId,
-    objectResult: ObjectEngineResult?,
-    objectSelections: MaterializeSelectionForest,
-    querySelections: MaterializeSelectionForest,
-    expectedObjectValue: EngineObjectData.Sync,
-    expectedQueryValue: EngineObjectData.Sync,
+    expectedObjectValue: ReconstructedResolverInput,
+    expectedQueryValue: ReconstructedResolverInput,
 ): ResolverReplayInputs? {
     val observer = resolutionObserver as? CorrectnessResolverObserver
     if (observer == null || !observer.hasResolverInvocations()) {
-        return ResolverReplayInputs(expectedObjectValue, expectedQueryValue)
+        return ResolverReplayInputs(expectedObjectValue.checked, expectedQueryValue.checked)
     }
     val invocations = observer.resolverInvocations(occurrenceId)
     val first = invocations.firstOrNull() ?: return null
-    val queryResult = observer.queryFragmentResults(occurrenceId).singleOrNull()
-    val validator = ResolverInputConformanceLogic(this)
     if (invocations.any { invocation ->
-            !validator.objectInputConforms(objectResult, objectSelections, invocation.input, expectedObjectValue) ||
-                !validator.objectInputConforms(queryResult, querySelections, invocation.queryValue, expectedQueryValue) ||
-                !invocation.input.sameMaterializedValueAs(first.input) ||
-                !invocation.queryValue.sameMaterializedValueAs(first.queryValue)
+            !invocation.input.agreesWith(expectedObjectValue) || !invocation.queryValue.agreesWith(expectedQueryValue)
         }
     ) {
         return null
@@ -59,57 +56,31 @@ fun SharedOperationContext<*>.resolverInputsForReplay(
     return ResolverReplayInputs(first.input, first.queryValue)
 }
 
-/** Checks alternative field-denial positions against their exact cells and consumption directives. */
-private class ResolverInputConformanceLogic(private val operation: SharedOperationContext<*>) {
-    fun objectInputConforms(
-        result: ObjectEngineResult?,
-        selections: MaterializeSelectionForest,
-        actual: EngineObjectData.Sync,
-        expected: EngineObjectData.Sync,
-    ): Boolean {
-        if (actual.sameMaterializedValueAs(expected)) return true
-        if (result == null || actual.schemaType != expected.schemaType || actual.schemaType != result.type) return false
-        if (actual.getSelections().toSet() != expected.getSelections().toSet()) return false
-        var included = materializeSelectionForestOf()
-        selections.forEach { if (it.inclusionCondition.isIncluded(operation)) included += materializeSelectionForestOf(it) }
-        return included.collect(result.type).byResponseKey().all { (responseKey, selection) ->
-            val key = result.findStoredKey(operation, selection.key) ?: return@all false
-            cellInputConforms(
-                result.getCell(key),
-                selection.subselections,
-                selection.fieldDirectives,
-                actual.outputValue(responseKey),
-                expected.outputValue(responseKey),
-            )
+private fun EngineObjectData.Sync.agreesWith(expected: ReconstructedResolverInput): Boolean = sameAccessAndValueAs(expected.checked, expected.raw)
+
+private fun ResolverOutputData?.sameAccessAndValueAs(
+    expected: ResolverOutputData?,
+    raw: ResolverOutputData?,
+): Boolean =
+    when {
+        this is EngineErrorData && expected is EngineErrorData -> {
+            val isDenial = isDenialOf(raw)
+            isDenial == expected.isDenialOf(raw) && (isDenial || sameMaterializedValueAs(expected))
         }
+        this is EngineObjectData.Sync && expected is EngineObjectData.Sync && raw is EngineObjectData.Sync ->
+            schemaType == expected.schemaType &&
+                getSelections().toSet() == expected.getSelections().toSet() &&
+                getSelections().all { outputValue(it).sameAccessAndValueAs(expected.outputValue(it), raw.outputValue(it)) }
+        this is List<*> && expected is List<*> && raw is List<*> ->
+            size == expected.size && indices.all { this[it].sameAccessAndValueAs(expected[it], raw[it]) }
+        else -> sameMaterializedValueAs(expected)
     }
 
-    private fun cellInputConforms(
-        cell: EngineResultCell,
-        selections: MaterializeSelectionForest,
-        fieldDirectives: FieldDirectives?,
-        actual: ResolverOutputData?,
-        expected: ResolverOutputData?,
-    ): Boolean {
-        if (actual.sameMaterializedValueAs(expected)) return true
-        val fieldError = cell.fieldCheckerResult.get()?.asError
-        if (actual is EngineErrorData && fieldError != null &&
-            actual.cause === fieldError.error && fieldError.isErrorForResolver(CheckerResultContext(fieldDirectives))
-        ) {
-            return true
-        }
-        val raw = cell.value.get()
-        return when {
-            raw is ObjectEngineResult && actual is EngineObjectData.Sync && expected is EngineObjectData.Sync ->
-                objectInputConforms(raw, selections, actual, expected)
-            raw is ListEngineResult && actual is List<*> && expected is List<*> ->
-                raw.size == actual.size && raw.size == expected.size && raw.indices.all { index ->
-                    cellInputConforms(raw[index], selections, fieldDirectives, actual[index], expected[index])
-                }
-            else -> false
-        }
-    }
-}
+/**
+ * A resolver that rethrows a denied read stores that denial as its own cell's raw error. Reading it
+ * there keeps the instance, and is not a denial of that cell.
+ */
+private fun EngineErrorData.isDenialOf(raw: ResolverOutputData?): Boolean = isAccessDenial && this !== raw
 
 internal fun EngineObjectData.Sync.sameMaterializedValueAs(other: EngineObjectData.Sync): Boolean {
     if (schemaType != other.schemaType) return false

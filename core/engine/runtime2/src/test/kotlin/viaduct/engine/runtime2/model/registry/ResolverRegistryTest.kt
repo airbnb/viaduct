@@ -369,6 +369,61 @@ class ResolverRegistryTest {
     }
 
     @Test
+    fun `a field check is final unless a type check can apply to the field's own object`() {
+        val world =
+            TestWorld.fromSDL(
+                schemaSDL =
+                    """
+                    type Query {
+                      scalar: Int!
+                      enum: Color
+                      plain: Plain
+                      checked: Checked
+                      requiredChecked: Checked!
+                      plainInterface: PlainInterface
+                      mixedInterface: MixedInterface
+                      plainUnion: PlainUnion
+                      mixedUnion: MixedUnion
+                      scalars: [Int]
+                      checkedList: [Checked!]!
+                      nestedCheckedList: [[Checked]]
+                      mixedList: [MixedInterface]
+                    }
+                    enum Color { RED }
+                    interface PlainInterface { value: Int }
+                    interface MixedInterface { value: Int }
+                    type Plain implements PlainInterface & MixedInterface { value: Int }
+                    type OtherPlain implements PlainInterface { value: Int }
+                    type Checked implements MixedInterface { value: Int }
+                    union PlainUnion = Plain | OtherPlain
+                    union MixedUnion = Plain | Checked
+                    """.trimIndent(),
+                typeCheckers = { schema ->
+                    val checked = schema.loweredSchema.requireType("Checked") as ViaductSchema.Object
+                    mapOf(checked to TypeCheckerResolver.of(checked, schema.loweredSchema.requireQueryTypeDef()) { _, _ -> CheckerResult.Success })
+                },
+            )
+        val expected =
+            mapOf(
+                "scalar" to true,
+                "enum" to true,
+                "plain" to true,
+                "checked" to false,
+                "requiredChecked" to false,
+                "plainInterface" to true,
+                "mixedInterface" to false,
+                "plainUnion" to true,
+                "mixedUnion" to false,
+                "scalars" to true,
+                "checkedList" to true,
+                "nestedCheckedList" to true,
+                "mixedList" to true,
+            )
+
+        assertEquals(expected, expected.mapValues { (name, _) -> world.resolverRegistry.isFieldCheckerFinal(world.schema.requireObjectField("Query", name)) })
+    }
+
+    @Test
     fun `stores type checkers by their canonical concrete object target`() {
         lateinit var suppliedChecker: TypeCheckerResolver
         val world =

@@ -122,6 +122,8 @@ class RegistrySuccessorDemandCacheTest {
             override val fixedSuccessorDemandCache = cache
 
             override fun typeChecker(type: ViaductSchema.Object) = if (type == item) checker else fixture.resolverRegistry.typeChecker(type)
+
+            override fun isFieldCheckerFinal(field: ViaductSchema.ObjectField) = false
         }
         cache.prepare(fixture.schema, registry, argumentSelectionFields = emptySet())
         val world = Assumptions.of(fixture.schema, registry)

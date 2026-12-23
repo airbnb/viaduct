@@ -14,8 +14,8 @@ import viaduct.engine.runtime2.resolution.framework.materializeResult
  * Delegates to [materializeResult]: selected cells and value promises must be installed, while
  * values and selection bindings may still be pending. The caller's [operation] and [cycleChecker]
  * are passed through unchanged. Claimed field- and type-checker slots are awaited, combined, and
- * enforced before the raw value is awaited; unclaimed slots default open, and an applicable denial
- * short-circuits the raw read.
+ * enforced before a value is returned; unclaimed slots default open. A field denial returns before
+ * the raw value only when no type result can combine with it.
  *
  * Resolution uses its distinct runtime input materializer to reserve symbolic cells and value
  * promises before their producers install them. Correctness replay, including replay of
