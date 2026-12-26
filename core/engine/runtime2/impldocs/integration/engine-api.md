@@ -105,7 +105,7 @@ Non-batching executors and remote node executors use fresh immediate loaders wit
 
 `additionalContextForResolver` is reserved exclusively for Airbnb internal API compatibility. Code unrelated to that compatibility layer must neither populate nor consume it; other resolvers must use their declared inputs and execution context. The engine preserves and forwards this opaque context separately from GraphQL fields. `NodeResolverContext` is an Airbnb-only carrier for its retained payload and authoritative node identity.
 
-An integration registry can opt grounded argument-bearing fields into fixed successor demand with `preservesArgumentSelections` when a producer needs those selections as fetch metadata. Their values still require field resolvers and cannot be supplied as passive EOD fields. The Airbnb adapter retains already loaded delegated node responses within one GraphQL execution and reuses them only for query operations when every requested field and argument variant is present.
+An integration registry can opt grounded argument-bearing fields into fixed successor demand with `preservesArgumentSelections` when a producer needs those selections as fetch metadata. Their values still require field resolvers and cannot be supplied as passive EOD fields. [Classic delegation and argument-bearing fields](#classic-delegation-and-argument-bearing-fields) explains why Classic needs this. The Airbnb adapter retains already loaded delegated node responses within one GraphQL execution and reuses them only for query operations when every requested field and argument variant is present.
 
 [The FER EOD contract](../architecture/model.md#fer-contract-for-engineobjectdata) defines immutable stores of materialized values, synchronous reads, absence, public erroneous-field exceptions, raw error-marker reads, and composition through behavioral subtypes. This is the intended migration contract; the shared Engine API still exposes asynchronous getters, and Runtime2's `outputValue` is currently a helper rather than a shared interface operation. Public Runtime2 reads still use `EngineErrorDataReadException` pending the transition to `ErroneousFieldException` and a settled causal-information contract.
 
@@ -114,6 +114,35 @@ An integration registry can opt grounded argument-bearing fields into fixed succ
 Runtime2 accepts any Sync EOD implementation as resolver output when it exposes materialized, recursively compliant values. Tenant resolver EODs must contain no field-error markers, either `EngineErrorData` or exceptions, including within lists and nested objects; getters must not throw to model field errors. Runtime2's `outputValue` helper uses a direct raw read for Runtime2-owned objects and `get` for all other Sync objects, without catching or translating getter exceptions. The external `get` path needs no erroneous-field handling because those values are error-free. Tenant `toBuilder()` overlays are supported when their delegates obey this output contract; present nulls mask the base. Runtime2-owned raw reads remain useful for internal error-bearing data and algorithmic validation, and preserve a path to future fine-grained tenant error reporting.
 
 Configured resolver instrumentation currently uses `InstrumentedEngineObjectData.Sync` around object and Query inputs and nested-selection results. That compatibility behavior extends EOD reads and needs an observability replacement outside EODs. It is separate from `RequestLifetimeInstrumentation`'s GraphQL request-lifetime management and from Resolution's explicit observer events. The synchronous value contract does not permit hidden instrumentation callbacks as a permanent EOD feature.
+
+#### Classic delegation and argument-bearing fields
+
+An object can hold a different value of an argument-bearing field for each set of arguments, but resolver output is keyed by field name alone. Engine2 therefore expects every argument-bearing field to have its own resolver, and the parent's output must not supply the field's value.
+
+Classic delegation fetches such a field with its parent. One request to the service that owns a node can load all of the node's delegated fields, including those with arguments. The field resolver that the interop layer registers with Engine2 reads the value from that response, so the parent's request must have selected the field with the same arguments.
+
+`preservesArgumentSelections` covers this need for resolvers' required selection sets (RSSs). When Engine2 computes what to request from a parent, it normally drops argument-bearing selections that come from the RSSs of downstream resolvers. With the option on, it keeps those whose arguments are already bound, such as literals. The kept selection is fetch metadata: it tells the parent's producer what to load. The field's own resolver still supplies the value.
+
+A variable in an RSS can bind too late for this. Engine2 requests the node before it binds the variables of the resolvers that run on the node, even variables copied from a resolver's own arguments. The selection has no bound arguments at that point, so the option cannot keep it and the initial load leaves it out.
+
+For example, suppose `echo` is delegated and returns its argument, and the resolver for `echoSummary` requires `echo(value: $value)`, with `$value` taken from its own argument:
+
+```graphql
+{
+  node(id: "1") {
+    ... on Item {
+      echo(value: "client")
+      echoSummary(value: "resolver")
+    }
+  }
+}
+```
+
+The initial load requests only `echo(value: "client")`. `echoSummary` needs `echo(value: "resolver")`, which is not in the response. Classic looks the field up by name, so reading the loaded node would return `"client"`.
+
+The interop layer prevents this by comparing the field and its bound arguments with the selections requested for the node, ignoring selections excluded by `@skip` or `@include`. If there is no match, it gives Classic a fresh proxy for the same node and a selection of only the missing field with its bound arguments. The fresh proxy holds no loaded response, so Classic must load the field and cannot return another argument variant. The node's other fields are not requested again. Here `echo` returns `"client"` and `echoSummary` returns `"resolver"`.
+
+A reload can add one service request for each missing argument variant. Nodes that need the same variant can share a request. The reload covers only fields that come from the same service as the node and have no Classic directive that runs in Viaduct. The comparison ignores subfields, so a requested selection with the same arguments but fewer subfields does not trigger a reload.
 
 ### Required-Selection Variables
 
