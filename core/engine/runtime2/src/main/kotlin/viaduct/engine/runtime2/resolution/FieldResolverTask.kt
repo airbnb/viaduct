@@ -25,6 +25,8 @@ import viaduct.engine.runtime2.model.VariableBinding
 import viaduct.engine.runtime2.model.engineObjectDataOf
 import viaduct.engine.runtime2.model.guardedBy
 import viaduct.engine.runtime2.model.hasOutputValue
+import viaduct.engine.runtime2.model.nodeReferenceIdentityOrNull
+import viaduct.engine.runtime2.model.outputType
 import viaduct.engine.runtime2.model.outputValue
 import viaduct.engine.runtime2.model.registry.FieldResolverDependencies
 import viaduct.engine.runtime2.model.registry.InteropAncestor
@@ -47,6 +49,7 @@ import viaduct.engine.runtime2.resolution.framework.fieldResolverCycleTask
 import viaduct.engine.runtime2.resolution.framework.materializeResult
 import viaduct.engine.runtime2.resolution.framework.tryPublication
 import viaduct.errors.isJvmSignal
+import viaduct.graphql.schema.isNode
 
 /**
  * One field or list-element value publication: its operation, containing object occurrence,
@@ -133,6 +136,35 @@ internal class FieldResolverTask(
     override suspend fun interopAncestors(): List<InteropAncestor> = publication.oerOccurrence.interopAncestors(publication.operation)
 
     private val resolutionLogic = FieldResolutionLogic(this)
+
+    override val producingResolvers: Sequence<Pair<String, String?>>
+        get() = sequence {
+            // A reference target runs in the task of the field whose resolver returned the reference.
+            if (resolutionLogic.currentInvocation !== publication.sourceOccurrence) {
+                if (hasUnknownProducer) return@sequence
+                sourceResolver?.let { yield(it) }
+            }
+            for (producer in generateSequence(creator) { it.creator }.filterIsInstance<FieldResolverTask>()) {
+                if (producer.hasUnknownProducer) return@sequence
+                producer.nodeResolver?.let { yield(it) }
+                producer.sourceResolver?.let { yield(it) }
+            }
+        }
+
+    /** Null when an enclosing resolver supplied this field's value or reference. */
+    private val sourceResolver: Pair<String, String?>?
+        get() = (publication.sourceOccurrence as? FieldResolverOccurrence)?.selection?.key?.field?.let { it.containingDef.name to it.name }
+
+    private val nodeResolver: Pair<String, String?>?
+        get() = resolutionLogic.currentInvocation?.selection?.key?.nodeReferenceIdentityOrNull()?.let { it.type.name to null }
+
+    /** True when a node resolver may have returned the last reference: earlier reference hops are not retained. */
+    private val hasUnknownProducer: Boolean
+        get() {
+            val invocation = resolutionLogic.currentInvocation ?: return false
+            return invocation !== publication.sourceOccurrence && nodeResolver == null && invocation.selection.key.field.outputType.baseTypeDef.isNode
+        }
+
     private val publicationCycleTask =
         publication.oerOccurrence.root
             .fieldResolverCycleTask(publication.sourceOccurrence.publicationPath)

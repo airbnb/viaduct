@@ -4,6 +4,7 @@ package viaduct.engine.runtime.execution
 
 import graphql.ExecutionResult
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -382,6 +383,101 @@ interface RootFieldReferenceResolutionContract : QueryExecutionContract {
             ),
             callers,
         )
+    }
+
+    @Test
+    fun `caller is the resolver that returned a list of references`() {
+        val callers = ConcurrentLinkedQueue<Caller?>()
+
+        runQueryTest(
+            EngineTestModule(
+                """
+            type UGCText {
+                localizedString: String @resolver
+            }
+            type UGCTextFactory @namespaceType {
+                create: UGCText @resolver
+            }
+            extend type Query {
+                ugcTextFactory: UGCTextFactory
+                titles: [UGCText] @resolver
+            }
+        """
+            ) {
+                field("UGCTextFactory" to "create") {
+                    resolver {
+                        fn { _, _, _, _, ctx ->
+                            callers += ctx.fieldScope.caller
+                            createEngineObjectData(schema.schema.getObjectType("UGCText"), emptyMap())
+                        }
+                    }
+                }
+                field("UGCText" to "localizedString") {
+                    resolver {
+                        fn { _, _, _, _, ctx ->
+                            callers += ctx.fieldScope.caller
+                            "localized"
+                        }
+                    }
+                }
+                field("Query" to "titles") {
+                    resolver {
+                        fn { _, _, _, _, ctx ->
+                            listOf(
+                                ctx.createRootFieldReference(
+                                    rootFieldPath = listOf("ugcTextFactory", "create"),
+                                    type = schema.schema.getObjectType("UGCText"),
+                                    args = emptyMap(),
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+        ) { runQuery ->
+            runQuery("{ titles { localizedString } }")
+                .assertJson("""{"data": {"titles": [{"localizedString": "localized"}]}}""")
+        }
+
+        val expectedCaller = Caller(tenantName = null, typeName = "Query", fieldName = "titles")
+        assertEquals(listOf(expectedCaller, expectedCaller), callers.toList())
+    }
+
+    @Test
+    fun `caller of a field in a nested query is the resolver that ran the query`() {
+        var caller: Caller? = null
+
+        runQueryTest(
+            EngineTestModule(
+                """
+            extend type Query {
+                outer: String @resolver
+                inner: String @resolver
+            }
+        """
+            ) {
+                field("Query" to "inner") {
+                    resolver {
+                        fn { _, _, _, _, ctx ->
+                            caller = ctx.fieldScope.caller
+                            "inner"
+                        }
+                    }
+                }
+                field("Query" to "outer") {
+                    resolver {
+                        fn { _, _, _, _, ctx ->
+                            val selections = ctx.engineSelectionSetFactory.engineSelectionSet("Query", "inner", emptyMap())
+                            ctx.resolveSelectionSet(selections).fetchAs<String>("inner")
+                        }
+                    }
+                }
+            }
+        ) { runQuery ->
+            runQuery("{ outer }").assertJson("""{"data": {"outer": "inner"}}""")
+        }
+
+        assertEquals(Caller(tenantName = null, typeName = "Query", fieldName = "outer"), caller)
     }
 
     @Test

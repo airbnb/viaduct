@@ -50,6 +50,13 @@ interface ResolutionExecutionContext {
     /** Reconstructs integration metadata without retaining GraphQL execution steps. */
     suspend fun interopAncestors(): List<InteropAncestor> = emptyList()
 
+    /**
+     * Resolvers that produced the object this invocation runs on and its enclosing objects, nearest first.
+     * Each is a type and field name, or a node type and null. Says nothing about which resolvers demanded the field.
+     */
+    val producingResolvers: Sequence<Pair<String, String?>>
+        get() = emptySequence()
+
     /** Request-owned Engine API context, when execution was entered through an engine adapter. */
     val engineExecutionContext: EngineExecutionContext?
         get() = null

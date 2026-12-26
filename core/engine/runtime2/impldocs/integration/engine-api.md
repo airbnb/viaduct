@@ -184,6 +184,12 @@ Reference targets must have empty object required selections and no `FromObjectF
 
 Node-valued fields retain their source coordinates. A Runtime2-created `NodeReference` carries a reference to the built-in `Query.node`; its internal identity preserves the concrete type and authoritative original ID. `Query.node` dispatches to the corresponding node executor, while `Query.nodes` returns a list of independent `Query.node` references. Selective node executors receive one-shot node-owned demand. Their output is consumed only at demanded fields. As with other producers, a supplied argumentless registered field is passive for that occurrence; an omitted field uses its standard resolver. An omitted demanded nullable field without a standard resolver is represented as null by the feature-test wrapper. The authoritative ID is restored when demanded even if the executor payload omits or contradicts it.
 
+### Caller Attribution
+
+`fieldScope.caller` is best-effort attribution along one execution path, not the resolver that demanded a field. Several resolvers can demand one field and share its result, and Runtime2 does not record them. When tenant code reads `caller`, Runtime2 follows the creators of the field's task and returns the nearest registered resolver that produced the object the field runs on, or an object that encloses it. Nothing is computed until then. Producers without a registered resolver are skipped. The result is an identity for diagnostics and accounting, and must not be used for authorization.
+
+`caller` is null for client root fields, for checkers and variables providers, and when no registered resolver is found. It is also null when a chain of references ends at a field other than `Query.node` that returns a node type, because Runtime2 does not retain whether a node resolver returned that reference. A reference target's `caller` is the resolver that published the first reference, even when another target returned the next one. A field selected by `ctx.query()` or `ctx.mutation()` reports the resolver that ran the selection.
+
 ## Supported Alpha Surface
 
 The execution layer supports:

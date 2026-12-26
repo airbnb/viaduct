@@ -27,7 +27,7 @@ internal fun DispatcherRegistry.instrumentForRuntime2(instrumentation: ViaductRe
         ): FieldResolverDispatcher? =
             this@instrumentForRuntime2
                 .getFieldResolverDispatcher(typeName, fieldName)
-                ?.let { Runtime2InstrumentedFieldDispatcher(it, instrumentation, typeName to fieldName) }
+                ?.let { Runtime2InstrumentedFieldDispatcher(it, this@instrumentForRuntime2, instrumentation, typeName to fieldName) }
 
         override fun getNodeResolverDispatcher(typeName: String): NodeResolverDispatcher? {
             val registered =
@@ -38,12 +38,13 @@ internal fun DispatcherRegistry.instrumentForRuntime2(instrumentation: ViaductRe
                 } else {
                     registered
                 }
-            return Runtime2InstrumentedNodeDispatcher(dispatcher, instrumentation)
+            return Runtime2InstrumentedNodeDispatcher(dispatcher, this@instrumentForRuntime2, instrumentation)
         }
     }
 
 private class Runtime2InstrumentedFieldDispatcher(
     private val delegate: FieldResolverDispatcher,
+    private val registry: DispatcherRegistry,
     private val instrumentation: ViaductResolverInstrumentation,
     private val coordinate: Coordinate,
 ) : FieldResolverDispatcher by delegate {
@@ -65,6 +66,7 @@ private class Runtime2InstrumentedFieldDispatcher(
         val resolverContext =
             Runtime2InstrumentedExecutionContext(
                 context.requireDispatcherExecutionContext(),
+                registry,
                 ExecutionAttribution.fromResolver(resolverMetadata.name),
                 instrumentation,
                 state,
@@ -92,6 +94,7 @@ private class Runtime2InstrumentedFieldDispatcher(
 
 private class Runtime2InstrumentedNodeDispatcher(
     private val delegate: NodeResolverDispatcher,
+    private val registry: DispatcherRegistry,
     private val instrumentation: ViaductResolverInstrumentation,
 ) : NodeResolverDispatcher by delegate {
     override suspend fun resolve(
@@ -107,6 +110,7 @@ private class Runtime2InstrumentedNodeDispatcher(
         val resolverContext =
             Runtime2InstrumentedExecutionContext(
                 context.requireDispatcherExecutionContext(),
+                registry,
                 ExecutionAttribution.fromResolver(resolverMetadata.name),
                 instrumentation,
                 state,
@@ -124,6 +128,7 @@ private class Runtime2InstrumentedNodeDispatcher(
 
 private class Runtime2InstrumentedExecutionContext(
     private val delegate: DispatcherExecutionContext,
+    registry: DispatcherRegistry,
     attribution: ExecutionAttribution,
     private val instrumentation: ViaductResolverInstrumentation,
     private val state: ViaductResolverInstrumentation.InstrumentationState,
@@ -134,6 +139,7 @@ private class Runtime2InstrumentedExecutionContext(
     override val fieldScope: EngineExecutionContext.FieldExecutionScope =
         object : EngineExecutionContext.FieldExecutionScope by delegate.fieldScope {
             override val attribution = attribution
+            override val caller get() = (delegate as? Runtime2EngineExecutionContext)?.findCaller(registry)
         }
 
     override suspend fun resolveSelectionSet(

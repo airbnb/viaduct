@@ -43,9 +43,10 @@ import viaduct.graphql.schema.ViaductSchema
 internal class FieldResolutionLogic(
     private val fieldResolverTask: FieldResolverTask,
 ) {
-    /** Owns the bindings that must receive errors if the current invocation fails. */
-    private var currentInvocation =
+    /** Owns the bindings that must receive errors if the current invocation fails; the last invocation once the value is published. */
+    var currentInvocation =
         fieldResolverTask.publication.sourceOccurrence as? FieldResolverOccurrence
+        private set
 
     /** Validate inside the field-error boundary, before starting any provider-reader work. */
     fun validate() {

@@ -36,7 +36,16 @@ fun nodeRootFieldReferenceOf(
 /** Returns this reference's concrete node identity, or null when it does not target Query.node. */
 fun RootFieldReferenceData.nodeReferenceIdentityOrNull(): NodeReferenceIdentity? {
     if (path.size != 1) return null
-    val target = targetField
+    return nodeReferenceIdentityOrNull(targetField, arguments)
+}
+
+/** Returns the concrete node identity this key looks up, or null when it is not an encoded Query.node lookup. */
+internal fun ObjectEngineResult.ObjectKey.nodeReferenceIdentityOrNull(): NodeReferenceIdentity? = (arguments as? Arguments.Resolved)?.let { nodeReferenceIdentityOrNull(field, it) }
+
+private fun nodeReferenceIdentityOrNull(
+    target: ViaductSchema.ObjectField,
+    arguments: Arguments.Resolved,
+): NodeReferenceIdentity? {
     if (target.containingDef.name != "Query" || target.name != "node") return null
     val encodedId = arguments.fieldValues["id"] as? String ?: return null
     return decodeNodeReferenceId(target, encodedId)

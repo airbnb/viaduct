@@ -1,8 +1,11 @@
 package viaduct.engine.runtime2.execution
 
+import java.util.Optional
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
+import viaduct.engine.api.Caller
 import viaduct.engine.api.EngineObjectData
 import viaduct.engine.api.invocationContextFor
 import viaduct.engine.api.mocks.EngineTestModule
@@ -96,26 +99,6 @@ class Engine2RootFieldReferenceResolutionContractTest : RootFieldReferenceResolu
         }
     }
 
-    @Engine2Disabled(Engine2DisabledKind.TODO, "CallerAttr")
-    override fun `caller is derived from resolver object traversal`() {
-        super<RootFieldReferenceResolutionContract>.`caller is derived from resolver object traversal`()
-    }
-
-    @Engine2Disabled(Engine2DisabledKind.TODO, "CallerAttr")
-    override fun `caller is the resolver that produced the object, not an enclosing resolver`() {
-        super<RootFieldReferenceResolutionContract>.`caller is the resolver that produced the object, not an enclosing resolver`()
-    }
-
-    @Engine2Disabled(Engine2DisabledKind.TODO, "CallerAttr")
-    override fun `factory backing data remains available to child resolver RSS without duplicate execution`() {
-        super<RootFieldReferenceResolutionContract>.`factory backing data remains available to child resolver RSS without duplicate execution`()
-    }
-
-    @Engine2Disabled(Engine2DisabledKind.TODO, "CallerAttr")
-    override fun `caller survives a chain of resolver RSS dependencies`() {
-        super<RootFieldReferenceResolutionContract>.`caller survives a chain of resolver RSS dependencies`()
-    }
-
     @Engine2Disabled(Engine2DisabledKind.TODO, "ReferenceChk: Access checks on the reference target path are not enforced")
     override fun `factory field access check failure is propagated`() {
         super<RootFieldReferenceResolutionContract>.`factory field access check failure is propagated`()
@@ -136,66 +119,63 @@ class Engine2RootFieldReferenceResolutionContractTest : RootFieldReferenceResolu
         super<RootFieldReferenceResolutionContract>.`factory resolver reads object and query selection sets`()
     }
 
-    @Engine2Alternate(original = "factory backing data remains available to child resolver RSS without duplicate execution")
-    fun `ALTERNATIVE factory backing data remains available to child resolver RSS without duplicate execution`() {
-        val factoryCalls = AtomicInteger()
-        val localizedStringCalls = AtomicInteger()
+    @Test
+    fun `caller is unknown when a node resolver may have returned the last reference`() {
+        val callers = ConcurrentHashMap<String, Optional<Caller>>()
 
         runQueryTest(
             EngineTestModule(
                 """
             type UGCText {
-                translationConfig: String
                 localizedString: String @resolver
             }
-            type UGCTextFactory @namespaceType {
-                create: UGCText @resolver
+            type Page implements Node {
+                id: ID!
+                title: UGCText
+            }
+            type PageFactory @namespaceType {
+                create: Page @resolver
             }
             extend type Query {
-                ugcTextFactory: UGCTextFactory
-                description: UGCText @resolver
+                pageFactory: PageFactory
+                page: Page @resolver
             }
         """
             ) {
-                field("UGCTextFactory" to "create") {
+                field("PageFactory" to "create") {
                     resolver {
-                        fn { _, _, _, _, _ ->
-                            factoryCalls.incrementAndGet()
-                            createEngineObjectData(
-                                schema.schema.getObjectType("UGCText"),
-                                mapOf("translationConfig" to "French")
-                            )
+                        fn { _, _, _, _, ctx ->
+                            callers["create"] = Optional.ofNullable(ctx.fieldScope.caller)
+                            val title = createEngineObjectData(schema.schema.getObjectType("UGCText"), emptyMap())
+                            createEngineObjectData(schema.schema.getObjectType("Page"), mapOf("title" to title))
                         }
                     }
                 }
                 field("UGCText" to "localizedString") {
                     resolver {
-                        objectSelections("translationConfig")
-                        fn { _, obj, _, _, _ ->
-                            localizedStringCalls.incrementAndGet()
-                            "Localized with ${obj.fetchAs<String>("translationConfig")}"
+                        fn { _, _, _, _, ctx ->
+                            callers["localizedString"] = Optional.ofNullable(ctx.fieldScope.caller)
+                            "localized"
                         }
                     }
                 }
-                field("Query" to "description") {
+                field("Query" to "page") {
                     resolver {
-                        fn { _, _, _, _, ctx ->
-                            ctx.createRootFieldReference(
-                                rootFieldPath = listOf("ugcTextFactory", "create"),
-                                type = schema.schema.getObjectType("UGCText"),
-                                args = emptyMap(),
-                            )
-                        }
+                        fn { _, _, _, _, ctx -> ctx.createNodeReference("1", schema.schema.getObjectType("Page")) }
+                    }
+                }
+                type("Page") {
+                    nodeUnbatchedExecutor { _, _, ctx ->
+                        ctx.createRootFieldReference(listOf("pageFactory", "create"), objectType, emptyMap()) as EngineObjectData
                     }
                 }
             }
         ) { runQuery ->
-            runQuery("{ description { localizedString } }")
-                .assertJson("""{"data": {"description": {"localizedString": "Localized with French"}}}""")
+            runQuery("{ page { title { localizedString } } }")
+                .assertJson("""{"data": {"page": {"title": {"localizedString": "localized"}}}}""")
         }
 
-        assertEquals(1, factoryCalls.get())
-        assertEquals(1, localizedStringCalls.get())
+        assertEquals(mapOf("create" to Optional.empty<Caller>(), "localizedString" to Optional.empty()), callers)
     }
 
     @Test

@@ -3,6 +3,7 @@ package viaduct.engine.runtime2.execution
 import graphql.language.FragmentDefinition
 import graphql.schema.GraphQLObjectType
 import viaduct.engine.api.BatchExecutionContext
+import viaduct.engine.api.Caller
 import viaduct.engine.api.CompleteSelectionSetOptions
 import viaduct.engine.api.Engine
 import viaduct.engine.api.EngineExecutionContext
@@ -19,6 +20,7 @@ import viaduct.engine.api.RootFieldReference
 import viaduct.engine.api.spi.FieldResolverExecutor
 import viaduct.engine.api.spi.NodeResolverExecutor
 import viaduct.engine.runtime.DispatcherExecutionContext
+import viaduct.engine.runtime.DispatcherRegistry
 import viaduct.engine.runtime.FieldLoader
 import viaduct.engine.runtime.InternalEngineExecutionContext
 import viaduct.engine.runtime.NodeDataLoader
@@ -64,6 +66,17 @@ internal class Runtime2EngineExecutionContext(
         isBatching: Boolean,
         metadata: ResolverMetadata
     ): Boolean = (delegate as? Runtime2NodeLoaderContext)?.sharesNodeLookups(isBatching, metadata, resolutionContext) == true
+
+    /** The nearest producer in [registry]. A producer it does not know is skipped, as in the `runtime` engine. */
+    fun findCaller(registry: DispatcherRegistry): Caller? =
+        resolutionContext.producingResolvers.firstNotNullOfOrNull { (typeName, fieldName) ->
+            val metadata = if (fieldName == null) {
+                registry.getNodeResolverDispatcher(typeName)?.resolverMetadata
+            } else {
+                registry.getFieldResolverDispatcher(typeName, fieldName)?.resolverMetadata
+            }
+            metadata?.let { Caller(it.tenantMetadata?.name, typeName, fieldName) }
+        }
 
     override suspend fun resolveSelectionSet(
         selectionSet: EngineSelectionSet,

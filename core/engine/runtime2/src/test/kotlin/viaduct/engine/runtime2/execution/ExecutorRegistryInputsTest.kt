@@ -48,6 +48,7 @@ import viaduct.engine.api.NodeEngineObjectData
 import viaduct.engine.api.ResolutionPolicy
 import viaduct.engine.api.ResolvedEngineObjectData
 import viaduct.engine.api.ResolverMetadata
+import viaduct.engine.api.TenantModuleMetadata
 import viaduct.engine.api.instrumentation.resolver.ResolverInstrumentationContext
 import viaduct.engine.api.invocationContextFor
 import viaduct.engine.api.mocks.MockCheckerErrorResult
@@ -333,6 +334,40 @@ class ExecutorRegistryInputsTest {
             assertThrows<IllegalStateException> { batch.resolveSelectionSet(selections) }
             assertThrows<UnsupportedOperationException> { batch.completeSelectionSet(createRSS("Query", "value")) }
         }
+
+    @Test
+    fun `caller is the nearest registered producer and later producers are not visited`() {
+        val fixture = Fixture("type Query { value: Int }")
+        val metadata = ResolverMetadata.forModern("Item.child", tenantMetadata = TenantModuleMetadata("tenant"))
+        val executor = object : FieldResolverExecutor by MockFieldUnbatchedResolverExecutor(resolverId = "Item.child") {
+            override val metadata = metadata
+        }
+        val registry = DispatcherRegistry.Impl(
+            fieldResolverDispatchers = mapOf(("Item" to "child") to FieldResolverDispatcherImpl(executor)),
+            nodeResolverDispatchers = emptyMap(),
+            fieldCheckerDispatchers = emptyMap(),
+            typeCheckerDispatchers = emptyMap(),
+        )
+
+        fun callerWith(producers: Sequence<Pair<String, String?>>) =
+            Runtime2EngineExecutionContext(
+                fixture.dispatcherContext,
+                fixture.schemas,
+                object : ResolutionExecutionContext by fixture.resolutionContext {
+                    override val producingResolvers = producers
+                },
+            ).findCaller(registry)
+
+        val producers = sequence {
+            yield("Other" to "unregistered")
+            yield("Unregistered" to null)
+            yield("Item" to "child")
+            error("A caller was already found")
+        }
+        assertEquals(Caller("tenant", "Item", "child"), callerWith(producers))
+        assertNull(callerWith(sequenceOf("Other" to "unregistered")))
+        assertNull(callerWith(emptySequence()))
+    }
 
     @Test
     fun `node references carry canonical identity at creation and expose only their id`() =
