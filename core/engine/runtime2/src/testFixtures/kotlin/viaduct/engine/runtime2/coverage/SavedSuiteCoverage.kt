@@ -36,7 +36,7 @@ suspend fun ResolverContract.measureCoverage(
         val observation =
             try {
                 observeGeneratedCase(world, testCase).assertAll(
-                    GeneratedCaseAssertions.defaultGeneratedContract + GeneratedCaseAssertions.fromFieldBindings,
+                    GeneratedCaseAssertions.defaultGeneratedContract + GeneratedCaseAssertions.fromFieldVariableBindings,
                 )
             } catch (failure: Throwable) {
                 // A bound hit inside resolution reaches here wrapped by the engine's task and coroutine errors.

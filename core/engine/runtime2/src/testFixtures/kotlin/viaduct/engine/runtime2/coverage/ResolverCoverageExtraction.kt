@@ -137,7 +137,7 @@ private class ResolverCoverageExtractor(
                         is ResolverTarget.TypeCheckerTarget -> checker.checkedType.name
                         else -> error("Unsupported checker target: ${checker.checkedTarget}")
                     },
-                bindingSources = definitions.resolverBindingSources(),
+                variableBindingSources = definitions.resolverVariableBindingSources(),
                 maxArgumentPathDepth = definitions.filterIsInstance<VariableDefinition.FromArgument>().maxOfOrNull { it.inputPath.size } ?: 0,
                 correspondingResolverRole = occurrencesByIdentity[checkerId]?.resolutionRole,
             )
@@ -392,7 +392,7 @@ private class ResolverCoverageExtractor(
             },
             stampClass = if (key.arguments.usedVariables().isEmpty()) StampClass.VARIABLE_FREE else StampClass.OCCURRENCE_STAMPED,
             listAncestorCount = ownerPath.count { it is ListEngineResult.Index },
-            bindingSources = sources.resolverBindingSources(),
+            variableBindingSources = sources.resolverVariableBindingSources(),
             maxProviderPathDepth = sources.filterIsInstance<VariableDefinition.FromField>().maxProviderPathDepth(),
             maxArgumentPathDepth = sources.filterIsInstance<VariableDefinition.FromArgument>().maxOfOrNull { it.inputPath.size } ?: 0,
             argumentState = arguments.argumentState(),
@@ -443,7 +443,7 @@ private class ResolverCoverageExtractor(
         val objectShape = objectProfiles.map(ObjectFragmentProfile::staticShape).maxShape().copy(failedResolverReads = objectFailedReads ?: 0)
         val queryShape = queryProfiles.map(ObjectFragmentProfile::staticShape).maxShape().copy(failedResolverReads = queryFailedReads ?: 0)
         return CheckerFragmentCoverage(
-            bindingSources = variables.resolverBindingSources(),
+            variableBindingSources = variables.resolverVariableBindingSources(),
             maxProviderPathDepth = variables.filterIsInstance<VariableDefinition.FromField>().maxProviderPathDepth(),
             maxArgumentPathDepth =
                 if (checker.target is ResolverTarget.TypeCheckerTarget) {
@@ -530,7 +530,7 @@ private class ResolverCoverageExtractor(
                         fieldCoordinate = "${provider.field.containingDef.name}.${provider.field.name}",
                         occurrenceCoordinate = paths.path(providerRoot, provider.path),
                     ),
-                    providerSource = read.providerFragment.bindingSource(),
+                    providerSource = read.providerFragment.variableBindingSource(),
                     providerOutcome = read.outcome,
                     consumer = ResolverDependencyOccurrence(
                         occurrenceId = paths.id(ResolverOccurrenceId.at(consumerRoot.result, consumer.path)),
@@ -743,10 +743,10 @@ private fun EngineResult?.outputKind(): OutputKind =
         else -> OutputKind.SCALAR
     }
 
-private fun ProviderFragment.bindingSource(): ResolverBindingSource =
+private fun ProviderFragment.variableBindingSource(): ResolverVariableBindingSource =
     when (this) {
-        ProviderFragment.OBJECT -> ResolverBindingSource.OBJECT_FIELD
-        ProviderFragment.QUERY -> ResolverBindingSource.QUERY_FIELD
+        ProviderFragment.OBJECT -> ResolverVariableBindingSource.OBJECT_FIELD
+        ProviderFragment.QUERY -> ResolverVariableBindingSource.QUERY_FIELD
     }
 
 private fun containsNull(value: Any?): Boolean =
@@ -758,12 +758,12 @@ private fun containsNull(value: Any?): Boolean =
     }
 
 @VisibleForTest
-fun Iterable<VariableDefinition>.resolverBindingSources(): Set<ResolverBindingSource> =
+fun Iterable<VariableDefinition>.resolverVariableBindingSources(): Set<ResolverVariableBindingSource> =
     mapTo(linkedSetOf()) { source ->
         when (source) {
-            VariableDefinition.FromProvider -> ResolverBindingSource.PROVIDER
-            is VariableDefinition.FromArgument -> ResolverBindingSource.ARGUMENT
-            is VariableDefinition.FromField -> source.providerFragment.bindingSource()
+            VariableDefinition.FromProvider -> ResolverVariableBindingSource.PROVIDER
+            is VariableDefinition.FromArgument -> ResolverVariableBindingSource.ARGUMENT
+            is VariableDefinition.FromField -> source.providerFragment.variableBindingSource()
         }
     }
 

@@ -61,7 +61,7 @@ abstract class SharedPassiveValueResolutionLogic<
 
     /**
      * Returns a task for [occurrence] that is ready for passive descent. Preparation may declare
-     * bindings, install `@parent` cells and reserve checker cells, but it does not dispatch active work.
+     * variable bindings, install `@parent` cells and reserve checker cells, but it does not dispatch active work.
      */
     protected abstract fun prepareOrchestration(
         occurrence: OEROccurrence,
@@ -96,7 +96,7 @@ abstract class SharedPassiveValueResolutionLogic<
 
     /**
      * Collects selections for [type]. Resolution merges while retaining unresolved arguments;
-     * grounded implementations also instantiate available argument bindings and coalesce keys that become equal.
+     * grounded implementations also instantiate available argument variable bindings and coalesce keys that become equal.
      */
     protected abstract fun collect(
         selections: SelectionForest,
@@ -105,7 +105,7 @@ abstract class SharedPassiveValueResolutionLogic<
 
     /**
      * Dispatches executable reference work discovered during passive list resolution. Resolution uses
-     * its field-task protocol, including runtime binding support; Resolver21-23 use grounded field tasks.
+     * its field-task protocol, including runtime variable binding support; Resolver21-23 use grounded field tasks.
      * Resolver06-08 queue tasks at their publication depth.
      * [selection] describes the containing field with this reference's construction demand. Each implementation
      * claims and publishes [cell] at this occurrence.

@@ -32,7 +32,7 @@ import viaduct.graphql.schema.ViaductSchema
  * unchecked demand activated its owner. Applicable type-checker fragments likewise contribute
  * unchecked demand on their object and associated Query roots.
  *
- * Each step grounds selections under existing bindings, binds variables for newly discovered
+ * Each step grounds selections under existing variable bindings, binds variables for newly discovered
  * standard resolvers, and adds their direct input-fragment demand as checked. Active checker
  * object fragments add unchecked demand on the same root side. Type-checker fragments are added
  * once for each checked root occurrence. Fields supplied by the object source remain passive. The

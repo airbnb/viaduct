@@ -157,7 +157,7 @@ class ArgumentsTest {
     }
 
     @Test
-    fun `template substitution preserves a present null binding`() {
+    fun `template substitution preserves a present null variable binding`() {
         val schema =
             TestWorld.fromSDL(
                 """
@@ -453,7 +453,7 @@ class ArgumentsTest {
         val instantiatedArguments = arguments.instantiateVariables(consume, resolverOccurrenceId)
         val variableInstance = template.instantiate(resolverOccurrenceId)
         val grounded =
-            instantiatedArguments.groundWithBindings(consume) {
+            instantiatedArguments.groundWithVariables(consume) {
                 VariableBinding.of(9)
             }
         val groundedArguments = assertIs<Arguments.Resolved>(grounded)
@@ -496,7 +496,7 @@ class ArgumentsTest {
                 mapOf("values" to template),
             ).instantiateVariables(consume, resolverOccurrenceId)
         val grounded =
-            arguments.groundWithBindings(consume) {
+            arguments.groundWithVariables(consume) {
                 VariableBinding.of(9)
             }
 
@@ -526,7 +526,7 @@ class ArgumentsTest {
             Arguments.of(consume, mapOf("values" to template))
                 .instantiateVariables(consume, resolverOccurrenceId)
         val grounded =
-            arguments.groundWithBindings(consume) {
+            arguments.groundWithVariables(consume) {
                 VariableBinding.of(listOf(4, 5))
             }
 
@@ -571,7 +571,7 @@ class ArgumentsTest {
                 ).instantiateVariables(first, resolverOccurrenceId)
 
         val grounded =
-            arguments.groundWithBindings(second) {
+            arguments.groundWithVariables(second) {
                 VariableBinding.of(9)
             }
         val groundedArguments = assertIs<Arguments.Resolved>(grounded)
@@ -622,7 +622,7 @@ class ArgumentsTest {
             ObjectEngineResult.GroundKey.of(
                 field = key.field,
                 arguments =
-                    key.arguments.groundWithBindings(key.field) {
+                    key.arguments.groundWithVariables(key.field) {
                         VariableBinding.of(9)
                     },
             )
@@ -738,17 +738,17 @@ class ArgumentsTest {
                 Arguments.Template
                     .of(consume, openArguments)
                     .instantiate(consume, resolverOccurrenceId)
-            val binding = CompletableDeferred<VariableBinding>()
+            val variableBinding = CompletableDeferred<VariableBinding>()
 
             val fetched =
                 async {
-                    arguments.fetchGroundWithBindings(consume) {
-                        binding.await()
+                    arguments.fetchGroundWithVariables(consume) {
+                        variableBinding.await()
                     }
                 }
 
             assertFalse(fetched.isCompleted)
-            binding.complete(VariableBinding.of(9))
+            variableBinding.complete(VariableBinding.of(9))
             val grounded = fetched.await()
             val groundedArguments = assertIs<Arguments.Resolved>(grounded)
             val filter =

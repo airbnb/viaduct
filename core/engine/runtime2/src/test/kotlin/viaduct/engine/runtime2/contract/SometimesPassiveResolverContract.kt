@@ -333,7 +333,7 @@ interface SometimesPassiveObjectPathResolverContract : ResolverContract {
     }
 
     @Test
-    fun `does not validate object-path bindings for a source-owned resolver occurrence`() {
+    fun `does not validate object-path variable bindings for a source-owned resolver occurrence`() {
         val standardApplications = mutableListOf<String>()
         val invocationObserver = object : CorrectnessResolverObserver() {
             override val onResolverInvocation: (ResolverInvocationObservation) -> Unit = { observation ->
@@ -374,7 +374,7 @@ interface SometimesPassiveObjectPathResolverContract : ResolverContract {
             assertIs<ObjectEngineResult>(
                 resolved.getCell(world.schema.contractKey("Query", "item")).get(),
             )
-        resolved.validateFromFieldBindings(resolution.operation, emptySet())
+        resolved.validateFromFieldVariableBindings(resolution.operation, emptySet())
 
         assertEquals(11, item.getCell(world.schema.contractKey("Item", "computed")).get())
         assertEquals(emptyList(), standardApplications)

@@ -26,7 +26,7 @@ import viaduct.engine.runtime2.model.testing.fragmentFrom
 import viaduct.engine.runtime2.resolution.framework.RootFieldReferenceInvocationObservation
 import viaduct.engine.runtime2.resolution.framework.SharedOperationContext
 
-class VariablesProviderBindingTest {
+class VariablesProviderVariableBindingTest {
     @Test
     fun `a repeated occurrence is rejected before calling its provider again`() {
         var calls = 0
@@ -45,7 +45,7 @@ class VariablesProviderBindingTest {
     }
 
     @Test
-    fun `callback local cancellation completes provider bindings as errors`() {
+    fun `callback local cancellation completes provider variable bindings as errors`() {
         val fixture = providerWorld { throw CancellationException("cancel provider") }
         val operation = SharedOperationContext.create(fixture.assumptions)
         val root = ObjectEngineResult.of(fixture.schema.requireQueryTypeDef())
@@ -77,7 +77,7 @@ class VariablesProviderBindingTest {
     }
 
     @Test
-    fun `correctness replay rejects forged provider failure bindings`() {
+    fun `correctness replay rejects forged provider failure variable bindings`() {
         val fixture = providerWorld { mapOf("provided" to 7) }
         val key = ObjectEngineResult.GroundKey.of(fixture.schema.requireObjectField("Query", "result"), emptyMap())
         val root = ObjectEngineResult.of(fixture.schema.requireQueryTypeDef(), mapOf(key to ErrorEngineResult.of(EngineErrorData.of())))
@@ -89,7 +89,7 @@ class VariablesProviderBindingTest {
     }
 
     @Test
-    fun `correctness replay rejects forged reference provider failure bindings`() {
+    fun `correctness replay rejects forged reference provider failure variable bindings`() {
         val fixture = referenceProviderWorld { mapOf("provided" to 7, "other" to 8) }
         val (root, operation) = failedReferenceResult(fixture, listOf(VariableBinding.Error, VariableBinding.Error))
 
@@ -97,10 +97,10 @@ class VariablesProviderBindingTest {
     }
 
     @Test
-    fun `reference provider failure replay requires the complete error binding set`() {
+    fun `reference provider failure replay requires the complete error variable binding set`() {
         val fixture = referenceProviderWorld { error("provider failed") }
-        listOf(null, VariableBinding.of(8)).forEach { otherBinding ->
-            val (root, operation) = failedReferenceResult(fixture, listOf(VariableBinding.Error, otherBinding))
+        listOf(null, VariableBinding.of(8)).forEach { otherVariableBinding ->
+            val (root, operation) = failedReferenceResult(fixture, listOf(VariableBinding.Error, otherVariableBinding))
 
             assertFalse(root.conformsToResolvers(operation))
         }
@@ -111,7 +111,7 @@ class VariablesProviderBindingTest {
 
     private fun failedReferenceResult(
         fixture: TestWorld,
-        providerBindings: List<VariableBinding?>,
+        providerVariableBindings: List<VariableBinding?>,
     ): Pair<ObjectEngineResult, SharedOperationContext<*>> {
         val referenceKey = ObjectEngineResult.GroundKey.of(fixture.schema.requireObjectField("Query", "reference"), emptyMap())
         val root = ObjectEngineResult.of(fixture.schema.requireQueryTypeDef(), mapOf(referenceKey to ErrorEngineResult.of(EngineErrorData.of())))
@@ -133,9 +133,9 @@ class VariablesProviderBindingTest {
         val operation = SharedOperationContext.create(fixture.assumptions, resolutionObserver = observer)
         fixture.resolverRegistry.resolver(target)
             .declaredDependencies.instantiatedVariableDefinitions(ResolverOccurrenceId.at(invocationRoot, listOf(invocationKey)))
-            .zip(providerBindings)
-            .forEach { (definition, binding) ->
-                if (binding != null) operation.variableBindings.bindVariable(requireNotNull(definition.variable.instanceId), binding)
+            .zip(providerVariableBindings)
+            .forEach { (definition, variableBinding) ->
+                if (variableBinding != null) operation.variableBindings.bindVariable(requireNotNull(definition.variable.instanceId), variableBinding)
             }
         return root to operation
     }

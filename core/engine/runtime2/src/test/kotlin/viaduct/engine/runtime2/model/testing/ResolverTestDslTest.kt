@@ -598,7 +598,7 @@ class ResolverTestDslTest {
     }
 
     @Test
-    fun `scripted provider errors fail all bindings without admitting error input values`() {
+    fun `scripted provider errors fail all variable bindings without admitting error input values`() {
         for (script in listOf("error", "{'first': 1, 'second': error}", "{'first': 1, 'second': [error]}")) {
             val world = TestWorld.fromDSL(
                 """
@@ -908,10 +908,13 @@ class ResolverTestDslTest {
             val root = operation.resolve(world.schemas.operationSelectionsFrom("{ result(seed: 2, input: {value: 3}, fromQuery: 100) }"), dispatcher)
             val key = root.keys.single { it.field == field }
             assertEquals(20, root.getCell(key).value.get())
-            val bindings = world.resolverRegistry.resolver(field).declaredDependencies.instantiatedVariableDefinitions(ResolverOccurrenceId.at(root, listOf(key)))
+            val variableDefinitions = world.resolverRegistry.resolver(field).declaredDependencies.instantiatedVariableDefinitions(ResolverOccurrenceId.at(root, listOf(key)))
             val expected = mapOf("seed" to 2, "renamed" to 2, "nested" to 3, "fromObject" to 2, "fromQuery" to 9, "provided" to 4)
-            bindings.forEach { binding ->
-                assertEquals(VariableBinding.of(expected.getValue(binding.variable.variableName)), operation.variableBindings.getBinding(checkNotNull(binding.variable.instanceId)))
+            variableDefinitions.forEach { variableDefinition ->
+                assertEquals(
+                    VariableBinding.of(expected.getValue(variableDefinition.variable.variableName)),
+                    operation.variableBindings.getBinding(checkNotNull(variableDefinition.variable.instanceId))
+                )
             }
         }
     }

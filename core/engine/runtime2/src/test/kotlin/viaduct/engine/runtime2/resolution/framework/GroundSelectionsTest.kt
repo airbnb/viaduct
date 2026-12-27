@@ -20,7 +20,7 @@ import viaduct.engine.runtime2.model.requireType
 import viaduct.engine.runtime2.model.selectionForestOf
 import viaduct.engine.runtime2.model.testing.TestWorld
 import viaduct.engine.runtime2.model.testing.testRoot
-import viaduct.engine.runtime2.resolvers.instantiateBindings
+import viaduct.engine.runtime2.resolvers.instantiateVariableBindings
 import viaduct.graphql.schema.ViaductSchema
 
 class GroundSelectionsTest {
@@ -34,7 +34,7 @@ class GroundSelectionsTest {
             )
 
         assertFailsWith<IllegalStateException> {
-            selectionForestOf(symbolic).merge(fixture.query).instantiateBindings(fixture.operation)
+            selectionForestOf(symbolic).merge(fixture.query).instantiateVariableBindings(fixture.operation)
         }
     }
 
@@ -46,7 +46,7 @@ class GroundSelectionsTest {
         val symbolic = fixture.searchSelection(mapOf("values" to listOf(variable)))
 
         assertFailsWith<IllegalStateException> {
-            selectionForestOf(symbolic).merge(fixture.query).instantiateBindings(fixture.operation)
+            selectionForestOf(symbolic).merge(fixture.query).instantiateVariableBindings(fixture.operation)
         }
     }
 
@@ -64,18 +64,18 @@ class GroundSelectionsTest {
         fixture.operation.variableBindings.completeBinding(variableId, 1)
 
         val merged =
-            selectionForestOf(symbolic, concrete).merge(fixture.query).instantiateBindings(fixture.operation)
+            selectionForestOf(symbolic, concrete).merge(fixture.query).instantiateVariableBindings(fixture.operation)
 
         assertEquals(1, merged.size)
         assertEquals(concrete.objectKey(fixture.query), merged.single().key)
     }
 
     @Test
-    fun `repeated merge preserves a key containing substituted list bindings`() {
+    fun `repeated merge preserves a key containing substituted list variable bindings`() {
         val fixture = Fixture()
         val source = fixture.schema.requireObjectField("Query", "source")
         val variable = Arguments.Variable.of(source, "values").instanceAt(emptyList())
-        val binding =
+        val variableBinding =
             Arguments.Resolved
                 .of(source, mapOf("values" to listOf(1, 2)))
                 .fieldValues
@@ -88,11 +88,11 @@ class GroundSelectionsTest {
             )
         val variableId = requireNotNull(variable.instanceId)
         fixture.operation.variableBindings.declareBinding(variableId)
-        fixture.operation.variableBindings.completeBinding(variableId, binding)
+        fixture.operation.variableBindings.completeBinding(variableId, variableBinding)
 
         val once =
-            selectionForestOf(symbolic).merge(fixture.query).instantiateBindings(fixture.operation)
-        val twice = once.instantiateBindings(fixture.operation)
+            selectionForestOf(symbolic).merge(fixture.query).instantiateVariableBindings(fixture.operation)
+        val twice = once.instantiateVariableBindings(fixture.operation)
 
         assertEquals(once.single().key, twice.single().key)
     }

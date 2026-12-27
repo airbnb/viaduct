@@ -27,22 +27,22 @@ class InclusionConditionFailureOrderTest {
             val condition = zRequired.and(xRequired).or(xRequired).and(zRequired)
             val visited = mutableListOf<Arguments.Variable>()
 
-            fun binding(variable: Arguments.Variable): Boolean {
+            fun variableBinding(variable: Arguments.Variable): Boolean {
                 visited += variable
                 check(variable != x) { "Excluded demand read x" }
                 return false
             }
 
-            assertFalse(condition.includeWith(::binding))
+            assertFalse(condition.includeWith(::variableBinding))
             assertEquals(listOf(z), visited)
             visited.clear()
-            assertFalse(condition.include { binding(it) })
+            assertFalse(condition.include { variableBinding(it) })
             assertEquals(listOf(z), visited)
             assertFalse(condition.include(mapOf(z to false)))
         }
 
     @Test
-    fun `equal guarded alternatives do not await the excluded binding`(): Unit =
+    fun `equal guarded alternatives do not await the excluded variable binding`(): Unit =
         runBlocking {
             val condition = zRequired.and(xRequired).or(xRequired).and(zRequired)
             val unresolved = CompletableDeferred<Boolean>()
@@ -55,7 +55,7 @@ class InclusionConditionFailureOrderTest {
             val condition = xRequired.or(yRequired).and(zRequired)
             val visited = mutableListOf<Arguments.Variable>()
 
-            fun binding(variable: Arguments.Variable): Boolean {
+            fun variableBinding(variable: Arguments.Variable): Boolean {
                 visited += variable
                 return when (variable) {
                     x -> true
@@ -65,11 +65,11 @@ class InclusionConditionFailureOrderTest {
                 }
             }
 
-            assertThrows(IllegalStateException::class.java) { condition.includeWith(::binding) }
+            assertThrows(IllegalStateException::class.java) { condition.includeWith(::variableBinding) }
             assertEquals(listOf(x, z, y), visited)
             visited.clear()
             try {
-                condition.include { binding(it) }
+                condition.include { variableBinding(it) }
                 error("Missing rejected-alternative failure")
             } catch (cause: IllegalStateException) {
                 assertEquals("Rejected alternative failed", cause.message)

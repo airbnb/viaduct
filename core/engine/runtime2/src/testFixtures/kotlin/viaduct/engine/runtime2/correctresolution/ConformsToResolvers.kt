@@ -310,7 +310,7 @@ internal fun FieldValueResolver.fragmentsSatisfiedBy(
             ?: return null
     return fragments.takeIf {
         val constructionSelections = objectFragment.constructionSelections
-        fromArgumentBindingsAgree(
+        fromArgumentVariableBindingsAgree(
             operation = operation,
             fragments = fragments,
             arguments = arguments,
@@ -326,7 +326,7 @@ internal fun FieldValueResolver.fragmentsSatisfiedBy(
     }
 }
 
-private fun FieldValueResolver.fromArgumentBindingsAgree(
+private fun FieldValueResolver.fromArgumentVariableBindingsAgree(
     operation: SharedOperationContext<*>,
     fragments: ResolverFragments,
     arguments: Arguments.Resolved,

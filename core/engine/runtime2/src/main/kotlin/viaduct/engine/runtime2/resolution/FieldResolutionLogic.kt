@@ -43,7 +43,7 @@ import viaduct.graphql.schema.ViaductSchema
 internal class FieldResolutionLogic(
     private val fieldResolverTask: FieldResolverTask,
 ) {
-    /** Owns the bindings that must receive errors if the current invocation fails; the last invocation once the value is published. */
+    /** Owns the variable bindings that must receive errors if the current invocation fails; the last invocation once the value is published. */
     var currentInvocation =
         fieldResolverTask.publication.sourceOccurrence as? FieldResolverOccurrence
         private set
@@ -240,16 +240,16 @@ internal class FieldResolutionLogic(
                 ) {
                     val groundedArguments =
                         sourceOccurrence.selection.key.fetchGroundedArguments(publication.operation)
-                    completeFromArgumentBindings(fieldResolverOccurrence, groundedArguments)
+                    completeFromArgumentVariableBindings(fieldResolverOccurrence, groundedArguments)
                 }
                 when (
-                    val binding = publication.operation.variableBindings.fetchBinding(
+                    val variableBinding = publication.operation.variableBindings.fetchBinding(
                         variableId,
                     )
                 ) {
                     VariableBinding.Error -> error("Inclusion-condition variable failed")
                     is VariableBinding.Input ->
-                        binding.value as? Boolean
+                        variableBinding.value as? Boolean
                             ?: error("Inclusion-condition variable must contain a Boolean")
                 }
             }
@@ -274,16 +274,16 @@ internal class FieldResolutionLogic(
         val publication = fieldResolverTask.publication
         val groundedArguments =
             selection.key.fetchGroundedArguments(publication.operation)
-        completeFromArgumentBindings(fieldResolverOccurrence, groundedArguments)
+        completeFromArgumentVariableBindings(fieldResolverOccurrence, groundedArguments)
         if (groundedArguments.argumentsContainErrorValue()) {
-            completeVariablesProviderBindingsWithError(fieldResolverOccurrence)
+            bindVariablesProviderResultsWithError(fieldResolverOccurrence)
             // The provider already reported the failure that prevented invocation.
             return EngineErrorData.of().also { it.claimReport() }
         }
 
         val resolverArguments = groundedArguments as Arguments.Resolved
         val providerError =
-            completeVariablesProviderBindings(
+            bindVariablesProviderResults(
                 fieldResolverOccurrence = fieldResolverOccurrence,
                 arguments = resolverArguments,
             )
@@ -403,11 +403,11 @@ internal class FieldResolutionLogic(
                     dependencies.instantiatedVariableDefinitions(resolverOccurrenceId),
                 fragments = fragments,
             )
-        declareRootFieldInvocationBindings(fieldResolverOccurrence, reference.arguments)
+        declareRootFieldInvocationVariableBindings(fieldResolverOccurrence, reference.arguments)
         return fieldResolverOccurrence
     }
 
-    private fun declareRootFieldInvocationBindings(
+    private fun declareRootFieldInvocationVariableBindings(
         fieldResolverOccurrence: FieldResolverOccurrence,
         arguments: Arguments.Resolved,
     ) {
@@ -420,7 +420,7 @@ internal class FieldResolutionLogic(
                 is VariableDefinition.FromArgument ->
                     publication.operation.variableBindings.bindVariable(
                         variableId,
-                        bindingFor(arguments, definition),
+                        variableBindingFor(arguments, definition),
                     )
                 is VariableDefinition.FromField -> {
                     require(definition.providerFragment == ProviderFragment.QUERY) {
@@ -440,7 +440,7 @@ internal class FieldResolutionLogic(
         val publication = fieldResolverTask.publication
         currentInvocation = fieldResolverOccurrence
         val queryProducer = fieldResolverTask.launchIndependentQueryFragmentProducer(fieldResolverOccurrence)
-        completeVariablesProviderBindings(fieldResolverOccurrence, arguments)?.let { return it }
+        bindVariablesProviderResults(fieldResolverOccurrence, arguments)?.let { return it }
         val input = engineObjectDataOf(fieldResolverOccurrence.resolver.target.field.containingDef)
         val queryValue =
             when (val value = queryProducer.await()) {
@@ -475,9 +475,9 @@ internal class FieldResolutionLogic(
         }
     }
 
-    // Calls the tenant provider once for this occurrence and publishes its complete binding set.
+    // Calls the tenant provider once for this occurrence and publishes its complete variable binding set.
     // A provider failure becomes the owning field's error while also unblocking fragment work.
-    private suspend fun completeVariablesProviderBindings(
+    private suspend fun bindVariablesProviderResults(
         fieldResolverOccurrence: FieldResolverOccurrence,
         arguments: Arguments.Resolved,
     ): EngineErrorData? {
@@ -499,13 +499,13 @@ internal class FieldResolutionLogic(
             } catch (exception: Exception) {
                 if (exception.isJvmSignal()) throw exception
                 currentCoroutineContext().ensureActive()
-                completeVariablesProviderBindingsWithError(fieldResolverOccurrence)
+                bindVariablesProviderResultsWithError(fieldResolverOccurrence)
                 return EngineErrorData.of(exception)
             }
         if (values.keys != expectedNames) {
             val extra = values.keys - expectedNames
             val missing = expectedNames - values.keys
-            completeVariablesProviderBindingsWithError(fieldResolverOccurrence)
+            bindVariablesProviderResultsWithError(fieldResolverOccurrence)
             return EngineErrorData.of(
                 IllegalStateException(
                     buildString {
@@ -525,7 +525,7 @@ internal class FieldResolutionLogic(
         return null
     }
 
-    private fun completeVariablesProviderBindingsWithError(fieldResolverOccurrence: FieldResolverOccurrence) {
+    private fun bindVariablesProviderResultsWithError(fieldResolverOccurrence: FieldResolverOccurrence) {
         val publication = fieldResolverTask.publication
         fieldResolverOccurrence.variableDefinitions.forEach { definition ->
             if (definition.definition != VariableDefinition.FromProvider) return@forEach
@@ -536,9 +536,9 @@ internal class FieldResolutionLogic(
         }
     }
 
-    // Fills FromArgument bindings that were declared while their owning resolver key was symbolic.
-    // Bindings for already-ground owners received their values during binding declaration.
-    private fun completeFromArgumentBindings(
+    // Fills FromArgument variable bindings that were declared while their owning resolver key was symbolic.
+    // Variable bindings for already-ground owners received their values during variable binding declaration.
+    private fun completeFromArgumentVariableBindings(
         fieldResolverOccurrence: FieldResolverOccurrence,
         groundedArguments: Arguments.Ground,
     ) {
@@ -553,7 +553,7 @@ internal class FieldResolutionLogic(
             if (publication.operation.variableBindings.isBound(variableId)) return@forEach
             publication.operation.variableBindings.completeBinding(
                 variableId,
-                bindingFor(groundedArguments, definition),
+                variableBindingFor(groundedArguments, definition),
             )
         }
     }

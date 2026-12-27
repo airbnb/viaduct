@@ -39,7 +39,7 @@ class Engine2VariablesResolverContractTest : VariablesResolverContract, Engine2Q
 
     @Engine2Disabled(
         Engine2DisabledKind.ALT,
-        "Production permits object and Query RSS callbacks to bind the same variable name independently; runtime2 gives each resolver variable name one occurrence-local binding"
+        "Production permits object and Query RSS callbacks to bind the same variable name independently; runtime2 gives each resolver variable name one occurrence-local variable binding"
     )
     override fun `variables are coerced`() {
         super<VariablesResolverContract>.`variables are coerced`()

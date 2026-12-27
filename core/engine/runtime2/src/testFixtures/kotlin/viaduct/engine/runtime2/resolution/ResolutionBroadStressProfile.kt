@@ -70,7 +70,7 @@ enum class ResolutionBroadStressProfile(
                 ResolutionStructuralSignature.SYMBOLIC_RESOLVER_INSTANCE,
                 ResolutionStructuralSignature.OBJECT_PATH_VARIABLE_OWNER,
                 ResolutionStructuralSignature.PROVIDER_VARIABLE_OWNER,
-                ResolutionStructuralSignature.MIXED_BINDING_SOURCES,
+                ResolutionStructuralSignature.MIXED_VARIABLE_BINDING_SOURCES,
                 ResolutionStructuralSignature.ABSTRACT_PROVIDER_PATH,
                 ResolutionStructuralSignature.GREAT_GRANDPARENT_PARENT_DEMAND,
             ),

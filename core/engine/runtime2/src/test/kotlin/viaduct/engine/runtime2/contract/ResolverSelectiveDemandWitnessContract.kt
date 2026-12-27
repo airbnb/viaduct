@@ -12,8 +12,8 @@ import viaduct.engine.runtime2.model.testing.TestWorld
 import viaduct.engine.runtime2.model.testing.fragmentFrom
 import viaduct.engine.runtime2.model.testing.objectOf
 import viaduct.engine.runtime2.resolution.framework.ResolverInvocationObservation
-import viaduct.engine.runtime2.resolution.framework.instantiateBindings
-import viaduct.engine.runtime2.resolvers.instantiateBindings
+import viaduct.engine.runtime2.resolution.framework.instantiateVariableBindings
+import viaduct.engine.runtime2.resolvers.instantiateVariableBindings
 import viaduct.graphql.schema.ViaductSchema
 
 interface ResolverSelectiveDemandWitnessContract : ResolverContract {
@@ -54,7 +54,7 @@ interface ResolverSelectiveDemandWitnessContract : ResolverContract {
             setOf("base", "computed"),
             requireNotNull(producerDemand)
                 .merge(itemType)
-                .instantiateBindings(resolution.operation)
+                .instantiateVariableBindings(resolution.operation)
                 .groundKeys()
                 .mapTo(linkedSetOf()) { key -> key.field.name },
         )

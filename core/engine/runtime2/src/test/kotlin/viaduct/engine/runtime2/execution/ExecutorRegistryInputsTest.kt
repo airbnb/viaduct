@@ -1939,7 +1939,7 @@ class ExecutorRegistryInputsTest {
         }
 
     @Test
-    fun `node demand selections are equal when their demand and bindings are`() {
+    fun `node demand selections are equal when their demand and variable bindings are`() {
         val fixture = Fixture(NODE_SCHEMA)
         val selections = fixture.context.engineSelectionSetFactory.engineSelectionSet("User", "__typename", emptyMap())
         val demand = graphql.parser.Parser().parseDocument("{ __typename }").getDefinitionsOfType(graphql.language.OperationDefinition::class.java).single().selectionSet

@@ -35,7 +35,7 @@ internal class OrchestrationTask private constructor(
     val closedConstructionDemand: ClosedConstructionDemandContext,
     creator: ResolutionTask?,
 ) : CoroutineOrchestrationTaskBase<OperationContext>(operation, objectOER, queryOER, creator) {
-    private var bindingDeclarationStarted = false
+    private var variableBindingDeclarationStarted = false
     internal lateinit var checkerPreparation: FieldCheckerPreparation
         private set
     internal var typeCheckerPublications = emptyList<SymbolicTypeCheckerPublicationOccurrence>()
@@ -78,7 +78,7 @@ internal class OrchestrationTask private constructor(
             )
 
         /**
-         * Returns a task ready for passive descent. Declares the closed demand's bindings, installs its
+         * Returns a task ready for passive descent. Declares the closed demand's variable bindings, installs its
          * `@parent` cells, reserves checker cells and prepares checker publications; dispatches nothing.
          */
         fun prepare(
@@ -103,7 +103,7 @@ internal class OrchestrationTask private constructor(
                     closedValueSelections = closedConstructionDemand.queryRooted.closedValueSelections,
                 )
             return OrchestrationTask(operation, objectOER, queryOER, closedConstructionDemand, creator).apply {
-                declareBindings()
+                declareVariableBindings()
                 listOf(this.objectOER, this.queryOER).forEach { oer ->
                     oer.occurrence.installParentBackedgeFields(
                         operation,
@@ -112,7 +112,7 @@ internal class OrchestrationTask private constructor(
                             .keys
                             .filterIsInstance<ObjectEngineResult.ParentKey>(),
                     )
-                    operation.bindingsState.markBindingsDeclared(oer.occurrence.target)
+                    operation.variableBindingDeclarations.markVariableBindingsDeclared(oer.occurrence.target)
                 }
                 checkerPreparation = FieldCheckerTask.prepareAll(this)
                 typeCheckerPublications = TypeCheckerTask.prepareAll(this)
@@ -194,13 +194,13 @@ internal class OrchestrationTask private constructor(
             }
     }
 
-    // Adds every binding introduced by the closed construction demand to the operation's binding domain.
-    // Grounded argument bindings receive values immediately; open and provider bindings remain pending.
-    private fun declareBindings() {
-        check(!bindingDeclarationStarted) {
-            "Resolution orchestration task attempted to declare its bindings twice"
+    // Adds every variable binding introduced by the closed construction demand to the operation's variable binding domain.
+    // Grounded argument variable bindings receive values immediately; open and provider variable bindings remain pending.
+    private fun declareVariableBindings() {
+        check(!variableBindingDeclarationStarted) {
+            "Resolution orchestration task attempted to declare its variable bindings twice"
         }
-        bindingDeclarationStarted = true
+        variableBindingDeclarationStarted = true
         listOf(closedConstructionDemand.objectRooted, closedConstructionDemand.queryRooted).forEach { closedOER ->
             closedOER.fieldResolverOccurrences.values.forEach { fieldResolverOccurrence ->
                 val ownerKey = fieldResolverOccurrence.selection.key
@@ -214,7 +214,7 @@ internal class OrchestrationTask private constructor(
                             if (ownerKey is ObjectEngineResult.GroundKey) {
                                 operation.variableBindings.bindVariable(
                                     variableId,
-                                    bindingFor(ownerKey.arguments, definition),
+                                    variableBindingFor(ownerKey.arguments, definition),
                                 )
                             } else {
                                 operation.variableBindings.declareBinding(variableId)
@@ -230,7 +230,7 @@ internal class OrchestrationTask private constructor(
                     val id = requireNotNull(variableDefinition.variable.instanceId)
                     val definition = variableDefinition.definition
                     if (definition is VariableDefinition.FromArgument && ownerKey is ObjectEngineResult.GroundKey) {
-                        operation.variableBindings.bindVariable(id, bindingFor(ownerKey.arguments, definition))
+                        operation.variableBindings.bindVariable(id, variableBindingFor(ownerKey.arguments, definition))
                     } else {
                         operation.variableBindings.declareBinding(id)
                     }
@@ -282,7 +282,7 @@ internal class OrchestrationTask private constructor(
 }
 
 // Reads one FromArgument definition from grounded arguments while preserving argument errors.
-internal fun bindingFor(
+internal fun variableBindingFor(
     arguments: Arguments.Ground,
     definition: VariableDefinition.FromArgument,
 ): VariableBinding =

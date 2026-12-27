@@ -30,7 +30,7 @@ private class EvaluationNode(
 }
 
 /** Evaluates implicit DNF outcomes with incremental propagation over the compact graph. */
-internal suspend fun InclusionCondition.includeAnyReadyAlternative(binding: suspend (Arguments.Variable) -> Boolean): Boolean {
+internal suspend fun InclusionCondition.includeAnyReadyAlternative(variableBinding: suspend (Arguments.Variable) -> Boolean): Boolean {
     val prunedCondition = pruneContradictions()
     // The scope below stops a cancelled task; the constant returns bypass it.
     currentCoroutineContext().ensureActive()
@@ -90,7 +90,7 @@ internal suspend fun InclusionCondition.includeAnyReadyAlternative(binding: susp
                     InclusionCondition.Always -> node.summary = EvaluationSummary(hasTrue = true)
                     InclusionCondition.Never -> node.summary = EvaluationSummary(hasFalse = true)
                     is InclusionCondition.Requires -> {
-                        val evaluation = async { resultOfSuspend { condition.include(binding) } }
+                        val evaluation = async { resultOfSuspend { condition.include(variableBinding) } }
                         evaluation.invokeOnCompletion { completions.trySend(node) }
                         evaluations[node] = evaluation
                         node.summary = EvaluationSummary(hasPending = true)

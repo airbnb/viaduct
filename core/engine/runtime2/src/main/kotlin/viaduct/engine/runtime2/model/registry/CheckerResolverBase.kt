@@ -341,7 +341,7 @@ private fun ResolverTarget.requireArgumentOwner(
     }
 }
 
-/** Checker path bindings must be computable without depending on their own unresolved value. */
+/** Checker path variable bindings must be computable without depending on their own unresolved value. */
 private fun ResolverFragmentTemplates.requireCheckerVariableDependencies() {
     val used =
         objectFragmentTemplate.constructionSelections().usedVariables() +

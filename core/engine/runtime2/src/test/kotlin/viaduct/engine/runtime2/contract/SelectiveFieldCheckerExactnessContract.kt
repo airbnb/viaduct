@@ -28,8 +28,8 @@ import viaduct.engine.runtime2.resolution.framework.CheckerKind
 import viaduct.engine.runtime2.resolution.framework.ResolutionObserver
 import viaduct.engine.runtime2.resolution.framework.ResolverInvocationObservation
 import viaduct.engine.runtime2.resolution.framework.SharedOperationContext
-import viaduct.engine.runtime2.resolution.framework.instantiateBindings
-import viaduct.engine.runtime2.resolvers.instantiateBindings
+import viaduct.engine.runtime2.resolution.framework.instantiateVariableBindings
+import viaduct.engine.runtime2.resolvers.instantiateVariableBindings
 import viaduct.engine.runtime2.schema.operationSelectionsFrom
 import viaduct.graphql.schema.ViaductSchema
 
@@ -75,7 +75,7 @@ interface SelectiveFieldCheckerExactnessContract {
                 setOf("checked", "raw", "dependency"),
                 assertNotNull(producerDemand.get())
                     .merge(itemType)
-                    .instantiateBindings(operation)
+                    .instantiateVariableBindings(operation)
                     .groundKeys()
                     .mapTo(linkedSetOf()) { key -> key.field.name },
             )

@@ -2,16 +2,16 @@ package viaduct.engine.runtime2.resolution
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import viaduct.engine.runtime2.coverage.ResolverBindingSource
+import viaduct.engine.runtime2.coverage.ResolverVariableBindingSource
 import viaduct.engine.runtime2.coverage.maxProviderPathDepth
-import viaduct.engine.runtime2.coverage.resolverBindingSources
+import viaduct.engine.runtime2.coverage.resolverVariableBindingSources
 import viaduct.engine.runtime2.model.ObjectEngineResult
 import viaduct.engine.runtime2.model.registry.ProviderFragment
 import viaduct.engine.runtime2.model.registry.VariableDefinition
 import viaduct.engine.runtime2.model.requireObjectField
 import viaduct.engine.runtime2.model.testing.TestWorld
 
-class ResolverBindingSourceTest {
+class ResolverVariableBindingSourceTest {
     @Test
     fun classifiesEachResolverVariableSource() {
         val schema = TestWorld.fromSDL(SCHEMA_SDL).schemas.loweredSchema
@@ -34,12 +34,12 @@ class ResolverBindingSourceTest {
 
         assertEquals(
             setOf(
-                ResolverBindingSource.PROVIDER,
-                ResolverBindingSource.ARGUMENT,
-                ResolverBindingSource.OBJECT_FIELD,
-                ResolverBindingSource.QUERY_FIELD,
+                ResolverVariableBindingSource.PROVIDER,
+                ResolverVariableBindingSource.ARGUMENT,
+                ResolverVariableBindingSource.OBJECT_FIELD,
+                ResolverVariableBindingSource.QUERY_FIELD,
             ),
-            definitions.resolverBindingSources(),
+            definitions.resolverVariableBindingSources(),
         )
     }
 

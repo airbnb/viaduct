@@ -117,7 +117,7 @@ class SingularQueryGuardIsolationTest : ResolutionDispatcherResource {
     private fun world(
         mode: String,
         leafCalls: AtomicInteger,
-        beforeBinding: suspend (String) -> Unit
+        beforeVariableBinding: suspend (String) -> Unit
     ): TestWorld =
         TestWorld.fromSDL(
             schemaSDL = "type Query { bad: Int!, good: Int!, source: Int!, leaf: Int!, echo(value: Int!): Int! }",
@@ -133,7 +133,7 @@ class SingularQueryGuardIsolationTest : ResolutionDispatcherResource {
                         ),
                     ) { _, query, _ -> query.outputValue("source") }
                         .withVariablesProvider(setOf("enabled")) {
-                            beforeBinding(name)
+                            beforeVariableBinding(name)
                             mapOf("enabled" to true)
                         }
                 }

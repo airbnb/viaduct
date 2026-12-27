@@ -315,7 +315,7 @@ internal class FieldResolverTask(
             resolutionLogic.validate()
         } catch (cause: Exception) {
             currentCoroutineContext().ensureActive()
-            // Validation precedes provider readers, so no helper will complete their bindings.
+            // Validation precedes provider readers, so no helper will complete their variable bindings.
             publication.variableProviderReads.forEach { providerRead ->
                 publication.operation.variableBindings.completeBinding(
                     requireNotNull(providerRead.definition.variable.instanceId),
@@ -391,7 +391,7 @@ internal class FieldResolverTask(
         if (publication.variableProviderReads.isNotEmpty()) {
             fieldTaskScope.launch {
                 if (!publication.publicationCell.fetchActivated()) return@launch
-                launchProviderBindings(
+                launchProviderVariableBindings(
                     publication.operation,
                     publication.variableProviderReads,
                 )
@@ -424,13 +424,13 @@ internal class FieldResolverTask(
                     EngineObjectOrErrorData.of(objectValue)
                 } catch (cause: Exception) {
                     currentCoroutineContext().ensureActive()
-                    completeQueryPathBindingsWithError(fieldResolverOccurrence)
+                    completeQueryPathVariableBindingsWithError(fieldResolverOccurrence)
                     EngineObjectOrErrorData.of(EngineErrorData.of(cause))
                 }
             }
     }
 
-    private fun completeQueryPathBindingsWithError(fieldResolverOccurrence: FieldResolverOccurrence) {
+    private fun completeQueryPathVariableBindingsWithError(fieldResolverOccurrence: FieldResolverOccurrence) {
         fieldResolverOccurrence.fragments.queryFragment.pathVariableDefinitions.forEach { definition ->
             publication.operation.variableBindings.completeBinding(
                 requireNotNull(definition.variable.instanceId),
@@ -479,7 +479,7 @@ private suspend fun FieldResolverDependencies.resolveQueryFragment(
         )
     operation.resolutionObserver.onIndependentQueryFragmentPrepared?.invoke(queryFragment.resolverOccurrenceId, queryResult)
     operation.dispatcher.dispatchOrchestration(orchestration)
-    completeProviderBindings(
+    completeProviderVariableBindings(
         operation = operation,
         providerReads =
             queryFragment.pathVariableDefinitions.map { definition ->

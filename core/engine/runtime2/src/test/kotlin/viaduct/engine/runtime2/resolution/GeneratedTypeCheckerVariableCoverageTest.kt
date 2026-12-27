@@ -65,15 +65,15 @@ class GeneratedTypeCheckerVariableCoverageTest : ResolverContract, ResolutionDis
     }
 
     @Test
-    fun `a checker invocation without its completed bindings is not variable activation`() {
+    fun `a checker invocation without its completed variable bindings is not variable activation`() {
         val observation = observation()
-        val withoutBindings = observation.copy(
+        val withoutVariableBindings = observation.copy(
             operation = SharedOperationContext.create(
                 observation.world,
                 resolutionObserver = observation.operation.resolutionObserver,
             ),
         )
-        val coverage = withoutBindings.typeCheckerCoverage()
+        val coverage = withoutVariableBindings.typeCheckerCoverage()
         assertTrue(GeneratedTypeCheckerSignature.TYPE_CHECKER in coverage)
         assertFalse(coverage.any { it in variableSignatures })
     }

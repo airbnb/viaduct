@@ -234,15 +234,15 @@ private class TypeCheckerDemandOracle(
     }
 }
 
-/** A failed binding excludes its compact Boolean branch without suppressing successful siblings. */
+/** A failed variable binding excludes its compact Boolean branch without suppressing successful siblings. */
 fun InclusionCondition.hasIncludedAlternative(variableBindings: VariableBindingsState): Boolean {
-    val bindings = mutableMapOf<Arguments.Variable, Boolean>()
+    val booleanVariableBindings = mutableMapOf<Arguments.Variable, Boolean>()
     usedVariables().forEach { variable ->
-        val binding = variableBindings.getBinding(requireNotNull(variable.instanceId))
-        val value = (binding as? VariableBinding.Input)?.value
-        if (value is Boolean) bindings[variable] = value
+        val variableBinding = variableBindings.getBinding(requireNotNull(variable.instanceId))
+        val value = (variableBinding as? VariableBinding.Input)?.value
+        if (value is Boolean) booleanVariableBindings[variable] = value
     }
-    return includeIfBound(bindings)
+    return includeIfBound(booleanVariableBindings)
 }
 
 private class CheckedObjectAddress(

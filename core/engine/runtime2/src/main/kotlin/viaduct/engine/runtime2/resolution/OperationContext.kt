@@ -11,13 +11,13 @@ import viaduct.engine.runtime2.resolution.framework.CycleCheckState
 import viaduct.engine.runtime2.resolution.framework.SharedOperationContext
 
 /**
- * One Resolution execution scope: scheduling, observation, cycle checking, and binding readiness.
+ * One Resolution execution scope: scheduling, observation, cycle checking, and variable binding readiness.
  * Child execution scopes share the logical operation's configuration and mutable state references.
  */
 internal interface OperationContext : SharedOperationContext<CoroutineTaskDispatcher>, ExecutionScope {
     val requestScope: CoroutineScope
     val cycleChecker: CycleCheckState
-    val bindingsState: BindingDeclarationsState
+    val variableBindingDeclarations: VariableBindingDeclarations
     val passiveValues: PassiveValueResolutionLogic
     val demandCache: OperationDemandCache
 
@@ -29,14 +29,14 @@ internal interface OperationContext : SharedOperationContext<CoroutineTaskDispat
     fun forChildScope(
         requestScope: CoroutineScope,
         inOrderedMutation: Boolean = this.inOrderedMutation,
-    ): OperationContext = create(this, requestScope, cycleChecker, bindingsState, demandCache, inOrderedMutation)
+    ): OperationContext = create(this, requestScope, cycleChecker, variableBindingDeclarations, demandCache, inOrderedMutation)
 
     companion object {
         fun create(
             base: SharedOperationContext<*>,
             requestScope: CoroutineScope,
             cycleChecker: CycleCheckState = CycleCheckState.create(),
-            bindingsState: BindingDeclarationsState = BindingDeclarationsState(),
+            variableBindingDeclarations: VariableBindingDeclarations = VariableBindingDeclarations(),
             demandCache: OperationDemandCache = OperationDemandCache(),
             inOrderedMutation: Boolean = false,
         ): OperationContext {
@@ -56,7 +56,7 @@ internal interface OperationContext : SharedOperationContext<CoroutineTaskDispat
                 SharedOperationContext<CoroutineTaskDispatcher> by operationDelegate {
                 override val requestScope = requestScope
                 override val cycleChecker = cycleChecker
-                override val bindingsState = bindingsState
+                override val variableBindingDeclarations = variableBindingDeclarations
                 override val inOrderedMutation = inOrderedMutation
                 override val passiveValues = PassiveValueResolutionLogic(this)
                 override val demandCache = demandCache

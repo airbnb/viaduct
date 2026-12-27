@@ -11,7 +11,7 @@ import viaduct.engine.runtime2.model.requireType
 import viaduct.engine.runtime2.model.testing.TestWorld
 import viaduct.engine.runtime2.model.testing.fragmentFrom
 import viaduct.engine.runtime2.resolution.framework.SharedOperationContext
-import viaduct.engine.runtime2.resolution.framework.instantiateBindings
+import viaduct.engine.runtime2.resolution.framework.instantiateVariableBindings
 import viaduct.graphql.schema.ViaductSchema
 
 class SuccessorDemandTest {
@@ -121,18 +121,18 @@ class SuccessorDemandTest {
         val full =
             SharedOperationContext.create(world).let {
                     resolutionOperation ->
-                selections.successorDemand(resolutionOperation).merge(schema.loweredSchema.requireQueryTypeDef()).instantiateBindings(resolutionOperation)
+                selections.successorDemand(resolutionOperation).merge(schema.loweredSchema.requireQueryTypeDef()).instantiateVariableBindings(resolutionOperation)
             }[schema.loweredSchema.key(schema.loweredSchema.requireQueryTypeDef(), "root")]
                 .subselections
         val boundaries =
             SharedOperationContext.create(world).let {
                     resolutionOperation ->
-                selections.successorBoundaryDemand(resolutionOperation).merge(schema.loweredSchema.requireQueryTypeDef()).instantiateBindings(resolutionOperation)
+                selections.successorBoundaryDemand(resolutionOperation).merge(schema.loweredSchema.requireQueryTypeDef()).instantiateVariableBindings(resolutionOperation)
             }[schema.loweredSchema.key(schema.loweredSchema.requireQueryTypeDef(), "root")]
                 .subselections
         val rootType = schema.loweredSchema.requireType("Root") as ViaductSchema.Object
-        val fullRoot = SharedOperationContext.create(world).let { resolutionOperation -> full.merge(rootType).instantiateBindings(resolutionOperation) }
-        val boundaryRoot = SharedOperationContext.create(world).let { resolutionOperation -> boundaries.merge(rootType).instantiateBindings(resolutionOperation) }
+        val fullRoot = SharedOperationContext.create(world).let { resolutionOperation -> full.merge(rootType).instantiateVariableBindings(resolutionOperation) }
+        val boundaryRoot = SharedOperationContext.create(world).let { resolutionOperation -> boundaries.merge(rootType).instantiateVariableBindings(resolutionOperation) }
 
         assertEquals(
             setOf("consumer", "source", "box"),
@@ -151,7 +151,7 @@ class SuccessorDemandTest {
             SharedOperationContext.create(world).let { resolutionOperation ->
                 fullBox.subselections
                     .merge(boxType)
-                    .instantiateBindings(resolutionOperation)
+                    .instantiateVariableBindings(resolutionOperation)
                     .groundKeys()
                     .fieldNames()
             },
@@ -161,7 +161,7 @@ class SuccessorDemandTest {
             SharedOperationContext.create(world).let { resolutionOperation ->
                 boundaryBox.subselections
                     .merge(boxType)
-                    .instantiateBindings(resolutionOperation)
+                    .instantiateVariableBindings(resolutionOperation)
                     .groundKeys()
                     .fieldNames()
             },

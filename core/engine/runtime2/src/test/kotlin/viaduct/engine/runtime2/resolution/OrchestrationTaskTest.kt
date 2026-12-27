@@ -190,10 +190,10 @@ class OrchestrationTaskTest : ResolutionDispatcherResource {
         assertEquals(setOf("checked", "raw"), children.keys)
         for (checked in listOf(false, true)) {
             for (raw in listOf(false, true)) {
-                val bindings = mapOf(checkedVariable to checked, rawVariable to raw)
-                assertEquals(checked || raw, valueSelection.inclusionCondition.include(bindings))
-                assertEquals(checked, children.getValue("checked").inclusionCondition.include(bindings))
-                assertEquals(raw, children.getValue("raw").inclusionCondition.include(bindings))
+                val variableBindings = mapOf(checkedVariable to checked, rawVariable to raw)
+                assertEquals(checked || raw, valueSelection.inclusionCondition.include(variableBindings))
+                assertEquals(checked, children.getValue("checked").inclusionCondition.include(variableBindings))
+                assertEquals(raw, children.getValue("raw").inclusionCondition.include(variableBindings))
             }
         }
     }

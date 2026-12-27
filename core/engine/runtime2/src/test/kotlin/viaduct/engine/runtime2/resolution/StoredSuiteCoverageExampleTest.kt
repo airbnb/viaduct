@@ -141,7 +141,7 @@ class StoredSuiteCoverageExampleTest : CorrectResolutionPostTestPolicy, Resoluti
         suite.replay(selected = caseId) { world, testCase ->
             val observation = observeGeneratedCase(world, testCase).assertAll(
                 GeneratedCaseAssertions.defaultGeneratedContract +
-                    GeneratedCaseAssertions.fromFieldBindings,
+                    GeneratedCaseAssertions.fromFieldVariableBindings,
             )
             records = observation.ordinary.subject.coverageRecords(example.execution)
         }

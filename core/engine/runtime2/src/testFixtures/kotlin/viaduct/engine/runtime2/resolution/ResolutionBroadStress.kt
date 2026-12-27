@@ -31,7 +31,7 @@ import viaduct.engine.runtime2.contract.registeredResolverOccurrenceApplicationI
 import viaduct.engine.runtime2.contract.registeredResolverOccurrenceApplicationIdentityCountsFor
 import viaduct.engine.runtime2.contract.registeredResolverOccurrenceApplicationKeyCounts
 import viaduct.engine.runtime2.contract.registeredResolverOccurrences
-import viaduct.engine.runtime2.contract.validateFromFieldBindings
+import viaduct.engine.runtime2.contract.validateFromFieldVariableBindings
 import viaduct.engine.runtime2.correctresolution.CorrectnessResolverObserver
 import viaduct.engine.runtime2.correctresolution.correctResolution
 import viaduct.engine.runtime2.model.EngineOutputData
@@ -526,7 +526,7 @@ suspend fun runResolutionBroadStress(
                 assertTrue(
                     result.correctResolution(operation, fragment),
                 )
-                result.validateFromFieldBindings(
+                result.validateFromFieldVariableBindings(
                     operation,
                     occurrenceWitness.applications
                         .map { application -> application.resolverOccurrenceId }

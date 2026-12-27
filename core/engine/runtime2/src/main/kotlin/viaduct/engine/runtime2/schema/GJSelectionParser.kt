@@ -48,7 +48,7 @@ import viaduct.graphql.utils.SelectionsParserUtils
 internal class GJSelectionParser(
     private val sourceSchema: GraphQLSchema,
     private val schema: ViaductSchema,
-    private val variableValues: Map<String, BoundInputData?>,
+    private val variableBindings: Map<String, BoundInputData?>,
     private val unboundVariables: UnboundVariables = UnboundVariables.Rejected,
     private val preserveSourceResponseKeys: Boolean = false,
 ) {
@@ -335,14 +335,14 @@ internal class GJSelectionParser(
                 .mapNotNull { argumentDefinition ->
                     val writtenArgument = suppliedArguments[argumentDefinition.name]
                     val suppliedArgument =
-                        writtenArgument?.takeUnless { unboundVariables.leavesOut(it.value, variableValues) }
+                        writtenArgument?.takeUnless { unboundVariables.leavesOut(it.value, variableBindings) }
                     when {
                         suppliedArgument != null ->
                             argumentDefinition.name to
                                 decodeArgumentAst(
                                     type = argumentDefinition.type,
                                     value = suppliedArgument.value,
-                                    variableValues = variableValues,
+                                    variableBindings = variableBindings,
                                     schema = schema,
                                     unboundVariables = unboundVariables,
                                 )
@@ -351,7 +351,7 @@ internal class GJSelectionParser(
                                 decodeInputValue(
                                     argumentDefinition.type,
                                     argumentDefinition.argumentDefaultValue,
-                                    variableValues,
+                                    variableBindings,
                                     schema,
                                     unboundVariables,
                                 )
@@ -360,7 +360,7 @@ internal class GJSelectionParser(
                                 unboundVariables.requireNullableIfLeftOut(
                                     argumentDefinition.type,
                                     writtenArgument.value,
-                                    variableValues,
+                                    variableBindings,
                                 ) { "argument '${argumentDefinition.name}'" }
                             }
                             null
@@ -384,9 +384,9 @@ internal class GJSelectionParser(
                                 InclusionCondition.Never
                             }
                         is VariableReference -> {
-                            val bound = variableValues[value.name]
+                            val bound = variableBindings[value.name]
                             when {
-                                variableValues.containsKey(value.name) ->
+                                variableBindings.containsKey(value.name) ->
                                     if (
                                         requireNotNull(bound as? Boolean) {
                                             "Directive variable ${value.name} must be Boolean"

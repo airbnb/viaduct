@@ -503,9 +503,9 @@ class SelectionMergeTest {
 
         for (parentIncluded in listOf(false, true)) {
             for (childIncluded in listOf(false, true)) {
-                val bindings = mapOf(parentVariable to parentIncluded, childVariable to childIncluded)
-                assertEquals(parentIncluded, merged.inclusionCondition.include(bindings))
-                assertEquals(parentIncluded && childIncluded, mergedChild.inclusionCondition.include(bindings))
+                val variableBindings = mapOf(parentVariable to parentIncluded, childVariable to childIncluded)
+                assertEquals(parentIncluded, merged.inclusionCondition.include(variableBindings))
+                assertEquals(parentIncluded && childIncluded, mergedChild.inclusionCondition.include(variableBindings))
             }
         }
         assertTrue(child.inclusionCondition.include(mapOf(childVariable to true)))
@@ -562,16 +562,16 @@ class SelectionMergeTest {
         val merged = selectionForestOf(first, singleton, second, first).merge(fixture.query)
         val visited = mutableListOf<Arguments.Variable>()
 
-        fun binding(variable: Arguments.Variable): Boolean {
+        fun variableBinding(variable: Arguments.Variable): Boolean {
             visited += variable
             check(variable != x) { "Excluded demand read x" }
             return variable == y
         }
 
-        assertTrue(merged[first.objectKey(fixture.query)].inclusionCondition.includeWith(::binding))
+        assertTrue(merged[first.objectKey(fixture.query)].inclusionCondition.includeWith(::variableBinding))
         assertEquals(listOf(z, y), visited)
         visited.clear()
-        assertFalse(merged[singleton.objectKey(fixture.query)].inclusionCondition.includeWith(::binding))
+        assertFalse(merged[singleton.objectKey(fixture.query)].inclusionCondition.includeWith(::variableBinding))
         assertEquals(listOf(z), visited)
         visited.clear()
         assertThrows<IllegalStateException> {
@@ -600,9 +600,9 @@ class SelectionMergeTest {
                 val mergedChild = merged.subselections.single()
                 listOf(false, true).forEach { xValue ->
                     listOf(false, true).forEach { yValue ->
-                        val bindings = mapOf(x to xValue, y to yValue)
-                        assertEquals(condition.include(bindings), merged.inclusionCondition.include(bindings))
-                        assertEquals(condition.include(bindings) && childCondition.include(bindings), mergedChild.inclusionCondition.include(bindings))
+                        val variableBindings = mapOf(x to xValue, y to yValue)
+                        assertEquals(condition.include(variableBindings), merged.inclusionCondition.include(variableBindings))
+                        assertEquals(condition.include(variableBindings) && childCondition.include(variableBindings), mergedChild.inclusionCondition.include(variableBindings))
                     }
                 }
             }
@@ -694,9 +694,9 @@ class SelectionMergeTest {
             assertEquals(2, parent.subselections.size)
             for (xValue in listOf(false, true)) {
                 for (yValue in listOf(false, true)) {
-                    val bindings = mapOf(x to xValue, y to yValue)
-                    assertEquals(xValue, a.inclusionCondition.include(bindings))
-                    assertEquals(yValue, b.inclusionCondition.include(bindings))
+                    val variableBindings = mapOf(x to xValue, y to yValue)
+                    assertEquals(xValue, a.inclusionCondition.include(variableBindings))
+                    assertEquals(yValue, b.inclusionCondition.include(variableBindings))
                 }
             }
         }

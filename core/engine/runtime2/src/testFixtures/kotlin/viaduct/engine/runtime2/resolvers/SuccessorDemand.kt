@@ -17,7 +17,7 @@ import viaduct.engine.runtime2.model.substituteTemplates
 import viaduct.engine.runtime2.model.usedVariables
 import viaduct.engine.runtime2.resolution.framework.Demand
 import viaduct.engine.runtime2.resolution.framework.SharedOperationContext
-import viaduct.engine.runtime2.resolution.framework.instantiateBindings
+import viaduct.engine.runtime2.resolution.framework.instantiateVariableBindings
 import viaduct.graphql.schema.ViaductSchema
 
 /** Extends this demand with every encountered successor resolver's transitive input demand. */
@@ -305,11 +305,11 @@ private fun SelectionForest.boundarySkeleton(operation: SharedOperationContext<*
 
 private fun Arguments.hasVariableTemplates(): Boolean = this !is Arguments.Ground && usedVariables().any(Arguments.Variable::isTemplate)
 
-// Future provider occurrences have no bindings yet; only occurrence-owned variables can be grounded.
+// Future provider occurrences have no variable bindings yet; only occurrence-owned variables can be grounded.
 private fun Arguments.successorArguments(
     operation: SharedOperationContext<*>,
     field: ViaductSchema.Field,
-): Arguments = if (hasVariableTemplates()) this else instantiateBindings(operation, field)
+): Arguments = if (hasVariableTemplates()) this else instantiateVariableBindings(operation, field)
 
 private data class KnownArgumentValue(val value: EngineInputData?)
 
@@ -325,26 +325,26 @@ private fun VariableDefinition.FromArgument.knownArgumentValue(arguments: Argume
 }
 
 private fun FieldValueResolver.objectFragmentWithFromArguments(arguments: Arguments): SelectionForest {
-    val bindings =
+    val variableBindings =
         declaredDependencies.variables.mapNotNull { (variable, definition) ->
             (definition as? VariableDefinition.FromArgument)?.let {
                 definition.knownArgumentValue(arguments)?.let { variable to it.value }
             }
         }.toMap()
-    return declaredDependencies.objectFragment.substitute(bindings)
+    return declaredDependencies.objectFragment.substitute(variableBindings)
 }
 
 private fun FieldCheckerResolver.objectFragmentWithFromArguments(arguments: Arguments): SelectionForest {
-    val bindings =
+    val variableBindings =
         variables.mapNotNull { (variable, definition) ->
             (definition as? VariableDefinition.FromArgument)?.let {
                 definition.knownArgumentValue(arguments)?.let { variable to it.value }
             }
         }.toMap()
-    return objectFragment.substitute(bindings)
+    return objectFragment.substitute(variableBindings)
 }
 
-private fun SelectionForest.substitute(bindings: Map<Arguments.Variable, EngineInputData?>): SelectionForest =
+private fun SelectionForest.substitute(variableBindings: Map<Arguments.Variable, EngineInputData?>): SelectionForest =
     flatMap { selection ->
         selectionForestOf(
             Selection.of(
@@ -354,12 +354,12 @@ private fun SelectionForest.substitute(bindings: Map<Arguments.Variable, EngineI
                         arguments =
                             selection.key.arguments.substituteTemplates(
                                 selection.key.field,
-                                bindings,
+                                variableBindings,
                             ),
                     ),
                 possibleTypes = selection.possibleTypes,
                 inclusionCondition = selection.inclusionCondition,
-                subselections = selection.subselections.substitute(bindings),
+                subselections = selection.subselections.substitute(variableBindings),
             ),
         )
     }

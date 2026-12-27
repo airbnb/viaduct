@@ -93,10 +93,10 @@ fun ViaductAndGJSchema.operationSelectionsFrom(
     )
 }
 
-/** Bindings accept external or canonical scalar inputs; unbound fragment variables require an explicit owner. */
+/** Variable bindings accept external or canonical scalar inputs; unbound fragment variables require an explicit owner. */
 fun ViaductAndGJSchema.materializeSelectionsFrom(
     source: String,
-    bindings: Map<String, BoundInputData?> = emptyMap(),
+    variableBindings: Map<String, BoundInputData?> = emptyMap(),
     variableField: ViaductSchema.ObjectField? = null,
     variableTarget: ResolverTarget? = null,
     preserveSourceResponseKeys: Boolean = false,
@@ -104,7 +104,7 @@ fun ViaductAndGJSchema.materializeSelectionsFrom(
     GJSelectionParser(
         sourceSchema = graphQLSchema,
         schema = loweredSchema,
-        variableValues = bindings,
+        variableBindings = variableBindings,
         unboundVariables =
             UnboundVariables.of(variableTarget ?: variableField?.let(ResolverTarget::FieldValueResolverTarget)),
         preserveSourceResponseKeys = preserveSourceResponseKeys,
@@ -112,27 +112,27 @@ fun ViaductAndGJSchema.materializeSelectionsFrom(
 
 internal fun ViaductAndGJSchema.specFragmentFromDocument(
     document: Document,
-    bindings: Map<String, BoundInputData?> = emptyMap(),
+    variableBindings: Map<String, BoundInputData?> = emptyMap(),
     variableField: ViaductSchema.ObjectField? = null,
     variableTarget: ResolverTarget? = null,
 ): ParsedSpecFragment =
     GJSelectionParser(
         sourceSchema = graphQLSchema,
         schema = loweredSchema,
-        variableValues = bindings,
+        variableBindings = variableBindings,
         unboundVariables = UnboundVariables.of(variableTarget ?: variableField?.let(ResolverTarget::FieldValueResolverTarget)),
         preserveSourceResponseKeys = true,
     ).specSelectionsFrom(document)
 
-/** Decodes a `ctx.query` or `ctx.mutation` selection; a variable missing from [bindings] is one the caller left out. */
+/** Decodes a `ctx.query` or `ctx.mutation` selection; a variable missing from [variableBindings] is one the caller left out. */
 internal fun ViaductAndGJSchema.subqueryFragmentFromDocument(
     document: Document,
-    bindings: Map<String, BoundInputData?>,
+    variableBindings: Map<String, BoundInputData?>,
 ): ParsedSpecFragment =
     GJSelectionParser(
         sourceSchema = graphQLSchema,
         schema = loweredSchema,
-        variableValues = bindings,
+        variableBindings = variableBindings,
         unboundVariables = UnboundVariables.LeftOut,
         preserveSourceResponseKeys = true,
     ).specSelectionsFrom(document)
@@ -141,5 +141,5 @@ private fun ViaductAndGJSchema.selectionParser(): GJSelectionParser =
     GJSelectionParser(
         sourceSchema = graphQLSchema,
         schema = loweredSchema,
-        variableValues = emptyMap(),
+        variableBindings = emptyMap(),
     )

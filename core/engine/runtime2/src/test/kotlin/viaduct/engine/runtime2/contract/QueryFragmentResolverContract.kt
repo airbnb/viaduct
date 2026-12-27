@@ -30,9 +30,9 @@ import viaduct.engine.runtime2.model.testing.fragmentFrom
 import viaduct.engine.runtime2.model.testing.objectOf
 import viaduct.engine.runtime2.resolution.framework.ResolverInvocationObservation
 import viaduct.engine.runtime2.resolution.framework.groundedArguments
-import viaduct.engine.runtime2.resolution.framework.instantiateBindings
+import viaduct.engine.runtime2.resolution.framework.instantiateVariableBindings
 import viaduct.engine.runtime2.resolution.framework.isContextuallyGrounded
-import viaduct.engine.runtime2.resolvers.instantiateBindings
+import viaduct.engine.runtime2.resolvers.instantiateVariableBindings
 import viaduct.graphql.schema.ViaductSchema
 
 /** Contract for field-resolver Query fragments under either OER-ownership policy. */
@@ -76,7 +76,7 @@ interface QueryFragmentResolverContract : ResolverContract {
     }
 
     @Test
-    fun `one fromArgument binding is shared by object and query fragments`() {
+    fun `one fromArgument variable binding is shared by object and query fragments`() {
         val testWorld =
             TestWorld.fromSDL(
                 schemaSDL =
@@ -249,7 +249,7 @@ interface QueryFragmentResolverContract : ResolverContract {
         assertTrue(queryOER.isDemanded())
         val oerExactKeys =
             queryOER.closedValueSelections
-                .instantiateBindings(resolution.operation)
+                .instantiateVariableBindings(resolution.operation)
                 .byGroundKey()
                 .keys
                 .mapTo(linkedSetOf()) { key -> key.field to key.arguments }

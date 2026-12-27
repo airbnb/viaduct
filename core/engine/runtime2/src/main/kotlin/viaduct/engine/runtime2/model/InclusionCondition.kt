@@ -2,11 +2,11 @@ package viaduct.engine.runtime2.model
 
 /** A symbolic Boolean condition controlling whether one selection occurrence is included. */
 sealed interface InclusionCondition {
-    fun include(bindings: Map<Arguments.Variable, Boolean>): Boolean
+    fun include(variableBindings: Map<Arguments.Variable, Boolean>): Boolean
 
-    fun includeWith(binding: (Arguments.Variable) -> Boolean): Boolean
+    fun includeWith(variableBinding: (Arguments.Variable) -> Boolean): Boolean
 
-    suspend fun include(binding: suspend (Arguments.Variable) -> Boolean): Boolean
+    suspend fun include(variableBinding: suspend (Arguments.Variable) -> Boolean): Boolean
 
     fun and(other: InclusionCondition): InclusionCondition = conjunction(this, other)
 
@@ -17,11 +17,11 @@ sealed interface InclusionCondition {
     fun mapVariables(transform: (Arguments.Variable) -> Arguments.Variable): InclusionCondition
 
     data object Always : InclusionCondition {
-        override suspend fun include(binding: suspend (Arguments.Variable) -> Boolean) = true
+        override suspend fun include(variableBinding: suspend (Arguments.Variable) -> Boolean) = true
 
-        override fun include(bindings: Map<Arguments.Variable, Boolean>) = true
+        override fun include(variableBindings: Map<Arguments.Variable, Boolean>) = true
 
-        override fun includeWith(binding: (Arguments.Variable) -> Boolean) = true
+        override fun includeWith(variableBinding: (Arguments.Variable) -> Boolean) = true
 
         override fun usedVariables(): Set<Arguments.Variable> = emptySet()
 
@@ -29,11 +29,11 @@ sealed interface InclusionCondition {
     }
 
     data object Never : InclusionCondition {
-        override suspend fun include(binding: suspend (Arguments.Variable) -> Boolean) = false
+        override suspend fun include(variableBinding: suspend (Arguments.Variable) -> Boolean) = false
 
-        override fun include(bindings: Map<Arguments.Variable, Boolean>) = false
+        override fun include(variableBindings: Map<Arguments.Variable, Boolean>) = false
 
-        override fun includeWith(binding: (Arguments.Variable) -> Boolean) = false
+        override fun includeWith(variableBinding: (Arguments.Variable) -> Boolean) = false
 
         override fun usedVariables(): Set<Arguments.Variable> = emptySet()
 
@@ -43,16 +43,16 @@ sealed interface InclusionCondition {
     data class Requires(
         val values: Map<Arguments.Variable, Boolean>,
     ) : InclusionCondition {
-        override suspend fun include(binding: suspend (Arguments.Variable) -> Boolean): Boolean {
+        override suspend fun include(variableBinding: suspend (Arguments.Variable) -> Boolean): Boolean {
             values.forEach { (variable, required) ->
-                if (binding(variable) != required) return false
+                if (variableBinding(variable) != required) return false
             }
             return true
         }
 
-        override fun include(bindings: Map<Arguments.Variable, Boolean>): Boolean = values.all { (variable, required) -> bindings.getValue(variable) == required }
+        override fun include(variableBindings: Map<Arguments.Variable, Boolean>): Boolean = values.all { (variable, required) -> variableBindings.getValue(variable) == required }
 
-        override fun includeWith(binding: (Arguments.Variable) -> Boolean): Boolean = values.all { (variable, required) -> binding(variable) == required }
+        override fun includeWith(variableBinding: (Arguments.Variable) -> Boolean): Boolean = values.all { (variable, required) -> variableBinding(variable) == required }
 
         override fun usedVariables(): Set<Arguments.Variable> = values.keys
 
@@ -73,11 +73,11 @@ sealed interface InclusionCondition {
 internal class Conjunction(val left: InclusionCondition, val right: InclusionCondition) : InclusionCondition {
     private val hashCode = 31 * left.hashCode() + right.hashCode()
 
-    override suspend fun include(binding: suspend (Arguments.Variable) -> Boolean) = evaluateConditionSuspending(this) { it.include(binding) }
+    override suspend fun include(variableBinding: suspend (Arguments.Variable) -> Boolean) = evaluateConditionSuspending(this) { it.include(variableBinding) }
 
-    override fun include(bindings: Map<Arguments.Variable, Boolean>) = evaluateCondition(this) { it.include(bindings) }
+    override fun include(variableBindings: Map<Arguments.Variable, Boolean>) = evaluateCondition(this) { it.include(variableBindings) }
 
-    override fun includeWith(binding: (Arguments.Variable) -> Boolean) = evaluateCondition(this) { it.includeWith(binding) }
+    override fun includeWith(variableBinding: (Arguments.Variable) -> Boolean) = evaluateCondition(this) { it.includeWith(variableBinding) }
 
     override fun usedVariables(): Set<Arguments.Variable> = collectUsedVariables(this)
 
@@ -95,11 +95,11 @@ internal class Disjunction(val left: InclusionCondition, val right: InclusionCon
         (left is InclusionCondition.Requires || left is Disjunction && left.hasOnlyRequirementAlternatives) &&
             (right is InclusionCondition.Requires || right is Disjunction && right.hasOnlyRequirementAlternatives)
 
-    override suspend fun include(binding: suspend (Arguments.Variable) -> Boolean) = evaluateConditionSuspending(this) { it.include(binding) }
+    override suspend fun include(variableBinding: suspend (Arguments.Variable) -> Boolean) = evaluateConditionSuspending(this) { it.include(variableBinding) }
 
-    override fun include(bindings: Map<Arguments.Variable, Boolean>) = evaluateCondition(this) { it.include(bindings) }
+    override fun include(variableBindings: Map<Arguments.Variable, Boolean>) = evaluateCondition(this) { it.include(variableBindings) }
 
-    override fun includeWith(binding: (Arguments.Variable) -> Boolean) = evaluateCondition(this) { it.includeWith(binding) }
+    override fun includeWith(variableBinding: (Arguments.Variable) -> Boolean) = evaluateCondition(this) { it.includeWith(variableBinding) }
 
     override fun usedVariables(): Set<Arguments.Variable> = collectUsedVariables(this)
 
@@ -175,8 +175,8 @@ private fun disjunction(
     }
 
 /**
- * Prunes contradicted branches and duplicate guarded requirement alternatives before binding.
- * Duplicate maps retain the original first alternative and its binding order. Common guards
+ * Prunes contradicted branches and duplicate guarded requirement alternatives before variable binding.
+ * Duplicate maps retain the original first alternative and its variable binding order. Common guards
  * are extracted conservatively; no conjunction is distributed over an OR, and this is not
  * a satisfiability decision or complete DNF normalization for arbitrary formulas.
  */
@@ -422,10 +422,10 @@ private fun collectUsedVariables(root: InclusionCondition): Set<Arguments.Variab
     return variables
 }
 
-/** Evaluates a condition after excluding every requirement with a missing binding. */
-internal fun InclusionCondition.includeIfBound(bindings: Map<Arguments.Variable, Boolean>): Boolean =
+/** Evaluates a condition after excluding every requirement with a missing variable binding. */
+internal fun InclusionCondition.includeIfBound(variableBindings: Map<Arguments.Variable, Boolean>): Boolean =
     evaluateCondition(this) { requirement ->
-        requirement.values.all { (variable, required) -> bindings[variable]?.let { it == required } == true }
+        requirement.values.all { (variable, required) -> variableBindings[variable]?.let { it == required } == true }
     }
 
 private class EvaluationFrame(

@@ -20,7 +20,7 @@ import viaduct.engine.runtime2.arbitrary.TestCaseCount
 import viaduct.engine.runtime2.arbitrary.checkResolverTestCases
 import viaduct.engine.runtime2.arbitrary.resolverBenchmarkFullConfig
 import viaduct.engine.runtime2.contract.registeredResolverApplicationIdentityCounts
-import viaduct.engine.runtime2.contract.validateFromFieldBindings
+import viaduct.engine.runtime2.contract.validateFromFieldVariableBindings
 import viaduct.engine.runtime2.correctresolution.CorrectnessResolverObserver
 import viaduct.engine.runtime2.correctresolution.correctResolution
 import viaduct.engine.runtime2.model.ObjectEngineResult
@@ -40,8 +40,8 @@ import viaduct.engine.runtime2.resolution.framework.CheckerInvocationObservation
 import viaduct.engine.runtime2.resolution.framework.CheckerKind
 import viaduct.engine.runtime2.resolution.framework.ResolverInvocationObservation
 import viaduct.engine.runtime2.resolution.framework.SharedOperationContext
-import viaduct.engine.runtime2.resolution.framework.instantiateBindings
-import viaduct.engine.runtime2.resolvers.instantiateBindings
+import viaduct.engine.runtime2.resolution.framework.instantiateVariableBindings
+import viaduct.engine.runtime2.resolvers.instantiateVariableBindings
 import viaduct.engine.runtime2.schema.lowering.LOWERED_TYPENAME_FIELD
 import viaduct.graphql.schema.ViaductSchema
 
@@ -335,10 +335,10 @@ internal class CurrentProfileBenchmarkSupport(
                             operation,
                             fragment.subselections
                                 .merge(world.schema.requireQueryTypeDef())
-                                .instantiateBindings(operation),
+                                .instantiateVariableBindings(operation),
                         ),
                     )
-                    result.validateFromFieldBindings(operation, observer.invokedResolverOccurrences())
+                    result.validateFromFieldVariableBindings(operation, observer.invokedResolverOccurrences())
                     verifiedCases += 1
                 }
             check(run.attemptedCases == FULL_CASE_COUNT)

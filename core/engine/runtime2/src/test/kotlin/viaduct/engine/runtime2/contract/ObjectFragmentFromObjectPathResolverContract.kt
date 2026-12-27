@@ -264,7 +264,7 @@ interface ObjectFragmentFromObjectPathResolverContract :
         val resolution = resolveNullableProviderPath("null")
 
         assertEquals<EngineResult?>(null, resolution.value)
-        assertEquals(VariableBinding.of(null), resolution.binding)
+        assertEquals(VariableBinding.of(null), resolution.variableBinding)
         assertEquals("consume", resolution.consumedKey)
         assertEquals(true, resolution.observedResultInput)
         assertEquals(null, resolution.consumedValue)
@@ -275,7 +275,7 @@ interface ObjectFragmentFromObjectPathResolverContract :
         val resolution = resolveNullableProviderPath("error")
 
         assertIs<ErrorEngineResult>(resolution.value)
-        assertEquals(VariableBinding.Error, resolution.binding)
+        assertEquals(VariableBinding.Error, resolution.variableBinding)
         assertEquals("consume", resolution.consumedKey)
         assertEquals(true, resolution.observedResultInput)
         assertIs<EngineErrorData>(resolution.consumedValue)
@@ -336,7 +336,7 @@ interface ObjectFragmentFromObjectPathResolverContract :
 
         return NullableProviderPathResolution(
             value = resolved.getCell(resultKey).get(),
-            binding = resolution.operation.variableBindings.getBinding(requireNotNull(boundVariable.instanceId)),
+            variableBinding = resolution.operation.variableBindings.getBinding(requireNotNull(boundVariable.instanceId)),
             observedResultInput = observedResultInput,
             consumedKey = consumedKey,
             consumedValue = consumedValue,
@@ -416,7 +416,7 @@ interface ObjectFragmentFromObjectPathResolverContract :
 
 private data class NullableProviderPathResolution(
     val value: EngineResult?,
-    val binding: VariableBinding,
+    val variableBinding: VariableBinding,
     val observedResultInput: Boolean,
     val consumedKey: String?,
     val consumedValue: EngineOutputData?,

@@ -31,7 +31,7 @@ import viaduct.graphql.schema.ViaductSchema
  * preserving aliases, inclusion conditions, and null/error/list structure.
  *
  * This implementation can reserve symbolic cells and value promises before their producers
- * install them, then await values and argument bindings without rekeying the cells. [reader]
+ * install them, then await values and argument variable bindings without rekeying the cells. [reader]
  * identifies the consuming resolver; [resultPath] identifies the selected object's occurrence.
  * The caller independently supplies [cycleChecker] for the reads. Claimed field- and type-checker
  * slots are awaited, combined, and enforced before a value is returned; unclaimed slots default
@@ -110,7 +110,7 @@ private class ResolverInputMaterializationLogic(
         )
     }
 
-    // Awaits every argument binding but preserves the selection's symbolic OER-cell identity.
+    // Awaits every argument variable binding but preserves the selection's symbolic OER-cell identity.
     private suspend fun ObjectMaterializeSelection.materializedObjectKey(): ObjectEngineResult.ObjectKey {
         if (key !is ObjectEngineResult.GroundKey) key.fetchGroundedArguments(operation)
         return key

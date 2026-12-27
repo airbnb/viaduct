@@ -308,7 +308,7 @@ private suspend fun executeSelections(
     schemas: ViaductAndGJSchema,
     executionContext: ResolutionExecutionContext,
     selections: String,
-    bindings: Map<String, Any?>,
+    variableBindings: Map<String, Any?>,
     mutation: Boolean,
 ): EngineObjectData.Sync {
     val root = if (mutation) {
@@ -323,7 +323,7 @@ private suspend fun executeSelections(
     }
     val fragment = schemas.specFragmentFromDocument(
         document = Parser.parse(source),
-        bindings = bindings,
+        variableBindings = variableBindings,
     ).fragment
     require(fragment.nominalType == root) {
         "Cannot execute selections with type ${fragment.nominalType.name} on schema root type ${root.name}"

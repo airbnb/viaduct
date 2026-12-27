@@ -8,7 +8,7 @@ import viaduct.engine.runtime2.model.testing.TestWorld
 /** Contract for variables produced by exact paths in the defining Query fragment. */
 interface FromQueryFieldResolverContract : ResolverContract {
     @TestFactory
-    fun `Query field bindings support every fragment consumer`() =
+    fun `Query field variable bindings support every fragment consumer`() =
         listOf(
             Triple("Query fragment", false, true),
             Triple("object fragment", true, false),

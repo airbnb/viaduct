@@ -706,7 +706,7 @@ private class CheckerInputCompiler(
                         }.orEmpty()
                         buildMap {
                             putAll(conditionValues)
-                            // Inactive bindings retain the provider's key contract; their guarded selections cannot read them.
+                            // Inactive variable bindings retain the provider's key contract; their guarded selections cannot read them.
                             providedNames.forEach { name -> put(name, values[name]) }
                             staticallyExcludedNames.forEach { name -> put(name, null) }
                         }

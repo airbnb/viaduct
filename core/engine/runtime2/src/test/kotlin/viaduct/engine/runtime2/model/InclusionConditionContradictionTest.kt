@@ -24,7 +24,7 @@ class InclusionConditionContradictionTest {
     private val guard = InclusionCondition.requires(mapOf(x to false))
 
     @Test
-    fun `ordinary evaluators exclude nested contradictions before reading bindings`(): Unit =
+    fun `ordinary evaluators exclude nested contradictions before reading variable bindings`(): Unit =
         runBlocking {
             val alternatives = xRequired.or(yRequired).or(zRequired)
             val condition = alternatives.and(guard)
@@ -45,7 +45,7 @@ class InclusionConditionContradictionTest {
         }
 
     @Test
-    fun `pruning retains the original left guard binding order`() {
+    fun `pruning retains the original left guard variable binding order`() {
         for (alternatives in listOf(xRequired.or(yRequired), xRequired.or(yRequired).or(zRequired))) {
             val condition = guard.and(alternatives)
             val visited = mutableListOf<Arguments.Variable>()
@@ -69,19 +69,19 @@ class InclusionConditionContradictionTest {
                 xRequired.or(yRequired).or(zRequired).and(wRequired.or(yRequired)),
             )
             for (bits in 0 until 16) {
-                val bindings = listOf(x, y, z, w).mapIndexed { index, variable -> variable to (bits and (1 shl index) != 0) }.toMap()
-                val xv = bindings.getValue(x)
-                val yv = bindings.getValue(y)
-                val zv = bindings.getValue(z)
-                val wv = bindings.getValue(w)
+                val variableBindings = listOf(x, y, z, w).mapIndexed { index, variable -> variable to (bits and (1 shl index) != 0) }.toMap()
+                val xv = variableBindings.getValue(x)
+                val yv = variableBindings.getValue(y)
+                val zv = variableBindings.getValue(z)
+                val wv = variableBindings.getValue(w)
                 val expected = listOf(xv || yv || zv, yv || zv || xv, (xv && wv) || yv || zv, (xv || yv || zv) && (wv || yv))
                 shapes.forEachIndexed { index, shape ->
                     for (condition in listOf(shape.and(guard), guard.and(shape))) {
-                        assertEquals(expected[index] && !xv, condition.include(bindings), "shape=$index bits=$bits")
-                        assertEquals(expected[index] && !xv, condition.include { bindings.getValue(it) })
+                        assertEquals(expected[index] && !xv, condition.include(variableBindings), "shape=$index bits=$bits")
+                        assertEquals(expected[index] && !xv, condition.include { variableBindings.getValue(it) })
                     }
                     val multiGuard = InclusionCondition.requires(mapOf(x to false, w to false))
-                    assertEquals(expected[index] && !xv && !wv, shape.and(multiGuard).include(bindings))
+                    assertEquals(expected[index] && !xv && !wv, shape.and(multiGuard).include(variableBindings))
                 }
             }
         }
@@ -149,9 +149,9 @@ class InclusionConditionContradictionTest {
         val condition = alternatives.and(positive).or(alternatives.and(negative))
         val pruned = condition.pruneContradictions()
         for (bits in 0 until 16) {
-            val bindings = listOf(x, y, z, w).mapIndexed { index, variable -> variable to (bits and (1 shl index) != 0) }.toMap()
-            val expected = (bindings.getValue(x) || bindings.getValue(y) || bindings.getValue(z)) && bindings.getValue(w)
-            assertEquals(expected, pruned.include(bindings), "bits=$bits")
+            val variableBindings = listOf(x, y, z, w).mapIndexed { index, variable -> variable to (bits and (1 shl index) != 0) }.toMap()
+            val expected = (variableBindings.getValue(x) || variableBindings.getValue(y) || variableBindings.getValue(z)) && variableBindings.getValue(w)
+            assertEquals(expected, pruned.include(variableBindings), "bits=$bits")
         }
     }
 

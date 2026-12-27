@@ -24,17 +24,17 @@ class InclusionConditionSharedEvaluationTest {
                 for (suspending in listOf(false, true)) {
                     var reads = 0
 
-                    fun binding(variable: Arguments.Variable): Boolean {
+                    fun variableBinding(variable: Arguments.Variable): Boolean {
                         assertTrue(++reads <= condition.nodeCount())
                         return variable != guard
                     }
                     val included = if (suspending) {
                         condition.include {
                             yield()
-                            binding(it)
+                            variableBinding(it)
                         }
                     } else {
-                        condition.includeWith(::binding)
+                        condition.includeWith(::variableBinding)
                     }
                     assertFalse(included)
                     assertEquals(2 * depth + 3, reads)

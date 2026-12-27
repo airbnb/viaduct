@@ -117,7 +117,7 @@ sealed interface MaterializeSelectionForest {
      * caller must first remove occurrences whose [MaterializeSelection.inclusionCondition] is
      * false in its variable-binding environment.
      *
-     * Collection happens before argument binding. Members of one response-key group must select
+     * Collection happens before argument variable binding. Members of one response-key group must select
      * the same concrete field with syntactically equal open arguments. Their subselection
      * occurrences are concatenated without recursively collecting them because the nested concrete
      * object type is not known yet.
@@ -278,7 +278,7 @@ private class MaterializeSelectionForestImpl(
     override fun constructionSelections(): SelectionForest = construction
 
     override fun collect(type: ViaductSchema.Object): ObjectMaterializeSelectionForest {
-        // Layouts retain immutable keys and child forests, never materialized values or fetched bindings.
+        // Layouts retain immutable keys and child forests, never materialized values or fetched variable bindings.
         // Conditional forests are filtered per input and do not benefit from retaining a cache.
         if (!isUnconditional) return collectUncached(type)
         val cache = layouts ?: synchronized(this) {
@@ -356,7 +356,7 @@ private class ObjectMaterializeSelectionForestImpl(
 
 private fun MaterializeSelectionForest.occurrences(): List<MaterializeSelection> = (this as MaterializeSelectionForestImpl).occurrences()
 
-/** Whether binding an occurrence can change any key or guard in this immutable forest. */
+/** Whether bound variable values for an occurrence can change any key or guard in this immutable forest. */
 internal fun MaterializeSelectionForest.containsVariables(): Boolean = (this as MaterializeSelectionForestImpl).containsVariables
 
 /** A reusable layout must still evaluate any runtime guards before concrete-type collection. */

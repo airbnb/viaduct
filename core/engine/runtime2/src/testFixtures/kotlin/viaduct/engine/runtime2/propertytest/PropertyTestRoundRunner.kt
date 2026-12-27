@@ -224,7 +224,11 @@ fun storedSuiteFor(
     }
 }
 
-internal fun ResolutionStructuralSignature.wireId(): String = name.lowercase().replace('_', '-')
+internal fun ResolutionStructuralSignature.wireId(): String =
+    when (this) {
+        ResolutionStructuralSignature.MIXED_VARIABLE_BINDING_SOURCES -> "mixed-binding-sources"
+        else -> name.lowercase().replace('_', '-')
+    }
 
 private fun structuralSignature(id: String): ResolutionStructuralSignature =
     ResolutionStructuralSignature.entries.singleOrNull { signature ->

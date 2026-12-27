@@ -425,8 +425,8 @@ class ResolverStartTest : ResolutionDispatcherResource {
                                         childOperation.cycleChecker,
                                     )
                                     assertSame(
-                                        task.publication.operation.bindingsState,
-                                        childOperation.bindingsState,
+                                        task.publication.operation.variableBindingDeclarations,
+                                        childOperation.variableBindingDeclarations,
                                     )
                                     outerJob.complete(currentCoroutineContext().job)
                                     executionContext
@@ -1153,10 +1153,10 @@ class ResolverStartTest : ResolutionDispatcherResource {
             val providedValue = CompletableDeferred<Int>()
             val providerStarted = CompletableDeferred<Unit>()
             val resolverCalls = mutableListOf<String>()
-            val world = bindingDependentQuery(
+            val world = variableDependentQuery(
                 // result requires source, whose value argument waits for the suspended variable provider.
                 resultRequiredSelections = "source(value: \$provided)",
-                provideBindings = {
+                provideVariables = {
                     providerStarted.complete(Unit)
                     mapOf("provided" to providedValue.await())
                 },
@@ -1190,9 +1190,9 @@ class ResolverStartTest : ResolutionDispatcherResource {
 
     private fun Throwable.originalBeforeStackTraceRecovery(): Throwable = generateSequence(this) { it.cause }.last()
 
-    private fun bindingDependentQuery(
+    private fun variableDependentQuery(
         resultRequiredSelections: String,
-        provideBindings: suspend () -> Map<String, Any?>,
+        provideVariables: suspend () -> Map<String, Any?>,
         resolveSource: suspend (Int) -> Any?,
         resolveResult: suspend (EngineObjectData.Sync) -> Any?,
         healthyValue: Int,
@@ -1211,7 +1211,7 @@ class ResolverStartTest : ResolutionDispatcherResource {
                     ) { input, _ ->
                         resolveResult(input)
                     }.withVariablesProvider(setOf("provided")) {
-                        provideBindings()
+                        provideVariables()
                     },
                     schema.requireObjectField("Query", "healthy") to fieldResolverOf(schema.emptyFragmentOf("Query")) { _, _ -> healthyValue },
                 )

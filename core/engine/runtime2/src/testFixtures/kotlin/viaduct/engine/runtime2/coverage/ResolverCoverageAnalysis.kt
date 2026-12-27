@@ -39,7 +39,7 @@ data class ResolverOccurrenceSignature(
     val locus: ResolverLocus,
     val stampClass: StampClass,
     val listAncestorCount: Int,
-    val bindingSources: Set<ResolverBindingSource>,
+    val variableBindingSources: Set<ResolverVariableBindingSource>,
     val maxProviderPathDepth: Int?,
     val maxArgumentPathDepth: Int = 0,
     val argumentState: ArgumentState,

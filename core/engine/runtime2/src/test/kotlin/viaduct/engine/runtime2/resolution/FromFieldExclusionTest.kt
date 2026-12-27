@@ -5,7 +5,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
-import viaduct.engine.runtime2.contract.validateFromFieldBindings
+import viaduct.engine.runtime2.contract.validateFromFieldVariableBindings
 import viaduct.engine.runtime2.correctresolution.CorrectnessResolverObserver
 import viaduct.engine.runtime2.correctresolution.correctResolution
 import viaduct.engine.runtime2.model.ErrorEngineResult
@@ -86,7 +86,7 @@ class FromFieldExclusionTest : ResolutionDispatcherResource {
     }
 
     @Test
-    fun `excluded errors do not poison a binding but included errors do`() {
+    fun `excluded errors do not poison a variable binding but included errors do`() {
         for (provider in ProviderFragment.entries) {
             val world = world(
                 provider,
@@ -172,7 +172,7 @@ class FromFieldExclusionTest : ResolutionDispatcherResource {
         val operation = SharedOperationContext.create(world.assumptions, resolutionObserver = observer)
         val fragment = world.schemas.fragmentFrom("fragment Query on Query { outer(enabled: $enabled, other: $other) $extra }")
         val result = operation.resolveWithTestDispatcher(fragment.subselections)
-        result.validateFromFieldBindings(operation, observer.invokedResolverOccurrences())
+        result.validateFromFieldVariableBindings(operation, observer.invokedResolverOccurrences())
         assertTrue(result.correctResolution(operation, fragment.subselections.merge(world.schema.requireQueryTypeDef())))
         val key = ObjectEngineResult.GroundKey.of(world.schema.requireObjectField("Query", "outer"), mapOf("enabled" to enabled, "other" to other))
         return Resolution(result.getCell(key).value.get(), observer.applications.toList())

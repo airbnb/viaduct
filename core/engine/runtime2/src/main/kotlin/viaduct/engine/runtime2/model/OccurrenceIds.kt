@@ -55,7 +55,7 @@ private data class ResolverOccurrenceIdImpl(
     val path: List<PathComponent>,
 ) : ResolverOccurrenceId {
     // Symbolic paths contain variable instances owned by earlier occurrences. Cache this
-    // immutable address's hash so repeated binding/cell lookups do not rewalk that lineage.
+    // immutable address's hash so repeated variable binding/cell lookups do not rewalk that lineage.
     private val addressHash = 31 * root.hashCode() + path.hashCode()
 
     override fun hashCode(): Int = addressHash

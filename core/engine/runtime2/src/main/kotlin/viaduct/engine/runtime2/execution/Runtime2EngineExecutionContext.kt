@@ -213,7 +213,7 @@ internal class Runtime2ExecutionHandle(
         val fragment =
             schemas.subqueryFragmentFromDocument(
                 document = selectionSet.toFragment().parsedDocument,
-                bindings = selectionSet.variables,
+                variableBindings = selectionSet.variables,
             ).fragment
         val selections = fragment.materializeSelections
         return when (options.operationType) {

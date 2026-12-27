@@ -57,36 +57,36 @@ class InclusionConditionTest {
         }
 
     @Test
-    fun `failed condition binding is rejected`() {
-        assertInvalidBinding(
-            binding = VariableBinding.Error,
+    fun `failed condition variable binding is rejected`() {
+        assertInvalidVariableBinding(
+            variableBinding = VariableBinding.Error,
             expectedMessage = "Inclusion-condition variable failed",
         )
     }
 
     @Test
-    fun `null condition binding is rejected`() {
-        assertInvalidBinding(
-            binding = VariableBinding.of(null),
+    fun `null condition variable binding is rejected`() {
+        assertInvalidVariableBinding(
+            variableBinding = VariableBinding.of(null),
             expectedMessage = "Inclusion-condition variable must contain a Boolean",
         )
     }
 
     @Test
-    fun `non-boolean condition binding is rejected`() {
-        assertInvalidBinding(
-            binding = VariableBinding.of(1),
+    fun `non-boolean condition variable binding is rejected`() {
+        assertInvalidVariableBinding(
+            variableBinding = VariableBinding.of(1),
             expectedMessage = "Inclusion-condition variable must contain a Boolean",
         )
     }
 
-    private fun assertInvalidBinding(
-        binding: VariableBinding,
+    private fun assertInvalidVariableBinding(
+        variableBinding: VariableBinding,
         expectedMessage: String,
     ) {
         val operation = SharedOperationContext.create(world)
         val variable = variable("condition")
-        operation.variableBindings.bindVariable(requireNotNull(variable.instanceId), binding)
+        operation.variableBindings.bindVariable(requireNotNull(variable.instanceId), variableBinding)
         val condition = InclusionCondition.requires(mapOf(variable to true))
 
         val failure =

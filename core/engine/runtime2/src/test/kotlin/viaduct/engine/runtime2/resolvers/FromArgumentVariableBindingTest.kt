@@ -20,9 +20,9 @@ import viaduct.engine.runtime2.model.testing.TestWorld
 import viaduct.engine.runtime2.model.testing.emptyFragmentOf
 import viaduct.engine.runtime2.resolution.framework.SharedOperationContext
 
-class FromArgumentBindingTest {
+class FromArgumentVariableBindingTest {
     @Test
-    fun `binding one resolver occurrence twice is rejected`() {
+    fun `variables of one resolver occurrence bound twice are rejected`() {
         val testWorld =
             TestWorld.fromSDL(
                 schemaSDL = "type Query { echo(value: Int): Int }",

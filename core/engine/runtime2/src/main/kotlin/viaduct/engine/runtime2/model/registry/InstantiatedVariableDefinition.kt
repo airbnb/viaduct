@@ -9,7 +9,7 @@ import viaduct.engine.runtime2.model.materializeSelectionForestOf
 /**
  * One variable instance and its occurrence-specific provider path.
  *
- * Equality is undefined. Binding identity belongs to [variable], not this read description.
+ * Equality is undefined. Variable binding identity belongs to [variable], not this read description.
  */
 sealed interface InstantiatedFieldPathDefinition {
     val variable: Arguments.Variable

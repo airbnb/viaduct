@@ -32,7 +32,7 @@ open class SymbolicFieldCheckerTest : ResolutionDispatcherResource {
     protected open val precomputedConstructionDemand = false
 
     @Test
-    fun `checker field bindings preserve null intermediates terminals and nested errors on both roots`() {
+    fun `checker field variable bindings preserve null intermediates terminals and nested errors on both roots`() {
         for (providerRoot in ProviderFragment.entries) {
             for (source in listOf("null", "{'token': null}", "{'token': error}", "{'token': [1, error]}")) {
                 val world = TestWorld.fromDSL(

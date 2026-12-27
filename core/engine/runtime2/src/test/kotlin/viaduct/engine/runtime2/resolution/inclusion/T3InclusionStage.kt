@@ -18,7 +18,7 @@ internal data class T3Vector(
     val includeRight: Boolean,
     val skipRight: Boolean,
 ) {
-    val bindings: Map<String, Boolean>
+    val variableBindings: Map<String, Boolean>
         get() =
             mapOf(
                 "includeLeft" to includeLeft,

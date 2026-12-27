@@ -59,7 +59,7 @@ internal fun seedAndT3World(vector: T3Vector): SeedAndT3Fixture {
                             )
                         }.withVariablesProvider(T3Vector.variableNames) {
                             providerApplications.incrementAndGet()
-                            vector.bindings
+                            vector.variableBindings
                         },
                 )
             },
@@ -137,7 +137,7 @@ internal fun inclusionCombinationWorld(): InclusionCombinationFixture {
                             )
                         }.withVariablesProvider(T3Vector.variableNames) {
                             t3ProviderApplications.incrementAndGet()
-                            currentVector.get().t3.bindings
+                            currentVector.get().t3.variableBindings
                         },
                     t2 to
                         fieldResolverOf(t2Fragment) { input, _ ->
@@ -149,7 +149,7 @@ internal fun inclusionCombinationWorld(): InclusionCombinationFixture {
                             )
                         }.withVariablesProvider(T2Vector.variableNames) {
                             t2ProviderApplications.incrementAndGet()
-                            currentVector.get().t2.bindings
+                            currentVector.get().t2.variableBindings
                         },
                     t1 to
                         fieldResolverOf(t1Fragment) { input, _ ->
@@ -161,7 +161,7 @@ internal fun inclusionCombinationWorld(): InclusionCombinationFixture {
                             )
                         }.withVariablesProvider(T1Vector.variableNames) {
                             t1ProviderApplications.incrementAndGet()
-                            currentVector.get().t1.bindings
+                            currentVector.get().t1.variableBindings
                         },
                 )
             },

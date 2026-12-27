@@ -36,7 +36,7 @@ enum class ResolverImplementation(
 
 internal fun ResolverPropertyTestDescriptor.execute() {
     ResolverPropertySubject(implementation).use { subject ->
-        subject.checkResolverProperties(suite, exactApplications = exactApplications, fromFieldBindings = fromFieldBindings)
+        subject.checkResolverProperties(suite, exactApplications = exactApplications, fromFieldVariableBindings = fromFieldVariableBindings)
     }
 }
 

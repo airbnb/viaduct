@@ -26,11 +26,11 @@ class InclusionConditionActivationTest {
     private val y = Arguments.Variable.of(field, "y")
 
     @Test
-    fun `fatal binding failures terminate activation`(): Unit =
+    fun `fatal variable binding failures terminate activation`(): Unit =
         runBlocking {
             assertFailsWith<AssertionError> {
                 withTimeout(1_000) {
-                    InclusionCondition.requires(mapOf(x to true)).includeAnyReadyAlternative { throw AssertionError("fatal binding") }
+                    InclusionCondition.requires(mapOf(x to true)).includeAnyReadyAlternative { throw AssertionError("fatal variable binding") }
                 }
             }
         }
@@ -111,7 +111,7 @@ class InclusionConditionActivationTest {
 
             assertTrue(
                 condition.includeAnyReadyAlternative { variable ->
-                    if (variable == x) error("failed binding") else true
+                    if (variable == x) error("failed variable binding") else true
                 },
             )
         }
@@ -126,7 +126,7 @@ class InclusionConditionActivationTest {
             assertFalse(condition.includeAnyReadyAlternative { false })
             assertFailsWith<IllegalStateException> {
                 condition.includeAnyReadyAlternative { variable ->
-                    if (variable == x) false else error("failed binding")
+                    if (variable == x) false else error("failed variable binding")
                 }
             }
         }
@@ -143,7 +143,7 @@ class InclusionConditionActivationTest {
             assertFailsWith<IllegalStateException> {
                 condition.includeAnyReadyAlternative { variable ->
                     when (variable) {
-                        x -> error("failed binding")
+                        x -> error("failed variable binding")
                         y -> true
                         z -> false
                         else -> error("unexpected variable")
@@ -153,7 +153,7 @@ class InclusionConditionActivationTest {
         }
 
     @Test
-    fun `contradictory alternative does not propagate a binding failure`(): Unit =
+    fun `contradictory alternative does not propagate a variable binding failure`(): Unit =
         runBlocking {
             val condition =
                 InclusionCondition.requires(mapOf(x to true))
@@ -162,13 +162,13 @@ class InclusionConditionActivationTest {
 
             assertFalse(
                 condition.includeAnyReadyAlternative { variable ->
-                    if (variable == x) error("failed binding") else false
+                    if (variable == x) error("failed variable binding") else false
                 },
             )
         }
 
     @Test
-    fun `contradictory alternative does not await an irrelevant binding`(): Unit =
+    fun `contradictory alternative does not await an irrelevant variable binding`(): Unit =
         runBlocking {
             val suspended = CompletableDeferred<Boolean>()
             val condition =
@@ -199,19 +199,19 @@ class InclusionConditionActivationTest {
         }
 
     @Test
-    fun `nested contradictory alternatives do not propagate failed bindings`(): Unit =
+    fun `nested contradictory alternatives do not propagate failed variable bindings`(): Unit =
         runBlocking {
             for (condition in nestedContradictions()) {
                 assertFalse(
                     condition.includeAnyReadyAlternative { variable ->
-                        if (variable == x) error("irrelevant failed binding") else false
+                        if (variable == x) error("irrelevant failed variable binding") else false
                     }
                 )
             }
         }
 
     @Test
-    fun `nested contradictory alternatives do not await irrelevant bindings`(): Unit =
+    fun `nested contradictory alternatives do not await irrelevant variable bindings`(): Unit =
         runBlocking {
             val unresolved = CompletableDeferred<Boolean>()
             for (condition in nestedContradictions()) {
@@ -254,7 +254,7 @@ class InclusionConditionActivationTest {
     }
 
     @Test
-    fun `equal guarded alternatives exclude demand without reading a failed binding`(): Unit =
+    fun `equal guarded alternatives exclude demand without reading a failed variable binding`(): Unit =
         runBlocking {
             val z = Arguments.Variable.of(field, "z")
             val xRequired = InclusionCondition.requires(mapOf(x to true))
@@ -262,14 +262,14 @@ class InclusionConditionActivationTest {
             val condition = zRequired.and(xRequired).or(xRequired).and(zRequired)
             assertFalse(
                 condition.includeAnyReadyAlternative { variable ->
-                    check(variable == z) { "Excluded demand read a failed binding" }
+                    check(variable == z) { "Excluded demand read a failed variable binding" }
                     false
                 },
             )
         }
 
     @Test
-    fun `equal guarded alternatives exclude demand without awaiting a pending binding`(): Unit =
+    fun `equal guarded alternatives exclude demand without awaiting a pending variable binding`(): Unit =
         runBlocking {
             val z = Arguments.Variable.of(field, "z")
             val xRequired = InclusionCondition.requires(mapOf(x to true))
@@ -284,7 +284,7 @@ class InclusionConditionActivationTest {
         }
 
     @Test
-    fun `cancelling activation cancels binding evaluation`(): Unit =
+    fun `cancelling activation cancels variable binding evaluation`(): Unit =
         runBlocking {
             val started = CompletableDeferred<Unit>()
             val condition = InclusionCondition.requires(mapOf(x to true))

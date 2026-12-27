@@ -85,7 +85,7 @@ class PublicationValidationTest : ResolutionDispatcherResource {
         }
 
     @Test
-    fun `symbolic validation fails before provider reads and terminates their bindings`(): Unit =
+    fun `symbolic validation fails before provider reads and terminates their variable bindings`(): Unit =
         runBlocking(resolverDispatcher) {
             withTimeout(5_000) {
                 coroutineScope {

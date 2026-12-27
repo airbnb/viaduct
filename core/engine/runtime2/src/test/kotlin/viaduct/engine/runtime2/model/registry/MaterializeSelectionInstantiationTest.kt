@@ -32,7 +32,7 @@ class MaterializeSelectionInstantiationTest {
     }
 
     @Test
-    fun `mixed trees retain static children and distinct occurrence bindings`() {
+    fun `mixed trees retain static children and distinct occurrence variable bindings`() {
         val source = schema.fragmentFrom("fragment Input on Query { child { flag } echo(value: ${'$'}v) }", variableTarget = target).materializeSelections
         val first = source.instantiateVariables(occurrence())
         val second = source.instantiateVariables(occurrence())

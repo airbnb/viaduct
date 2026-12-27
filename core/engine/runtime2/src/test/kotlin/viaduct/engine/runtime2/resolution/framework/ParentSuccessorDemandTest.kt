@@ -75,11 +75,11 @@ class ParentSuccessorDemandTest {
 
         for (outer in listOf(false, true)) {
             for (inner in listOf(false, true)) {
-                val bindings = mapOf("outer" to outer, "inner" to inner)
+                val variableBindings = mapOf("outer" to outer, "inner" to inner)
                 for (selection in listOf(ancestorName, intermediateName)) {
                     assertEquals(
                         outer && inner,
-                        selection.inclusionCondition.includeWith { bindings.getValue(it.variableName) },
+                        selection.inclusionCondition.includeWith { variableBindings.getValue(it.variableName) },
                         "outer=$outer, inner=$inner",
                     )
                 }

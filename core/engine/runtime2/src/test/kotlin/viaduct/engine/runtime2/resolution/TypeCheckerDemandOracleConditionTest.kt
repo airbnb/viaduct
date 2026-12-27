@@ -25,7 +25,7 @@ open class TypeCheckerDemandOracleConditionTest : ResolutionDispatcherResource {
     protected open val precomputedConstructionDemand = false
 
     @Test
-    fun `oracle retains a successful alternative beside a failed binding`() {
+    fun `oracle retains a successful alternative beside a failed variable binding`() {
         val world = TestWorld.fromSDL("type Query { value: Boolean! }")
         val root = ObjectEngineResult.of(world.schema.requireQueryTypeDef(), mutable = true)
         val owner = ResolverOccurrenceId.at(root, emptyList())

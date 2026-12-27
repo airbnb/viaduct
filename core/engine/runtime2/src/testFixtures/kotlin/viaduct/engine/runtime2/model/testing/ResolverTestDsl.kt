@@ -371,7 +371,7 @@ private class Compiler(
         return GJSelectionParser(
             sourceSchema = schemas.graphQLSchema,
             schema = schema,
-            variableValues = emptyMap(),
+            variableBindings = emptyMap(),
             unboundVariables = UnboundVariables.of(target),
         ).specSelectionsFrom(fragment)
     }

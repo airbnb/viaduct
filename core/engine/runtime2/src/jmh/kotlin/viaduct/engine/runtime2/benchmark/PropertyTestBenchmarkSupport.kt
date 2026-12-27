@@ -16,7 +16,7 @@ import viaduct.engine.runtime2.arbitrary.ResolverTestCase
 import viaduct.engine.runtime2.arbitrary.SometimesPassiveFieldWeight
 import viaduct.engine.runtime2.contract.registeredResolverOccurrenceApplicationIdentityCounts
 import viaduct.engine.runtime2.contract.registeredResolverOccurrenceApplicationIdentityCountsFor
-import viaduct.engine.runtime2.contract.validateFromFieldBindings
+import viaduct.engine.runtime2.contract.validateFromFieldVariableBindings
 import viaduct.engine.runtime2.correctresolution.CorrectnessResolverObserver
 import viaduct.engine.runtime2.correctresolution.ValidatedResolution
 import viaduct.engine.runtime2.model.Fragment
@@ -32,8 +32,8 @@ import viaduct.engine.runtime2.propertytest.ResolverTestSuite
 import viaduct.engine.runtime2.propertytest.ResolverTestSuiteDefinition
 import viaduct.engine.runtime2.resolution.framework.ResolverInvocationObservation
 import viaduct.engine.runtime2.resolution.framework.SharedOperationContext
-import viaduct.engine.runtime2.resolution.framework.instantiateBindings
-import viaduct.engine.runtime2.resolvers.instantiateBindings
+import viaduct.engine.runtime2.resolution.framework.instantiateVariableBindings
+import viaduct.engine.runtime2.resolvers.instantiateVariableBindings
 
 internal const val DEFAULT_PROPERTY_TEST_LOOP_COUNT = 1
 
@@ -103,7 +103,7 @@ internal class PropertyTestBenchmarkSupport(
         val resolved = resolve(request, testCase, profilePhases)
         profilePhase(profilePhases, "correctResolution") { checkCorrectResolution(request, resolved) }
         profilePhase(profilePhases, "application identity oracle") { checkApplicationIdentities(resolved) }
-        profilePhase(profilePhases, "from-field binding oracle") { checkFromFieldBindings(resolved) }
+        profilePhase(profilePhases, "from-field variable binding oracle") { checkFromFieldVariableBindings(resolved) }
         blackhole.consume(resolved.result)
         return resolved.applications
     }
@@ -146,7 +146,7 @@ internal class PropertyTestBenchmarkSupport(
         val selections =
             request.fragment.subselections
                 .merge(request.world.schema.requireQueryTypeDef())
-                .instantiateBindings(resolved.operation)
+                .instantiateVariableBindings(resolved.operation)
         checkNotNull(ValidatedResolution.create(resolved.result, resolved.operation, selections)) {
             "${resolved.testCaseId}: correctResolution rejected the result"
         }
@@ -164,8 +164,8 @@ internal class PropertyTestBenchmarkSupport(
         }
     }
 
-    private fun checkFromFieldBindings(resolved: ResolvedCase) {
-        resolved.result.validateFromFieldBindings(resolved.operation, resolved.observedOccurrences)
+    private fun checkFromFieldVariableBindings(resolved: ResolvedCase) {
+        resolved.result.validateFromFieldVariableBindings(resolved.operation, resolved.observedOccurrences)
     }
 
     private inline fun <T> profilePhase(

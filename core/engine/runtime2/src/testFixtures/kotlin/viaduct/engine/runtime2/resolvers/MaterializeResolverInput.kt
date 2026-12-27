@@ -12,7 +12,7 @@ import viaduct.engine.runtime2.resolution.framework.materializeResult
  * Materializes a numbered reference resolver's runtime object or declared Query-fragment input.
  *
  * Delegates to [materializeResult]: selected cells and value promises must be installed, while
- * values and selection bindings may still be pending. The caller's [operation] and [cycleChecker]
+ * values and selection variable bindings may still be pending. The caller's [operation] and [cycleChecker]
  * are passed through unchanged. Claimed field- and type-checker slots are awaited, combined, and
  * enforced before a value is returned; unclaimed slots default open. A field denial returns before
  * the raw value only when no type result can combine with it.

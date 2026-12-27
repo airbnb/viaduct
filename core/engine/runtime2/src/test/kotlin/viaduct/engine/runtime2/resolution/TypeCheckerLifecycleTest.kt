@@ -150,7 +150,7 @@ open class TypeCheckerLifecycleTest : ResolutionDispatcherResource {
     }
 
     @Test
-    fun `failed checker provider terminates bindings and dependent values without invoking the checker`() {
+    fun `failed checker provider terminates variable bindings and dependent values without invoking the checker`() {
         val failure = IllegalStateException("checker provider failed")
         val world = providerWorld { throw failure }
         val recorder = CheckerApplicationRecorder()

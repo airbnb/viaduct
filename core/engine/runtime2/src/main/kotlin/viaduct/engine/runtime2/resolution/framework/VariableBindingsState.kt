@@ -8,23 +8,23 @@ import viaduct.engine.runtime2.model.VariableInstanceId
 
 /** The monotonic variable bindings belonging to one resolution operation. */
 class VariableBindingsState {
-    private val bindings =
+    private val variableBindings =
         ConcurrentHashMap<VariableInstanceId, Promise<VariableBinding>>()
 
-    /** Whether [variableId] has a completed binding, including one whose value is null. */
-    fun isBound(variableId: VariableInstanceId): Boolean = bindings[variableId]?.isCompleted == true
+    /** Whether [variableId] has a completed variable binding, including one whose value is null. */
+    fun isBound(variableId: VariableInstanceId): Boolean = variableBindings[variableId]?.isCompleted == true
 
-    /** Declares one incomplete binding. */
+    /** Declares one incomplete variable binding. */
     fun declareBinding(variableId: VariableInstanceId) {
         write(variableId, Promise.ofDeferred())
     }
 
-    /** Installs one already-completed binding. */
+    /** Installs one already-completed variable binding. */
     fun bindVariable(
         variableId: VariableInstanceId,
-        binding: VariableBinding,
+        variableBinding: VariableBinding,
     ) {
-        write(variableId, Promise.of(binding))
+        write(variableId, Promise.of(variableBinding))
     }
 
     fun bindVariable(
@@ -32,31 +32,31 @@ class VariableBindingsState {
         value: EngineInputData?,
     ) = bindVariable(variableId, VariableBinding.of(value))
 
-    /** Atomically completes one declared binding and reports whether this call won. */
+    /** Atomically completes one declared variable binding and reports whether this call won. */
     fun completeBinding(
         variableId: VariableInstanceId,
-        binding: VariableBinding,
-    ): Boolean = bindingPromise(variableId).complete(binding)
+        variableBinding: VariableBinding,
+    ): Boolean = variableBindingPromise(variableId).complete(variableBinding)
 
     fun completeBinding(
         variableId: VariableInstanceId,
         value: EngineInputData?,
     ) = completeBinding(variableId, VariableBinding.of(value))
 
-    /** Reads one completed binding without suspending. */
-    fun getBinding(variableId: VariableInstanceId): VariableBinding = bindingPromise(variableId).get()
+    /** Reads one completed variable binding without suspending. */
+    fun getBinding(variableId: VariableInstanceId): VariableBinding = variableBindingPromise(variableId).get()
 
-    /** Awaits one declared binding. */
-    suspend fun fetchBinding(variableId: VariableInstanceId): VariableBinding = bindingPromise(variableId).await()
+    /** Awaits one declared variable binding. */
+    suspend fun fetchBinding(variableId: VariableInstanceId): VariableBinding = variableBindingPromise(variableId).await()
 
     private fun write(
         variableId: VariableInstanceId,
-        binding: Promise<VariableBinding>,
+        variableBinding: Promise<VariableBinding>,
     ) {
-        check(bindings.putIfAbsent(variableId, binding) == null) {
+        check(variableBindings.putIfAbsent(variableId, variableBinding) == null) {
             "$variableId already written"
         }
     }
 
-    private fun bindingPromise(variableId: VariableInstanceId): Promise<VariableBinding> = checkNotNull(bindings[variableId]) { "$variableId not found" }
+    private fun variableBindingPromise(variableId: VariableInstanceId): Promise<VariableBinding> = checkNotNull(variableBindings[variableId]) { "$variableId not found" }
 }

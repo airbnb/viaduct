@@ -28,19 +28,19 @@ import viaduct.engine.runtime2.resolution.framework.VariableBindingsState
 import viaduct.engine.runtime2.schema.ViaductAndGJSchema
 import viaduct.engine.runtime2.schema.operationSelectionsFrom
 
-/** Forged bindings must not become assumptions of the checker relation being judged. */
+/** Forged variable bindings must not become assumptions of the checker relation being judged. */
 class CheckerProviderCorrectResolutionTest {
     @Test
     fun `type checker replay rejects forged provider values in either named input`() {
-        checkProviderBindings(typeChecker = true)
+        checkProviderVariableBindings(typeChecker = true)
     }
 
     @Test
     fun `field checker replay rejects forged provider values in either named input`() {
-        checkProviderBindings(typeChecker = false)
+        checkProviderVariableBindings(typeChecker = false)
     }
 
-    private fun checkProviderBindings(typeChecker: Boolean) {
+    private fun checkProviderVariableBindings(typeChecker: Boolean) {
         val providerReplays = mutableMapOf<String, Int>()
 
         fun templates(
@@ -133,25 +133,25 @@ class CheckerProviderCorrectResolutionTest {
         }
 
         fun accepted(forgedPair: String? = null): Boolean {
-            val bindings = VariableBindingsState()
+            val variableBindings = VariableBindingsState()
             (fragments.objectFragment.variableDefinitions + fragments.queryFragment.variableDefinitions).distinctBy { it.variable }.forEach { definition ->
                 val name = definition.variable.variableName
-                val bindingValue = when (name) {
+                val variableBindingValue = when (name) {
                     "$forgedPair:v" -> listOf(99)
                     "object:v" -> listOf(7, null)
                     "query:v" -> null
                     else -> error("Unexpected checker variable $name")
                 }
-                bindings.bindVariable(definition.variable.instanceId!!, VariableBinding.of(bindingValue))
+                variableBindings.bindVariable(definition.variable.instanceId!!, VariableBinding.of(variableBindingValue))
             }
-            val operation = SharedOperationContext.create(world, variableBindings = bindings, resolutionObserver = observer)
+            val operation = SharedOperationContext.create(world, variableBindings = variableBindings, resolutionObserver = observer)
             val selections = worldFixture.schemas.operationSelectionsFrom("{ item { value(id: 7) } }").merge(query)
             return root.correctResolution(operation, selections)
         }
 
-        assertTrue(accepted(), "The unchanged provider relation and null binding must be accepted")
-        assertFalse(accepted("object"), "A forged object-pair provider binding must be rejected even when echo and the checker return the same values")
-        assertFalse(accepted("query"), "A forged query-pair provider binding must be rejected independently of the other pair's identically named variable")
+        assertTrue(accepted(), "The unchanged provider relation and null variable binding must be accepted")
+        assertFalse(accepted("object"), "A forged object-pair provider variable binding must be rejected even when echo and the checker return the same values")
+        assertFalse(accepted("query"), "A forged query-pair provider variable binding must be rejected independently of the other pair's identically named variable")
         assertEquals(mapOf("object" to 3, "query" to 3), providerReplays, "Each judgment replays each named provider once")
     }
 }

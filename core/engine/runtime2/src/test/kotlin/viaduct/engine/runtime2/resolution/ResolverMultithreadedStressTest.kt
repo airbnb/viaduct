@@ -21,7 +21,7 @@ import viaduct.engine.runtime2.arbitrary.executeResolverTestCases
 import viaduct.engine.runtime2.arbitrary.parseResolverTestSize
 import viaduct.engine.runtime2.contract.ResolverContract
 import viaduct.engine.runtime2.contract.checkResolverProperties
-import viaduct.engine.runtime2.contract.validateFromFieldBindings
+import viaduct.engine.runtime2.contract.validateFromFieldVariableBindings
 import viaduct.engine.runtime2.correctresolution.CorrectnessResolverObserver
 import viaduct.engine.runtime2.correctresolution.correctResolution
 import viaduct.engine.runtime2.model.Fragment
@@ -220,7 +220,7 @@ private suspend fun runResolutionMultithreadedStress(
             assertTrue(
                 result.correctResolution(operation, fragment),
             )
-            result.validateFromFieldBindings(operation, appliedResolverOccurrences)
+            result.validateFromFieldVariableBindings(operation, appliedResolverOccurrences)
             completedCases += 1
         }
 

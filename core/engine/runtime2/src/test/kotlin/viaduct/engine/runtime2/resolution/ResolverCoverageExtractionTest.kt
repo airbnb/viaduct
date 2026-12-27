@@ -22,12 +22,12 @@ import viaduct.engine.runtime2.coverage.CoverageTestId
 import viaduct.engine.runtime2.coverage.DeclaredOutputShape
 import viaduct.engine.runtime2.coverage.OutputKind
 import viaduct.engine.runtime2.coverage.ResolutionRole
-import viaduct.engine.runtime2.coverage.ResolverBindingSource
 import viaduct.engine.runtime2.coverage.ResolverCoverageCsv
 import viaduct.engine.runtime2.coverage.ResolverCoverageMeasurement
 import viaduct.engine.runtime2.coverage.ResolverCoverageRow
 import viaduct.engine.runtime2.coverage.ResolverDependencyRow
 import viaduct.engine.runtime2.coverage.ResolverLocus
+import viaduct.engine.runtime2.coverage.ResolverVariableBindingSource
 import viaduct.engine.runtime2.coverage.StampClass
 import viaduct.engine.runtime2.coverage.coverageRecords
 import viaduct.engine.runtime2.coverage.coverageRows
@@ -282,10 +282,10 @@ class ResolverCoverageExtractionTest : CorrectResolutionPostTestPolicy, Resoluti
     }
 
     @Test
-    fun `resolver binding sources distinguish arguments and object fields`() {
+    fun `resolver variable binding sources distinguish arguments and object fields`() {
         assertEquals(
-            setOf(ResolverBindingSource.ARGUMENT, ResolverBindingSource.OBJECT_FIELD),
-            rowsFor("Query.mixed").single().bindingSources,
+            setOf(ResolverVariableBindingSource.ARGUMENT, ResolverVariableBindingSource.OBJECT_FIELD),
+            rowsFor("Query.mixed").single().variableBindingSources,
         )
     }
 
@@ -335,7 +335,7 @@ class ResolverCoverageExtractionTest : CorrectResolutionPostTestPolicy, Resoluti
 
     @Test
     fun `object field reads identify the containing object as their source`() {
-        assertEquals(setOf(ResolverBindingSource.OBJECT_FIELD), dependenciesFor("Item.consumer").map { it.providerSource }.toSet())
+        assertEquals(setOf(ResolverVariableBindingSource.OBJECT_FIELD), dependenciesFor("Item.consumer").map { it.providerSource }.toSet())
     }
 
     @Test
@@ -352,7 +352,7 @@ class ResolverCoverageExtractionTest : CorrectResolutionPostTestPolicy, Resoluti
                     dependencies = records.dependencies,
                 )
 
-            assertEquals(setOf(ResolverBindingSource.QUERY_FIELD), records.dependencies.map { it.providerSource }.toSet())
+            assertEquals(setOf(ResolverVariableBindingSource.QUERY_FIELD), records.dependencies.map { it.providerSource }.toSet())
             assertEquals(setOf("Source.value"), records.dependencies.map { it.providerFieldCoordinate }.toSet())
             assertFalse(records.occurrences.any { it.fieldCoordinate == "Source.value" })
             assertEquals(records.dependencies, measurement.dependencies)

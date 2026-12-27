@@ -33,7 +33,7 @@ open class SymbolicTypeCheckerTest : ResolutionDispatcherResource {
     protected open val precomputedConstructionDemand = false
 
     @Test
-    fun `checker field bindings preserve null intermediates terminals and nested errors on both roots`() {
+    fun `checker field variable bindings preserve null intermediates terminals and nested errors on both roots`() {
         for (providerRoot in ProviderFragment.entries) {
             for (source in listOf("null", "{'token': null}", "{'token': error}", "{'token': [1, error]}")) {
                 val world = TestWorld.fromDSL(
@@ -378,7 +378,7 @@ open class SymbolicTypeCheckerTest : ResolutionDispatcherResource {
     }
 
     @Test
-    fun `independent replay rejects wrong target binding values even when resolver output agrees`() {
+    fun `independent replay rejects wrong target variable binding values even when resolver output agrees`() {
         val world = TestWorld.fromDSL(
             """
             extend type Query { item: Item! @resolver(script: "{:}") }
@@ -401,12 +401,12 @@ open class SymbolicTypeCheckerTest : ResolutionDispatcherResource {
         val item = resolution.result.getCell(itemKey).value.get() as ObjectEngineResult
         val definition = world.assumptions.resolverRegistry.typeChecker(item.type)!!
             .instantiateFragmentsAt(resolution.result, listOf(itemKey)).objectFragment.variableDefinitions.single()
-        val forgedBindings = viaduct.engine.runtime2.resolution.framework.VariableBindingsState().apply {
+        val forgedVariableBindings = viaduct.engine.runtime2.resolution.framework.VariableBindingsState().apply {
             bindVariable(definition.variable.instanceId!!, VariableBinding.of(99))
         }
         val forged = SharedOperationContext.create(
             world.newAssumptions(usePrecomputedConstructionDemand = precomputedConstructionDemand),
-            variableBindings = forgedBindings,
+            variableBindings = forgedVariableBindings,
             resolutionObserver = resolution.observer,
         )
         assertFalse(resolution.result.correctResolution(forged, world.schemas.operationSelectionsFrom("{ item { value } }").merge(resolution.result.type)))

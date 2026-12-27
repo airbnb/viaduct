@@ -22,7 +22,7 @@ internal fun compileFromField(
     fragmentSource: String,
     responsePath: List<String>,
     variableField: ViaductSchema.ObjectField?,
-    bindings: Map<String, EngineInputData?>,
+    variableBindings: Map<String, EngineInputData?>,
     providerFragment: ProviderFragment,
 ): FromField =
     compileFromField(
@@ -30,7 +30,7 @@ internal fun compileFromField(
         parsed =
             schema.specFragmentFromDocument(
                 document = Parser.parse(fragmentSource),
-                bindings = bindings,
+                variableBindings = variableBindings,
                 variableField = variableField,
             ),
         responsePath = responsePath,
@@ -80,14 +80,14 @@ fun ViaductAndGJSchema.fromObjectField(
     objectFragmentSource: String,
     responsePath: List<String>,
     variableField: ViaductSchema.ObjectField? = null,
-    bindings: Map<String, EngineInputData?> = emptyMap(),
+    variableBindings: Map<String, EngineInputData?> = emptyMap(),
 ): FromField =
     compileFromField(
         schema = this,
         fragmentSource = objectFragmentSource,
         responsePath = responsePath,
         variableField = variableField,
-        bindings = bindings,
+        variableBindings = variableBindings,
         providerFragment = ProviderFragment.OBJECT,
     )
 
@@ -96,14 +96,14 @@ fun ViaductAndGJSchema.fromQueryField(
     queryFragmentSource: String,
     responsePath: List<String>,
     variableField: ViaductSchema.ObjectField? = null,
-    bindings: Map<String, EngineInputData?> = emptyMap(),
+    variableBindings: Map<String, EngineInputData?> = emptyMap(),
 ): FromField =
     compileFromField(
         schema = this,
         fragmentSource = queryFragmentSource,
         responsePath = responsePath,
         variableField = variableField,
-        bindings = bindings,
+        variableBindings = variableBindings,
         providerFragment = ProviderFragment.QUERY,
     )
 

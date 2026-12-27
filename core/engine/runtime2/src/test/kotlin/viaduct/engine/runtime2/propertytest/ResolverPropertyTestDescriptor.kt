@@ -9,7 +9,7 @@ data class ResolverPropertyTestDescriptor(
     val suite: Suite,
     val executionShard: Int,
     val exactApplications: Boolean = false,
-    val fromFieldBindings: Boolean = false,
+    val fromFieldVariableBindings: Boolean = false,
 ) {
     init {
         require(executionShard in 0 until RESOLVER_PROPERTY_SHARD_COUNT) { "Invalid execution shard $executionShard" }
@@ -126,7 +126,7 @@ val resolverPropertyTestDescriptors: List<ResolverPropertyTestDescriptor> =
             Suite.SOMETIMES_PASSIVE to 7,
             Suite.RESOLUTION_FEATURE_INTERACTION to 7,
             exactApplications = true,
-            fromFieldBindings = true,
+            fromFieldVariableBindings = true,
         ),
         tests(
             ResolverImplementation.RESOLUTION,
@@ -148,8 +148,8 @@ private fun tests(
     implementation: ResolverImplementation,
     vararg suites: Pair<Suite, Int>,
     exactApplications: Boolean = false,
-    fromFieldBindings: Boolean = false,
+    fromFieldVariableBindings: Boolean = false,
 ): List<ResolverPropertyTestDescriptor> =
     suites.map { (suite, shard) ->
-        ResolverPropertyTestDescriptor(implementation, suite, shard, exactApplications, fromFieldBindings)
+        ResolverPropertyTestDescriptor(implementation, suite, shard, exactApplications, fromFieldVariableBindings)
     }

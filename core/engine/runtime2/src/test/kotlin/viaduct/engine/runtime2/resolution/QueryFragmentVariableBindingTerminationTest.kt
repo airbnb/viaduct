@@ -40,9 +40,9 @@ import viaduct.engine.runtime2.resolution.framework.SharedOperationContext
 import viaduct.engine.runtime2.schema.operationSelectionsFrom
 
 /** Query tasks must finish after their consumer exits, without cancelling the request. */
-class QueryFragmentBindingTerminationTest {
+class QueryFragmentVariableBindingTerminationTest {
     @TestFactory
-    fun `consumer exits do not strand Query binding readers`(): List<DynamicTest> =
+    fun `consumer exits do not strand Query variable binding readers`(): List<DynamicTest> =
         Exit.entries.flatMap { exit ->
             val references = if (exit == Exit.ARGUMENT_ERROR || exit == Exit.EXCLUDED) listOf(false) else listOf(false, true)
             references.map { reference ->
@@ -69,7 +69,7 @@ class QueryFragmentBindingTerminationTest {
             assertFalse(fixture.consumerInvoked)
             if (exit != Exit.EXCLUDED) {
                 // With the queue drained, these installed tasks are suspended on the
-                // consumer's FromProvider / FromArgument / FromQueryField bindings.
+                // consumer's FromProvider / FromArgument / FromQueryField variable bindings.
                 assertTrue(query.cell("source").fetchActivated())
                 assertFalse(query.cell("source").value.isCompleted)
                 assertTrue(query.cell("dependency").fetchActivated())
@@ -95,19 +95,19 @@ class QueryFragmentBindingTerminationTest {
             // Its provider is finite and released explicitly, never cancelled to make the test pass.
             fixture.independentGate.complete(Unit)
             dispatcher.runUntilIdle()
-            val pendingBindings = listOf("provided", "queryValue").filterNot {
+            val pendingVariableBindings = listOf("provided", "queryValue").filterNot {
                 fixture.operation.variableBindings.isBound(fixture.variableId(it))
             }
             assertFalse(
                 requestJob.children.any(),
-                "Query work is still waiting after ${exit.description}; pending bindings: $pendingBindings",
+                "Query work is still waiting after ${exit.description}; pending variable bindings: $pendingVariableBindings",
             )
 
             if (exit == Exit.EXCLUDED) {
                 assertFalse(fixture.consumerProviderInvoked)
                 assertFalse(fixture.independentStarted)
                 for (key in query.keys) assertFalse(query.getCell(key).fetchActivated())
-                // Unused bindings may remain pending; no Query task may wait for them.
+                // Unused variable bindings may remain pending; no Query task may wait for them.
             } else {
                 assertEquals(7, query.cell("independent").value.get())
                 assertIs<ErrorEngineResult>(query.cell("source").value.get())
@@ -210,7 +210,7 @@ class QueryFragmentBindingTerminationTest {
                     schema.loweredSchema.requireObjectField("Query", "source") to
                         fieldResolverOf(schema.loweredSchema.emptyFragmentOf("Query")) { _, _ -> 7 },
                     schema.loweredSchema.requireObjectField("Query", "dependency") to
-                        fieldResolverOf(schema.loweredSchema.emptyFragmentOf("Query")) { _, _ -> error("Failed binding must skip dependency") },
+                        fieldResolverOf(schema.loweredSchema.emptyFragmentOf("Query")) { _, _ -> error("Failed variable binding must skip dependency") },
                     schema.loweredSchema.requireObjectField("Query", "sink") to
                         fieldResolverOf(schema.loweredSchema.emptyFragmentOf("Query")) { _, _ -> 7 },
                     schema.loweredSchema.requireObjectField("Query", "healthy") to

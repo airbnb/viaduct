@@ -139,7 +139,7 @@ class AssumptionsTest {
                       }
                     }
                     """.trimIndent(),
-                bindings = mapOf("filter" to filter),
+                variableBindings = mapOf("filter" to filter),
             )
 
         assertEquals(

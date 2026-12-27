@@ -269,7 +269,7 @@ class ResolverBroadStressCampaignConfigurationTest {
     }
 
     @Test
-    fun `persisted campaign coordinate executes Resolution validation oracles`(): Unit =
+    fun `saved v1 campaign replays a coordinate with the original mixed binding sources ID`(): Unit =
         runBlocking {
             val campaign =
                 PropertyTestJson.readResource<PropertyTestCampaignConfigFile>(
@@ -278,10 +278,11 @@ class ResolverBroadStressCampaignConfigurationTest {
             val profile = ResolutionBroadStressProfile.BALANCED
             val round = campaign.roundConfig(number = 1, selectedProfileId = profile.id)
             val run = round.runs.single()
+            val savedV1Run = run.copy(requiredCoverage = run.requiredCoverage + "mixed-binding-sources")
 
             val result =
                 PropertyTestRoundRunner.run(
-                    round = round,
+                    round = round.copy(runs = listOf(savedV1Run)),
                     execution =
                         PropertyTestRoundExecution(
                             selectedTestInputProfileId = run.testInputProfileId,

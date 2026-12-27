@@ -34,7 +34,7 @@ import viaduct.graphql.utils.ParsedSelections
 import viaduct.graphql.utils.collectVariableDefinitions
 import viaduct.utils.collections.BitVector
 
-/** What a variable reference without a binding means while decoding fragment arguments and conditions. */
+/** What a variable reference without a value means while decoding fragment arguments and conditions. */
 internal sealed interface UnboundVariables {
     /** A resolver's fragment: [target] supplies the value when the fragment is grounded. */
     data class SuppliedBy(val target: ResolverTarget) : UnboundVariables
@@ -48,8 +48,8 @@ internal sealed interface UnboundVariables {
     /** True when [value] is a variable that a subquery caller did not supply. */
     fun leavesOut(
         value: GraphQLValue<*>,
-        variableValues: Map<String, BoundInputData?>,
-    ): Boolean = this === LeftOut && value is VariableReference && !variableValues.containsKey(value.name)
+        variableBindings: Map<String, BoundInputData?>,
+    ): Boolean = this === LeftOut && value is VariableReference && !variableBindings.containsKey(value.name)
 
     companion object {
         fun of(target: ResolverTarget?): UnboundVariables = target?.let(::SuppliedBy) ?: Rejected
@@ -67,10 +67,10 @@ internal fun rejectLeftOutVariable(
 internal fun UnboundVariables.requireNullableIfLeftOut(
     type: GraphQLInputType,
     value: GraphQLValue<*>,
-    variableValues: Map<String, BoundInputData?>,
+    variableBindings: Map<String, BoundInputData?>,
     position: () -> String,
 ) {
-    if (type is GraphQLNonNull && leavesOut(value, variableValues)) {
+    if (type is GraphQLNonNull && leavesOut(value, variableBindings)) {
         rejectLeftOutVariable((value as VariableReference).name, "${position()} of type ${GraphQLTypeUtil.simplePrint(type)}")
     }
 }
@@ -78,7 +78,7 @@ internal fun UnboundVariables.requireNullableIfLeftOut(
 internal fun decodeInputValue(
     type: GraphQLInputType,
     value: InputValueWithState,
-    variableValues: Map<String, BoundInputData?>,
+    variableBindings: Map<String, BoundInputData?>,
     schema: ViaductSchema,
     unboundVariables: UnboundVariables = UnboundVariables.Rejected,
 ): Any? =
@@ -87,14 +87,14 @@ internal fun decodeInputValue(
             decodeArgumentAst(
                 type,
                 value.value as GraphQLValue<*>,
-                variableValues,
+                variableBindings,
                 schema,
                 unboundVariables,
             )
         value.isExternal ->
             coerceArgumentExpression(
                 decodeModelInputType(type, schema),
-                coerceBoundInput(type, value.value, variableValues, schema),
+                coerceBoundInput(type, value.value, variableBindings, schema),
             )
         value.isInternal -> adaptCoercedInputValue(type, value.value, schema)
         else -> throw IllegalArgumentException("Input value is not set")
@@ -103,20 +103,20 @@ internal fun decodeInputValue(
 internal fun decodeArgumentAst(
     type: GraphQLInputType,
     value: GraphQLValue<*>,
-    variableValues: Map<String, BoundInputData?>,
+    variableBindings: Map<String, BoundInputData?>,
     schema: ViaductSchema,
     unboundVariables: UnboundVariables = UnboundVariables.Rejected,
 ): Any? {
     if (value is VariableReference) {
-        if (variableValues.containsKey(value.name)) {
-            return canonicalizeBoundInputValue(type, variableValues.getValue(value.name), schema)
+        if (variableBindings.containsKey(value.name)) {
+            return canonicalizeBoundInputValue(type, variableBindings.getValue(value.name), schema)
         }
         return when (unboundVariables) {
             is UnboundVariables.SuppliedBy -> Arguments.Variable.of(unboundVariables.target, value.name)
             UnboundVariables.Rejected -> rejectUnboundVariable(value.name)
             // Argument and input field positions are resolved by their callers, so this is a list element.
             UnboundVariables.LeftOut -> {
-                unboundVariables.requireNullableIfLeftOut(type, value, variableValues) { "a list element" }
+                unboundVariables.requireNullableIfLeftOut(type, value, variableBindings) { "a list element" }
                 null
             }
         }
@@ -128,7 +128,7 @@ internal fun decodeArgumentAst(
             decodeArgumentAst(
                 type.wrappedType as GraphQLInputType,
                 value,
-                variableValues,
+                variableBindings,
                 schema,
                 unboundVariables,
             )
@@ -140,7 +140,7 @@ internal fun decodeArgumentAst(
                     decodeArgumentAst(
                         type.wrappedType as GraphQLInputType,
                         it,
-                        variableValues,
+                        variableBindings,
                         schema,
                         unboundVariables,
                     )
@@ -150,7 +150,7 @@ internal fun decodeArgumentAst(
         is GraphQLScalarType ->
             coerceArgumentExpression(
                 decodeModelInputType(type, schema),
-                decodeScalarLiteral(type, value, variableValues, unboundVariables),
+                decodeScalarLiteral(type, value, variableBindings, unboundVariables),
             )
         is GraphQLEnumType ->
             coerceArgumentExpression(
@@ -158,7 +158,7 @@ internal fun decodeArgumentAst(
                 (value as EnumValue).name,
             )
         is GraphQLInputObjectType ->
-            decodeObjectLiteral(type, value as ObjectValue, variableValues, schema, unboundVariables)
+            decodeObjectLiteral(type, value as ObjectValue, variableBindings, schema, unboundVariables)
         else -> error("Unexpected input type: $type")
     }
 }
@@ -166,15 +166,15 @@ internal fun decodeArgumentAst(
 private fun decodeScalarLiteral(
     type: GraphQLScalarType,
     value: GraphQLValue<*>,
-    variableValues: Map<String, BoundInputData?>,
+    variableBindings: Map<String, BoundInputData?>,
     unboundVariables: UnboundVariables,
 ): Any {
-    val unboundName = value.firstVariableOutside(variableValues)
+    val unboundName = value.firstVariableOutside(variableBindings)
     if (unboundName != null) {
         when (unboundVariables) {
             is UnboundVariables.SuppliedBy ->
                 if (type.name == "JSON") {
-                    return requireNotNull(decodeJsonLiteralWithResolverVariables(type, value, variableValues, unboundVariables.target))
+                    return requireNotNull(decodeJsonLiteralWithResolverVariables(type, value, variableBindings, unboundVariables.target))
                 }
             UnboundVariables.Rejected -> rejectUnboundVariable(unboundName)
             UnboundVariables.LeftOut -> Unit
@@ -183,39 +183,39 @@ private fun decodeScalarLiteral(
     return requireNotNull(
         type.coercing.parseLiteral(
             value,
-            CoercedVariables.of(variableValues),
+            CoercedVariables.of(variableBindings),
             GraphQLContext.getDefault(),
             Locale.getDefault(),
         ),
     )
 }
 
-private fun GraphQLValue<*>.firstVariableOutside(variableValues: Map<String, BoundInputData?>): String? =
+private fun GraphQLValue<*>.firstVariableOutside(variableBindings: Map<String, BoundInputData?>): String? =
     when (this) {
-        is VariableReference -> name.takeUnless(variableValues::containsKey)
-        is ObjectValue -> objectFields.firstNotNullOfOrNull { it.value.firstVariableOutside(variableValues) }
-        is ArrayValue -> values.firstNotNullOfOrNull { it.firstVariableOutside(variableValues) }
+        is VariableReference -> name.takeUnless(variableBindings::containsKey)
+        is ObjectValue -> objectFields.firstNotNullOfOrNull { it.value.firstVariableOutside(variableBindings) }
+        is ArrayValue -> values.firstNotNullOfOrNull { it.firstVariableOutside(variableBindings) }
         else -> null
     }
 
 private fun decodeJsonLiteralWithResolverVariables(
     type: GraphQLScalarType,
     value: GraphQLValue<*>,
-    variableValues: Map<String, BoundInputData?>,
+    variableBindings: Map<String, BoundInputData?>,
     target: ResolverTarget,
 ): Any? =
     when (value) {
         is VariableReference ->
-            if (variableValues.containsKey(value.name)) {
-                variableValues.getValue(value.name)
+            if (variableBindings.containsKey(value.name)) {
+                variableBindings.getValue(value.name)
             } else {
                 Arguments.Variable.of(target, value.name)
             }
         is ObjectValue ->
             value.objectFields.associate { field ->
-                field.name to decodeJsonLiteralWithResolverVariables(type, field.value, variableValues, target)
+                field.name to decodeJsonLiteralWithResolverVariables(type, field.value, variableBindings, target)
             }
-        is ArrayValue -> value.values.map { decodeJsonLiteralWithResolverVariables(type, it, variableValues, target) }
+        is ArrayValue -> value.values.map { decodeJsonLiteralWithResolverVariables(type, it, variableBindings, target) }
         else -> type.coercing.parseLiteral(value, CoercedVariables.emptyVariables(), GraphQLContext.getDefault(), Locale.getDefault())
     }
 
@@ -223,7 +223,7 @@ private inline fun decodeInputObjectFields(
     type: GraphQLInputObjectType,
     isFieldSupplied: (String) -> Boolean,
     decodeSupplied: (GraphQLInputType, String) -> Any?,
-    variableValues: Map<String, BoundInputData?>,
+    variableBindings: Map<String, BoundInputData?>,
     schema: ViaductSchema,
 ): Any {
     val fields =
@@ -238,7 +238,7 @@ private inline fun decodeInputObjectFields(
                             decodeInputValue(
                                 field.type,
                                 field.inputFieldDefaultValue,
-                                variableValues,
+                                variableBindings,
                                 schema,
                             ),
                         )
@@ -258,18 +258,18 @@ private inline fun decodeInputObjectFields(
 private fun decodeObjectLiteral(
     type: GraphQLInputObjectType,
     value: ObjectValue,
-    variableValues: Map<String, BoundInputData?>,
+    variableBindings: Map<String, BoundInputData?>,
     schema: ViaductSchema,
     unboundVariables: UnboundVariables,
 ): Any {
     val suppliedFields =
         value.objectFields
-            .filterNot { unboundVariables.leavesOut(it.value, variableValues) }
+            .filterNot { unboundVariables.leavesOut(it.value, variableBindings) }
             .associateBy { it.name }
     for (field in value.objectFields) {
         val definition = type.getFieldDefinition(field.name) ?: continue
         if (!definition.hasSetDefaultValue()) {
-            unboundVariables.requireNullableIfLeftOut(definition.type, field.value, variableValues) { "input field '${field.name}'" }
+            unboundVariables.requireNullableIfLeftOut(definition.type, field.value, variableBindings) { "input field '${field.name}'" }
         }
     }
     return decodeInputObjectFields(
@@ -279,12 +279,12 @@ private fun decodeObjectLiteral(
             decodeArgumentAst(
                 fieldType,
                 suppliedFields.getValue(fieldName).value,
-                variableValues,
+                variableBindings,
                 schema,
                 unboundVariables,
             )
         },
-        variableValues = variableValues,
+        variableBindings = variableBindings,
         schema = schema,
     )
 }
@@ -293,28 +293,28 @@ private fun decodeObjectLiteral(
 private fun coerceBoundInput(
     type: GraphQLInputType,
     value: BoundInputData?,
-    variableValues: Map<String, BoundInputData?>,
+    variableBindings: Map<String, BoundInputData?>,
     schema: ViaductSchema,
 ): BoundInputData? {
     if (value == null) return null
 
     return when (type) {
         is GraphQLNonNull ->
-            coerceBoundInput(type.wrappedType as GraphQLInputType, value, variableValues, schema)
+            coerceBoundInput(type.wrappedType as GraphQLInputType, value, variableBindings, schema)
         is GraphQLList -> {
             val values = if (value is Iterable<*>) value.toList() else listOf(value)
             values.map {
                 coerceBoundInput(
                     type.wrappedType as GraphQLInputType,
                     it,
-                    variableValues,
+                    variableBindings,
                     schema,
                 )
             }
         }
         is GraphQLScalarType -> coerceScalarInput(type, value)
         is GraphQLEnumType -> value as String
-        is GraphQLInputObjectType -> coerceObjectInput(type, value, variableValues, schema)
+        is GraphQLInputObjectType -> coerceObjectInput(type, value, variableBindings, schema)
         else -> error("Unexpected input type: $type")
     }
 }
@@ -384,7 +384,7 @@ private fun coerceScalarInput(
     value: BoundInputData,
 ): BoundInputData =
     when {
-        // Viaduct's fixed scalar set admits canonical JVM values as well as external bindings.
+        // Viaduct's fixed scalar set admits canonical JVM values as well as external variable bindings.
         value.conformsToScalarInput(type.name) -> value
         else -> requireNotNull(type.coercing.parseValue(value, GraphQLContext.getDefault(), Locale.getDefault()))
     }
@@ -432,7 +432,7 @@ private fun decodeModelInputType(
 private fun coerceObjectInput(
     type: GraphQLInputObjectType,
     value: BoundInputData,
-    variableValues: Map<String, BoundInputData?>,
+    variableBindings: Map<String, BoundInputData?>,
     schema: ViaductSchema,
 ): EngineInputObjectData {
     val valueMap = value as Map<*, *>
@@ -445,10 +445,10 @@ private fun coerceObjectInput(
             decodeSupplied = { fieldType, fieldName ->
                 coerceArgumentExpression(
                     decodeModelInputType(fieldType, schema),
-                    coerceBoundInput(fieldType, valueMap[fieldName], variableValues, schema),
+                    coerceBoundInput(fieldType, valueMap[fieldName], variableBindings, schema),
                 )
             },
-            variableValues = variableValues,
+            variableBindings = variableBindings,
             schema = schema,
         )
     require(decoded is Map<*, *>)

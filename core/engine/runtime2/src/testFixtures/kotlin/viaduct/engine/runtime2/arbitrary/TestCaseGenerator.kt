@@ -206,7 +206,7 @@ fun Arb.Companion.resolverTestBatch(
  * [property] includes the seed plus one-based `S` and `Q` coordinates.
  *
  * A callback that performs more than one independent resolution must create a fresh semantic
- * operation context for each resolution so request-local bindings are not shared.
+ * operation context for each resolution so request-local variable bindings are not shared.
  */
 @OptIn(ExperimentalKotest::class)
 suspend fun checkResolverTestCases(

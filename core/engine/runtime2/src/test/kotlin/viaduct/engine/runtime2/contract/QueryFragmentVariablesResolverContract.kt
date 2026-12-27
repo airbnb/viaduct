@@ -197,7 +197,7 @@ interface QueryFragmentVariablesResolverContract : ResolverContract {
     }
 
     @Test
-    fun `failed Query condition bindings retain static inputs and isolate the owning field`() {
+    fun `failed Query condition variable bindings retain static inputs and isolate the owning field`() {
         val staticInputs = AtomicInteger()
         val fixture = TestWorld.fromSDL(
             schemaSDL = "type Query { consumer: Int stable: Int conditional: Int independent: Int }",
@@ -338,39 +338,39 @@ interface QueryFragmentVariablesResolverContract : ResolverContract {
     }
 
     @Test
-    fun `failing Query provider isolates its owning field and completes bindings`() {
+    fun `failing Query provider isolates its owning field and completes variable bindings`() {
         val resolution = resolveFailedQueryProvider { error("provider failed") }
 
         assertIs<ErrorEngineResult>(resolution.value)
         assertEquals(7, resolution.echo)
-        assertEquals(VariableBinding.Error, resolution.binding)
+        assertEquals(VariableBinding.Error, resolution.variableBinding)
     }
 
     @Test
-    fun `cancelled Query provider isolates its owning field and completes bindings`() {
+    fun `cancelled Query provider isolates its owning field and completes variable bindings`() {
         val resolution = resolveFailedQueryProvider { throw CancellationException("local provider cancellation") }
 
         assertIs<ErrorEngineResult>(resolution.value)
         assertEquals(7, resolution.echo)
-        assertEquals(VariableBinding.Error, resolution.binding)
+        assertEquals(VariableBinding.Error, resolution.variableBinding)
     }
 
     @Test
-    fun `missing-value Query provider isolates its owning field and completes bindings`() {
+    fun `missing-value Query provider isolates its owning field and completes variable bindings`() {
         val resolution = resolveFailedQueryProvider { emptyMap() }
 
         assertIs<ErrorEngineResult>(resolution.value)
         assertEquals(7, resolution.echo)
-        assertEquals(VariableBinding.Error, resolution.binding)
+        assertEquals(VariableBinding.Error, resolution.variableBinding)
     }
 
     @Test
-    fun `extra-value Query provider isolates its owning field and completes bindings`() {
+    fun `extra-value Query provider isolates its owning field and completes variable bindings`() {
         val resolution = resolveFailedQueryProvider { mapOf("value" to 3, "extra" to 1) }
 
         assertIs<ErrorEngineResult>(resolution.value)
         assertEquals(7, resolution.echo)
-        assertEquals(VariableBinding.Error, resolution.binding)
+        assertEquals(VariableBinding.Error, resolution.variableBinding)
     }
 
     @Test
@@ -379,7 +379,7 @@ interface QueryFragmentVariablesResolverContract : ResolverContract {
 
         assertIs<ErrorEngineResult>(resolution.value)
         assertEquals(7, resolution.echo)
-        assertEquals(VariableBinding.Error, resolution.binding)
+        assertEquals(VariableBinding.Error, resolution.variableBinding)
         assertFalse(resolution.targetInvoked)
     }
 
@@ -389,7 +389,7 @@ interface QueryFragmentVariablesResolverContract : ResolverContract {
 
         assertIs<ErrorEngineResult>(resolution.value)
         assertEquals(7, resolution.echo)
-        assertEquals(VariableBinding.Error, resolution.binding)
+        assertEquals(VariableBinding.Error, resolution.variableBinding)
         assertFalse(resolution.targetInvoked)
     }
 
@@ -399,7 +399,7 @@ interface QueryFragmentVariablesResolverContract : ResolverContract {
 
         assertIs<ErrorEngineResult>(resolution.value)
         assertEquals(7, resolution.echo)
-        assertEquals(VariableBinding.Error, resolution.binding)
+        assertEquals(VariableBinding.Error, resolution.variableBinding)
         assertFalse(resolution.targetInvoked)
     }
 
@@ -409,7 +409,7 @@ interface QueryFragmentVariablesResolverContract : ResolverContract {
 
         assertIs<ErrorEngineResult>(resolution.value)
         assertEquals(7, resolution.echo)
-        assertEquals(VariableBinding.Error, resolution.binding)
+        assertEquals(VariableBinding.Error, resolution.variableBinding)
         assertFalse(resolution.targetInvoked)
     }
 
@@ -433,7 +433,7 @@ interface QueryFragmentVariablesResolverContract : ResolverContract {
         return QueryProviderFailureResolution(
             value = resolution.result.getCell(key).get(),
             echo = resolution.result.getCell(fixture.schema.contractKey("Query", "echo", mapOf("value" to 7))).get(),
-            binding = resolution.operation.variableBindings.getBinding(requireNotNull(definitions.single().variable.instanceId)),
+            variableBinding = resolution.operation.variableBindings.getBinding(requireNotNull(definitions.single().variable.instanceId)),
             targetInvoked = occurrence in observer.invokedResolverOccurrences(),
         )
     }
@@ -558,6 +558,6 @@ interface QueryFragmentVariablesResolverContract : ResolverContract {
 private data class QueryProviderFailureResolution(
     val value: EngineResult?,
     val echo: EngineResult?,
-    val binding: VariableBinding,
+    val variableBinding: VariableBinding,
     val targetInvoked: Boolean,
 )

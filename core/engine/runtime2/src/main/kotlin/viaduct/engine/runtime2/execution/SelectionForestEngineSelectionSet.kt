@@ -69,20 +69,20 @@ private fun SelectionSet.toEngineSelectionSet(
     )
 }
 
-/** Pairs these selections with the self-contained AST and bindings they were built from. */
+/** Pairs these selections with the self-contained AST and variable bindings they were built from. */
 @Deprecated("Airbnb use only")
 fun EngineSelectionSet.withNodeDemand(
     demand: SelectionSet,
-    bindings: Map<String, Any?>,
-): NodeDemandSelections = NodeDemandSelections(this, demand, bindings.toMap())
+    variableBindings: Map<String, Any?>,
+): NodeDemandSelections = NodeDemandSelections(this, demand, variableBindings.toMap())
 
-/** Selections of one selective node lookup, equal when their demand and bindings are. */
+/** Selections of one selective node lookup, equal when their demand and variable bindings are. */
 class NodeDemandSelections internal constructor(
     selections: EngineSelectionSet,
     demand: SelectionSet,
-    bindings: Map<String, Any?> = emptyMap(),
+    variableBindings: Map<String, Any?> = emptyMap(),
 ) : EngineSelectionSet by selections {
-    private val key = Key(selections.schema, selections.type, AstPrinter.printAstCompact(demand), bindings)
+    private val key = Key(selections.schema, selections.type, AstPrinter.printAstCompact(demand), variableBindings)
 
     override fun equals(other: Any?): Boolean = other is NodeDemandSelections && key == other.key
 
@@ -92,7 +92,7 @@ class NodeDemandSelections internal constructor(
         val schema: EngineSchema,
         val type: String,
         val selections: String,
-        val variables: Map<String, Any?>,
+        val variableBindings: Map<String, Any?>,
     )
 }
 

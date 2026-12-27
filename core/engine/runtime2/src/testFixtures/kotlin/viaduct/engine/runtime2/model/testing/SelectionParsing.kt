@@ -17,7 +17,7 @@ import viaduct.graphql.schema.ViaductSchema
 
 fun ViaductAndGJSchema.fragmentFrom(
     source: String,
-    bindings: Map<String, EngineInputData?> = emptyMap(),
+    variableBindings: Map<String, EngineInputData?> = emptyMap(),
     variableField: ViaductSchema.ObjectField? = null,
     variableTarget: ResolverTarget? = null,
     preserveSourceResponseKeys: Boolean = false,
@@ -25,27 +25,30 @@ fun ViaductAndGJSchema.fragmentFrom(
     GJSelectionParser(
         sourceSchema = graphQLSchema,
         schema = loweredSchema,
-        variableValues = bindings,
+        variableBindings = variableBindings,
         unboundVariables =
             UnboundVariables.of(
-                variableTarget ?: variableField?.let(ResolverTarget::FieldValueResolverTarget) ?: fixtureVariableTarget(source, bindings),
+                variableTarget ?: variableField?.let(ResolverTarget::FieldValueResolverTarget) ?: fixtureVariableTarget(source, variableBindings),
             ),
         preserveSourceResponseKeys = preserveSourceResponseKeys,
     ).specSelectionsFrom(Parser.parse(source)).fragment
 
 private fun ViaductAndGJSchema.fixtureVariableTarget(
     source: String,
-    bindings: Map<String, EngineInputData?>,
+    variableBindings: Map<String, EngineInputData?>,
 ): ResolverTarget? {
     val document = Parser.parse(source)
-    if (!document.hasUnboundVariable(bindings)) return null
+    if (!document.hasUnboundVariable(variableBindings)) return null
     val definition = document.definitions.singleOrNull() as? FragmentDefinition
         ?: throw IllegalArgumentException("Expected exactly one named fragment definition")
     val type = loweredSchema.requireType(definition.typeCondition.name) as ViaductSchema.CompositeTypeDef
     return ResolverTarget.FieldValueResolverTarget(type.possibleObjectTypes.first().fields.first())
 }
 
-private fun Node<*>.hasUnboundVariable(bindings: Map<String, EngineInputData?>): Boolean = (this is VariableReference && name !in bindings) || children.any { it.hasUnboundVariable(bindings) }
+private fun Node<*>.hasUnboundVariable(variableBindings: Map<String, EngineInputData?>): Boolean =
+    (this is VariableReference && name !in variableBindings) || children.any {
+        it.hasUnboundVariable(variableBindings)
+    }
 
 /** Constructs the model-only empty fragment that GraphQL text cannot express. */
 fun Assumptions.emptyFragmentOf(typeName: String): Fragment = schema.emptyFragmentOf(typeName)

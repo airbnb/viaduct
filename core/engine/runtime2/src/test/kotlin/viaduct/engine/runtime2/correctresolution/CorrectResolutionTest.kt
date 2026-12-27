@@ -706,7 +706,7 @@ class CorrectResolutionTest : ResolutionDispatcherResource {
     }
 
     @Test
-    fun `resolver fromArgument binding must agree with its owning arguments`() {
+    fun `resolver fromArgument variable binding must agree with its owning arguments`() {
         val worldFixture =
             TestWorld.fromDSL(
                 schemaSDL =

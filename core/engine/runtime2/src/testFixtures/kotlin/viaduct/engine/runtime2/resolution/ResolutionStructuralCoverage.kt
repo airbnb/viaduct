@@ -21,7 +21,7 @@ enum class ResolutionStructuralSignature {
     PROVIDER_VARIABLE_OWNER,
     NESTED_VARIABLE_USE,
     PASSIVE_DESCENDANT_VARIABLE_USE,
-    MIXED_BINDING_SOURCES,
+    MIXED_VARIABLE_BINDING_SOURCES,
     NESTED_PROVIDER_PATH,
     ABSTRACT_PROVIDER_PATH,
     NULL_PROVIDER_INTERMEDIATE,
@@ -101,7 +101,7 @@ internal fun resolutionStructuralSignatures(
         witness.applications.any(registry::applicationUsesFromArgumentVariable) &&
         witness.applications.any(registry::applicationUsesFromObjectFieldVariable)
     ) {
-        signatures += ResolutionStructuralSignature.MIXED_BINDING_SOURCES
+        signatures += ResolutionStructuralSignature.MIXED_VARIABLE_BINDING_SOURCES
     }
     if (
         activeSourceFields.any { sourceField ->

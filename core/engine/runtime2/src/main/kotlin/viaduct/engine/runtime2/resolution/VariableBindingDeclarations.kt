@@ -4,22 +4,22 @@ import java.util.concurrent.ConcurrentHashMap
 import viaduct.engine.runtime2.model.ObjectEngineResult
 import viaduct.engine.runtime2.model.Promise
 
-/** Resolution readiness state for the binding domain of each object-result occurrence. */
-internal class BindingDeclarationsState {
+/** Resolution readiness state for the variable binding domain of each object-result occurrence. */
+internal class VariableBindingDeclarations {
     private val declarationsByObject =
         ConcurrentHashMap<ObjectEngineResult, Promise<Unit>>()
 
-    suspend fun awaitBindingsDeclared(target: ObjectEngineResult) {
+    suspend fun awaitVariableBindingsDeclared(target: ObjectEngineResult) {
         declarationsByObject
             .computeIfAbsent(target) { Promise.ofDeferred() }
             .await()
     }
 
-    fun markBindingsDeclared(target: ObjectEngineResult) {
+    fun markVariableBindingsDeclared(target: ObjectEngineResult) {
         check(
             declarationsByObject
                 .computeIfAbsent(target) { Promise.ofDeferred() }
                 .complete(Unit),
-        ) { "Resolution bindings were declared twice for one object occurrence" }
+        ) { "Resolution variable bindings were declared twice for one object occurrence" }
     }
 }

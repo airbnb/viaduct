@@ -18,7 +18,6 @@ import viaduct.engine.runtime2.coverage.OutputKind
 import viaduct.engine.runtime2.coverage.RESOLVER_COVERAGE_MODEL_VERSION
 import viaduct.engine.runtime2.coverage.RFC_271_CORE_OBLIGATION_IDS
 import viaduct.engine.runtime2.coverage.ResolutionRole
-import viaduct.engine.runtime2.coverage.ResolverBindingSource
 import viaduct.engine.runtime2.coverage.ResolverCoverageCandidateComparison
 import viaduct.engine.runtime2.coverage.ResolverCoverageCsv
 import viaduct.engine.runtime2.coverage.ResolverCoverageMeasurement
@@ -35,6 +34,7 @@ import viaduct.engine.runtime2.coverage.ResolverCoverageSuiteSetRelation
 import viaduct.engine.runtime2.coverage.ResolverDependencyOccurrence
 import viaduct.engine.runtime2.coverage.ResolverDependencyRow
 import viaduct.engine.runtime2.coverage.ResolverLocus
+import viaduct.engine.runtime2.coverage.ResolverVariableBindingSource
 import viaduct.engine.runtime2.coverage.StampClass
 import viaduct.engine.runtime2.coverage.combineCoverageMeasurements
 import viaduct.engine.runtime2.coverage.compareCandidate
@@ -55,7 +55,7 @@ class ResolverCoverageMeasurementTest {
                 occurrencePath = resultPath("Item.computed"),
                 checkerKind = CheckerKind.FIELD,
                 checkedCoordinate = "Item.computed",
-                bindingSources = setOf(ResolverBindingSource.OBJECT_FIELD),
+                variableBindingSources = setOf(ResolverVariableBindingSource.OBJECT_FIELD),
                 maxArgumentPathDepth = 0,
                 correspondingResolverRole = ResolutionRole.SOURCE_SUPPLIED,
             )
@@ -83,7 +83,7 @@ class ResolverCoverageMeasurementTest {
                 occurrencePath = resultPath("Item.computed"),
                 checkerKind = CheckerKind.FIELD,
                 checkedCoordinate = "Item.computed",
-                bindingSources = emptySet(),
+                variableBindingSources = emptySet(),
                 maxArgumentPathDepth = 0,
                 correspondingResolverRole = ResolutionRole.UNKNOWN,
             )
@@ -243,7 +243,7 @@ class ResolverCoverageMeasurementTest {
                         "checker_binding_source:argument",
                         "checker_binding_source:object_field",
                         "checker_binding_source:query_field",
-                    ) + bindingSourceAttributeIds(),
+                    ) + variableBindingSourceAttributeIds(),
             ),
             MetricAndAttributeCatalog(
                 metrics = report.metrics.associate { it.id to it.evidenceKind },
@@ -864,7 +864,7 @@ class ResolverCoverageMeasurementTest {
 
     @Test
     fun `CSV round trip preserves every row classification`() {
-        val row = row("execution", "A", ALL_BINDING_SOURCES).copy(
+        val row = row("execution", "A", ALL_VARIABLE_BINDING_SOURCES).copy(
             resolverName = "Item.generatedResolver",
             resolverType = ResolverType.FIELD,
             resultPath = "[{\"argument\":\"comma, quote \\\" and newline\n\"}]",
@@ -927,7 +927,7 @@ class ResolverCoverageMeasurementTest {
     private fun listWithBothSourcesAndError() =
         OccurrenceCoverageObligation("list-both-error") {
             it.listAncestorCount > 0 &&
-                it.bindingSources.containsAll(ARGUMENT_AND_OBJECT_FIELD) &&
+                it.variableBindingSources.containsAll(ARGUMENT_AND_OBJECT_FIELD) &&
                 it.outputKind == OutputKind.ERROR
         }
 
@@ -1061,8 +1061,8 @@ class ResolverCoverageMeasurementTest {
         val attributes: Set<String>,
     )
 
-    private fun bindingSourceAttributeIds(): Set<String> {
-        val sources = ResolverBindingSource.values().toList()
+    private fun variableBindingSourceAttributeIds(): Set<String> {
+        val sources = ResolverVariableBindingSource.values().toList()
         return (0 until (1 shl sources.size)).mapTo(sortedSetOf()) { mask ->
             val selected = sources.filterIndexed { index, _ -> mask and (1 shl index) != 0 }
             val label = if (selected.isEmpty()) "none" else selected.map { it.name.lowercase() }.sorted().joinToString("+")
@@ -1082,7 +1082,7 @@ private val ZERO_SUPPORT_CHANGE = CoverageSupportChange(0, 0, 0, 0, 0, 0)
 private fun row(
     execution: String,
     occurrence: String,
-    sources: Set<ResolverBindingSource>,
+    sources: Set<ResolverVariableBindingSource>,
     coordinate: String = "Item.computed",
 ): ResolverCoverageRow =
     ResolverCoverageRow(
@@ -1099,7 +1099,7 @@ private fun row(
         locus = ResolverLocus.OTHER_OBJECT,
         stampClass = StampClass.VARIABLE_FREE,
         listAncestorCount = 0,
-        bindingSources = sources,
+        variableBindingSources = sources,
         maxProviderPathDepth = null,
         argumentState = ArgumentState.NONE,
         declaredOutputShape = DeclaredOutputShape.SCALAR,
@@ -1108,10 +1108,10 @@ private fun row(
 
 private fun resultPath(vararg fields: String): String = PropertyTestJson.write(mapOf("root" to "result", "path" to fields.map { mapOf("field" to it) })).trimEnd()
 
-private val ARGUMENT_ONLY = setOf(ResolverBindingSource.ARGUMENT)
-private val OBJECT_FIELD_ONLY = setOf(ResolverBindingSource.OBJECT_FIELD)
-private val ARGUMENT_AND_OBJECT_FIELD = setOf(ResolverBindingSource.ARGUMENT, ResolverBindingSource.OBJECT_FIELD)
-private val ALL_BINDING_SOURCES = ResolverBindingSource.entries.toSet()
+private val ARGUMENT_ONLY = setOf(ResolverVariableBindingSource.ARGUMENT)
+private val OBJECT_FIELD_ONLY = setOf(ResolverVariableBindingSource.OBJECT_FIELD)
+private val ARGUMENT_AND_OBJECT_FIELD = setOf(ResolverVariableBindingSource.ARGUMENT, ResolverVariableBindingSource.OBJECT_FIELD)
+private val ALL_VARIABLE_BINDING_SOURCES = ResolverVariableBindingSource.entries.toSet()
 
 private fun dependency(
     execution: CoverageExecution,
@@ -1124,7 +1124,7 @@ private fun dependency(
     ResolverDependencyRow(
         execution = execution,
         provider = ResolverDependencyOccurrence(providerId, providerCoordinate),
-        providerSource = ResolverBindingSource.OBJECT_FIELD,
+        providerSource = ResolverVariableBindingSource.OBJECT_FIELD,
         providerOutcome = ProviderCellOutcome.VALUE,
         consumer = ResolverDependencyOccurrence(consumerId, consumerCoordinate),
         variableName = variableName,

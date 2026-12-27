@@ -120,13 +120,13 @@ object GeneratedCaseAssertions {
             )
         }
 
-    val fromFieldBindings =
+    val fromFieldVariableBindings =
         GeneratedCaseAssertion { observation ->
             observation.executions.forEach { execution ->
-                execution.result.validateFromFieldBindings(
+                execution.result.validateFromFieldVariableBindings(
                     execution.operation,
                     requireNotNull(execution.subject.appliedResolverOccurrences) {
-                        "From-field binding validation requires exact application " +
+                        "From-field variable binding validation requires exact application " +
                             "occurrences"
                     },
                 )

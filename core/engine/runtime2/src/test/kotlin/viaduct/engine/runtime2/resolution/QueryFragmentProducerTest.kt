@@ -69,7 +69,7 @@ class QueryFragmentProducerTest : ResolutionDispatcherResource {
         }
 
     @Test
-    fun `Query producer failure publishes a field error and terminates its bindings`(): Unit =
+    fun `Query producer failure publishes a field error and terminates its variable bindings`(): Unit =
         runBlocking {
             val failure = IllegalStateException("Query producer failed")
             val consumerInvoked = AtomicBoolean()
@@ -118,7 +118,7 @@ class QueryFragmentProducerTest : ResolutionDispatcherResource {
         }
 
     @Test
-    fun `cancellation before or during field entry leaves provider bindings pending`(): Unit =
+    fun `cancellation before or during field entry leaves provider variable bindings pending`(): Unit =
         runBlocking {
             for (cancelBeforeFieldEntry in listOf(true, false)) {
                 val dispatcher = QueuedDispatcher()

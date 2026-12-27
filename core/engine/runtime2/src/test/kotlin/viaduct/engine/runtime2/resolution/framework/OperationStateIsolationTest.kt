@@ -76,7 +76,7 @@ class OperationStateIsolationTest {
     }
 
     @Test
-    fun `suspended grounding cannot consume another operation's completed binding`(): Unit =
+    fun `suspended grounding cannot consume another operation's completed variable binding`(): Unit =
         runBlocking {
             val pending = SharedOperationContext.create(world)
             val completed = SharedOperationContext.create(world)
@@ -105,7 +105,7 @@ class OperationStateIsolationTest {
         }
 
     @Test
-    fun `inclusion reads opposite bindings from the selected operation`(): Unit =
+    fun `inclusion reads opposite variable bindings from the selected operation`(): Unit =
         runBlocking {
             val included = SharedOperationContext.create(world)
             val excluded = SharedOperationContext.create(world)

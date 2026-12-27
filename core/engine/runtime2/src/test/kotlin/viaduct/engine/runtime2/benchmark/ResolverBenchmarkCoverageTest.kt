@@ -13,7 +13,7 @@ import viaduct.engine.runtime2.arbitrary.PrecomputedResolverOutputs
 import viaduct.engine.runtime2.arbitrary.ResolverBenchmarkCorpus
 import viaduct.engine.runtime2.arbitrary.ResolverBenchmarkQueryCorpus
 import viaduct.engine.runtime2.contract.registeredResolverApplicationIdentityCounts
-import viaduct.engine.runtime2.contract.validateFromFieldBindings
+import viaduct.engine.runtime2.contract.validateFromFieldVariableBindings
 import viaduct.engine.runtime2.correctresolution.CorrectnessResolverObserver
 import viaduct.engine.runtime2.correctresolution.correctResolution
 import viaduct.engine.runtime2.model.isParentField
@@ -24,8 +24,8 @@ import viaduct.engine.runtime2.model.testing.fragmentFrom
 import viaduct.engine.runtime2.resolution.ResolutionDispatcherResource
 import viaduct.engine.runtime2.resolution.framework.CheckerInvocationObservation
 import viaduct.engine.runtime2.resolution.framework.SharedOperationContext
-import viaduct.engine.runtime2.resolution.framework.instantiateBindings
-import viaduct.engine.runtime2.resolvers.instantiateBindings
+import viaduct.engine.runtime2.resolution.framework.instantiateVariableBindings
+import viaduct.engine.runtime2.resolvers.instantiateVariableBindings
 import viaduct.engine.runtime2.schema.lowering.LOWERED_TYPENAME_FIELD
 
 class ResolverBenchmarkCoverageTest : ResolutionDispatcherResource {
@@ -45,13 +45,13 @@ class ResolverBenchmarkCoverageTest : ResolutionDispatcherResource {
             val operation = SharedOperationContext.create(world.newAssumptions(), resolutionObserver = observer)
             val selections = world.schemas.fragmentFrom("fragment Result on Query { $selection }").subselections
             val result = operation.resolveWithTestDispatcher(selections)
-            assertTrue(result.correctResolution(operation, selections.merge(world.schema.requireQueryTypeDef()).instantiateBindings(operation)), selection)
+            assertTrue(result.correctResolution(operation, selections.merge(world.schema.requireQueryTypeDef()).instantiateVariableBindings(operation)), selection)
             val expected = result.registeredResolverApplicationIdentityCounts(operation).filterKeys { identity ->
                 !("coverageSupplied" in selection && identity.key.field.toString() in setOf("CoverageRoot/branch", "CoverageBranch/middle", "CoverageMiddle/leaf")) &&
                     !("coverageReferences" in selection && identity.key.field.toString() == "CoverageReferences/object")
             }
             assertEquals(expected, corpus.registry.resolutionWitness().applicationIdentityCounts(), selection)
-            result.validateFromFieldBindings(operation, observer.invokedResolverOccurrences())
+            result.validateFromFieldVariableBindings(operation, observer.invokedResolverOccurrences())
         }
     }
 
@@ -127,7 +127,7 @@ class ResolverBenchmarkCoverageTest : ResolutionDispatcherResource {
                 val operation = SharedOperationContext.create(world.newAssumptions(), resolutionObserver = observer)
                 val selections = world.schemas.fragmentFrom(source).subselections
                 val result = operation.resolveWithTestDispatcher(selections)
-                result.validateFromFieldBindings(operation, observer.invokedResolverOccurrences())
+                result.validateFromFieldVariableBindings(operation, observer.invokedResolverOccurrences())
                 val shape = result.benchmarkShape(operation.world)
                 assertTrue(shape.fields > 0, "query $index")
                 coverage.record(index, operation, result, applications)

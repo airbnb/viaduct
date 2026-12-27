@@ -70,21 +70,21 @@ class InclusionConditionLegacyOutcomeTest {
     }
 
     @Test
-    fun `ordinary evaluators match normalized ordered alternatives with failed bindings`(): Unit =
+    fun `ordinary evaluators match normalized ordered alternatives with failed variable bindings`(): Unit =
         runBlocking {
             for ((caseIndex, case) in cases().withIndex()) {
                 for (bits in 0 until 256) {
                     val states = states(bits)
                     if (states.values.any { it == Outcome.PENDING }) continue
 
-                    fun binding(variable: Arguments.Variable): Boolean =
+                    fun variableBinding(variable: Arguments.Variable): Boolean =
                         when (states.getValue(variable)) {
                             Outcome.TRUE -> true
                             Outcome.FALSE -> false
                             else -> error("failed ${variables.indexOf(variable)}")
                         }
-                    val expected = runCatching { case.alternatives.any { alternative -> alternative.all { (variable, required) -> binding(variable) == required } } }
-                    for (actual in listOf(runCatching { case.condition.includeWith(::binding) }, runCatching { case.condition.include { binding(it) } })) {
+                    val expected = runCatching { case.alternatives.any { alternative -> alternative.all { (variable, required) -> variableBinding(variable) == required } } }
+                    for (actual in listOf(runCatching { case.condition.includeWith(::variableBinding) }, runCatching { case.condition.include { variableBinding(it) } })) {
                         assertEquals(expected.getOrNull(), actual.getOrNull(), "case=$caseIndex bits=$bits")
                         assertEquals(expected.exceptionOrNull()?.message, actual.exceptionOrNull()?.message, "case=$caseIndex bits=$bits")
                     }
@@ -93,7 +93,7 @@ class InclusionConditionLegacyOutcomeTest {
         }
 
     @Test
-    fun `activation matches normalized alternative outcomes including pending bindings`(): Unit =
+    fun `activation matches normalized alternative outcomes including pending variable bindings`(): Unit =
         runBlocking {
             for ((caseIndex, case) in cases().withIndex()) {
                 for (bits in 0 until 256) {
@@ -112,7 +112,7 @@ class InclusionConditionLegacyOutcomeTest {
                                 when (states.getValue(variable)) {
                                     Outcome.TRUE -> true
                                     Outcome.FALSE -> false
-                                    Outcome.FAILED -> error("failed binding")
+                                    Outcome.FAILED -> error("failed variable binding")
                                     Outcome.PENDING -> unresolved.await()
                                 }
                             }

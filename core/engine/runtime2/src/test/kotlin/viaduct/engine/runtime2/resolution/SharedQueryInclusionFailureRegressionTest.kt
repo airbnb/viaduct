@@ -42,7 +42,7 @@ class SharedQueryInclusionFailureRegressionTest : ResolutionDispatcherResource {
         val sourceApplications = AtomicInteger()
         val failure = IllegalStateException("bad owner's provider failed")
         val ownerDeclarations = listOf("bad", "good").joinToString("\n") { name ->
-            val binding = if (fromQueryField) {
+            val variableBinding = if (fromQueryField) {
                 """variables: [{name: "enabled", fromQueryField: ["${name}Flag"]}]"""
             } else {
                 val script = if (name == "bad") "throw 'bad owner provider failed'" else "{'enabled': true}"
@@ -51,7 +51,7 @@ class SharedQueryInclusionFailureRegressionTest : ResolutionDispatcherResource {
             """
             $name: Int! @resolver(
               qf: "${if (fromQueryField) "${name}Flag " else ""}source @include(if: ${'$'}enabled)"
-              $binding
+              $variableBinding
               script: "queryValue.source"
             )
             """.trimIndent()

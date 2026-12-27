@@ -96,7 +96,7 @@ class OperationSelectionParsingTest {
             GJSelectionParser(
                 sourceSchema = sourceSchema,
                 schema = schema,
-                variableValues = emptyMap(),
+                variableBindings = emptyMap(),
                 preserveSourceResponseKeys = true,
             )
         val operation =

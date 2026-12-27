@@ -252,16 +252,16 @@ private fun ArgumentExpression?.instantiateVariables(resolverOccurrenceId: Resol
 
 fun Arguments.substituteTemplates(
     expectedField: ViaductSchema.Field,
-    bindings: Map<Arguments.Variable, EngineInputData?>,
+    variableBindings: Map<Arguments.Variable, EngineInputData?>,
 ): Arguments {
     if (this == Arguments.Error) return this
-    require(bindings.keys.all(Arguments.Variable::isTemplate)) {
+    require(variableBindings.keys.all(Arguments.Variable::isTemplate)) {
         "Template substitution requires variable templates"
     }
     val substituted =
         fieldExpressions().mapValues { (name, value) ->
             value.substituteTemplates(
-                bindings,
+                variableBindings,
                 expectedField.requireArg(name).inputType,
             )
         }
@@ -269,13 +269,13 @@ fun Arguments.substituteTemplates(
 }
 
 private fun ArgumentExpression?.substituteTemplates(
-    bindings: Map<Arguments.Variable, EngineInputData?>,
+    variableBindings: Map<Arguments.Variable, EngineInputData?>,
     expectedType: ViaductSchema.TypeExpr<ViaductSchema.InputTypeDef>,
 ): ArgumentExpression? {
     if (this == null || this == ArgumentResolutionError) return this
     if (this is Arguments.Variable) {
-        return if (isTemplate && this in bindings) {
-            coerceArgumentExpression(expectedType, bindings[this])
+        return if (isTemplate && this in variableBindings) {
+            coerceArgumentExpression(expectedType, variableBindings[this])
         } else {
             this
         }
@@ -284,20 +284,20 @@ private fun ArgumentExpression?.substituteTemplates(
     val elementType = expectedType.unwrapList()
     if (elementType != null) {
         return (this as List<*>).map { value ->
-            value.substituteTemplates(bindings, elementType)
+            value.substituteTemplates(variableBindings, elementType)
         }
     }
     return when (val type = expectedType.baseTypeDef) {
         is ViaductSchema.SimpleTypeDef ->
-            if (containedVariables().any { it in bindings }) {
-                coerceArgumentExpression(expectedType, substituteJsonVariables(bindings))
+            if (containedVariables().any { it in variableBindings }) {
+                coerceArgumentExpression(expectedType, substituteJsonVariables(variableBindings))
             } else {
                 this
             }
         is ViaductSchema.Input ->
             toStringKeyedArgumentMap().mapValues { (name, value) ->
                 value.substituteTemplates(
-                    bindings,
+                    variableBindings,
                     type.requireField(name).inputType,
                 )
             }
@@ -443,11 +443,11 @@ internal fun ArgumentExpression?.containedVariables(): Set<Arguments.Variable> =
         else -> emptySet()
     }
 
-internal fun ArgumentExpression?.substituteJsonVariables(bindings: Map<Arguments.Variable, EngineInputData?>): ArgumentExpression? =
+internal fun ArgumentExpression?.substituteJsonVariables(variableBindings: Map<Arguments.Variable, EngineInputData?>): ArgumentExpression? =
     when (this) {
-        is Arguments.Variable -> if (this in bindings) bindings[this] else this
-        is List<*> -> map { value -> value.substituteJsonVariables(bindings) }
-        is Map<*, *> -> entries.associate { (key, value) -> key to value.substituteJsonVariables(bindings) }
+        is Arguments.Variable -> if (this in variableBindings) variableBindings[this] else this
+        is List<*> -> map { value -> value.substituteJsonVariables(variableBindings) }
+        is Map<*, *> -> entries.associate { (key, value) -> key to value.substituteJsonVariables(variableBindings) }
         else -> this
     }
 

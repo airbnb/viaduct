@@ -50,7 +50,7 @@ internal data class T1Vector(
     val r: Boolean,
     val s: Boolean,
 ) {
-    val bindings: Map<String, Boolean>
+    val variableBindings: Map<String, Boolean>
         get() = mapOf("p" to p, "q" to q, "r" to r, "s" to s)
 
     companion object {

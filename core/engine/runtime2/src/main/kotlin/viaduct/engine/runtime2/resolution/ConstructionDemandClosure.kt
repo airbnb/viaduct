@@ -48,7 +48,7 @@ import viaduct.graphql.schema.ViaductSchema
 
 /**
  * The result of joint construction-demand closure for one object orchestration and its associated
- * Query OER. Retained across binding declaration, dispatch validation, and field installation.
+ * Query OER. Retained across variable binding declaration, dispatch validation, and field installation.
  */
 internal class ClosedConstructionDemandContext(
     val objectRooted: ClosedOERConstructionDemandContext,
@@ -585,7 +585,7 @@ internal fun finalizeClosedOERConstructionDemand(
     )
 }
 
-/** Instructions for future provider reads; no binding is declared or read during construction. */
+/** Instructions for future provider reads; no variable binding is declared or read during construction. */
 private fun ResolverFragments.variableProviderReads(
     providerReadRoots: ProviderReadRoots,
     reader: CycleTask,
@@ -715,7 +715,7 @@ internal fun createResolverContext(
     )
 }
 
-/** One symbolic checker occurrence; its named pairs share the existing binding domain. */
+/** One symbolic checker occurrence; its named pairs share the existing variable binding domain. */
 internal class FieldCheckerOccurrence(
     val selection: ObjectSelection,
     val checker: FieldCheckerResolver,

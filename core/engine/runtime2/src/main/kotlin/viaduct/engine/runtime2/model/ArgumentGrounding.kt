@@ -2,25 +2,25 @@ package viaduct.engine.runtime2.model
 
 import viaduct.graphql.schema.ViaductSchema
 
-/** Grounds this argument tuple using [bindingFor] for each variable instance. */
-fun Arguments.groundWithBindings(
+/** Grounds this argument tuple using [variableBindingFor] for each variable instance. */
+fun Arguments.groundWithVariables(
     expectedField: ViaductSchema.Field,
-    bindingFor: (Arguments.Variable) -> VariableBinding,
+    variableBindingFor: (Arguments.Variable) -> VariableBinding,
 ): Arguments.Ground {
     if (this == Arguments.Error) return Arguments.Error
     return groundedArguments(expectedField) { value, typeExpr ->
-        value.groundWithBindings(typeExpr, bindingFor)
+        value.groundWithVariables(typeExpr, variableBindingFor)
     }
 }
 
-/** Suspends while [bindingFor] supplies each variable instance, then grounds this argument tuple. */
-suspend fun Arguments.fetchGroundWithBindings(
+/** Suspends while [variableBindingFor] supplies each variable instance, then grounds this argument tuple. */
+suspend fun Arguments.fetchGroundWithVariables(
     expectedField: ViaductSchema.Field,
-    bindingFor: suspend (Arguments.Variable) -> VariableBinding,
+    variableBindingFor: suspend (Arguments.Variable) -> VariableBinding,
 ): Arguments.Ground {
     if (this == Arguments.Error) return Arguments.Error
     return groundedArguments(expectedField) { value, typeExpr ->
-        value.fetchGroundWithBindings(typeExpr, bindingFor)
+        value.fetchGroundWithVariables(typeExpr, variableBindingFor)
     }
 }
 
@@ -31,17 +31,17 @@ private inline fun Arguments.groundedArguments(
     val fields = linkedMapOf<String, EngineInputData?>()
     fieldExpressions().forEach { (name, value) ->
         val typeExpr = expectedField.requireArg(name).inputType
-        when (val binding = ground(value, typeExpr)) {
+        when (val variableBinding = ground(value, typeExpr)) {
             VariableBinding.Error -> return Arguments.Error
-            is VariableBinding.Input -> fields[name] = binding.value
+            is VariableBinding.Input -> fields[name] = variableBinding.value
         }
     }
     return argumentsOfGround(fields)
 }
 
-private fun ArgumentExpression?.groundWithBindings(
+private fun ArgumentExpression?.groundWithVariables(
     expectedType: ViaductSchema.TypeExpr<ViaductSchema.InputTypeDef>,
-    bindingFor: (Arguments.Variable) -> VariableBinding,
+    variableBindingFor: (Arguments.Variable) -> VariableBinding,
 ): VariableBinding {
     if (this == null) return VariableBinding.of(null)
     if (this == ArgumentResolutionError) return VariableBinding.Error
@@ -49,16 +49,16 @@ private fun ArgumentExpression?.groundWithBindings(
         check(isInstantiated) {
             "Variable template $this must be instantiated before it can be grounded"
         }
-        return bindingFor(this).coerceTo(expectedType)
+        return variableBindingFor(this).coerceTo(expectedType)
     }
 
     val elementType = expectedType.unwrapList()
     if (elementType != null) {
         val grounded = mutableListOf<EngineInputData?>()
         for (value in this as List<*>) {
-            when (val binding = value.groundWithBindings(elementType, bindingFor)) {
+            when (val variableBinding = value.groundWithVariables(elementType, variableBindingFor)) {
                 VariableBinding.Error -> return VariableBinding.Error
-                is VariableBinding.Input -> grounded += binding.value
+                is VariableBinding.Input -> grounded += variableBinding.value
             }
         }
         return VariableBinding.of(grounded.toList())
@@ -68,20 +68,20 @@ private fun ArgumentExpression?.groundWithBindings(
             val grounded = linkedMapOf<String, EngineInputData?>()
             toStringKeyedArgumentMap().forEach { (name, value) ->
                 val fieldType = type.requireField(name).inputType
-                when (val binding = value.groundWithBindings(fieldType, bindingFor)) {
+                when (val variableBinding = value.groundWithVariables(fieldType, variableBindingFor)) {
                     VariableBinding.Error -> return VariableBinding.Error
-                    is VariableBinding.Input -> grounded[name] = binding.value
+                    is VariableBinding.Input -> grounded[name] = variableBinding.value
                 }
             }
             VariableBinding.of(grounded.toMap())
         }
-        else -> groundScalar(expectedType, bindingFor)
+        else -> groundScalar(expectedType, variableBindingFor)
     }
 }
 
-private suspend fun ArgumentExpression?.fetchGroundWithBindings(
+private suspend fun ArgumentExpression?.fetchGroundWithVariables(
     expectedType: ViaductSchema.TypeExpr<ViaductSchema.InputTypeDef>,
-    bindingFor: suspend (Arguments.Variable) -> VariableBinding,
+    variableBindingFor: suspend (Arguments.Variable) -> VariableBinding,
 ): VariableBinding {
     if (this == null) return VariableBinding.of(null)
     if (this == ArgumentResolutionError) return VariableBinding.Error
@@ -89,16 +89,16 @@ private suspend fun ArgumentExpression?.fetchGroundWithBindings(
         check(isInstantiated) {
             "Variable template $this must be instantiated before it can be grounded"
         }
-        return bindingFor(this).coerceTo(expectedType)
+        return variableBindingFor(this).coerceTo(expectedType)
     }
 
     val elementType = expectedType.unwrapList()
     if (elementType != null) {
         val grounded = mutableListOf<EngineInputData?>()
         for (value in this as List<*>) {
-            when (val binding = value.fetchGroundWithBindings(elementType, bindingFor)) {
+            when (val variableBinding = value.fetchGroundWithVariables(elementType, variableBindingFor)) {
                 VariableBinding.Error -> return VariableBinding.Error
-                is VariableBinding.Input -> grounded += binding.value
+                is VariableBinding.Input -> grounded += variableBinding.value
             }
         }
         return VariableBinding.of(grounded.toList())
@@ -108,33 +108,33 @@ private suspend fun ArgumentExpression?.fetchGroundWithBindings(
             val grounded = linkedMapOf<String, EngineInputData?>()
             for ((name, value) in toStringKeyedArgumentMap()) {
                 val fieldType = type.requireField(name).inputType
-                when (val binding = value.fetchGroundWithBindings(fieldType, bindingFor)) {
+                when (val variableBinding = value.fetchGroundWithVariables(fieldType, variableBindingFor)) {
                     VariableBinding.Error -> return VariableBinding.Error
-                    is VariableBinding.Input -> grounded[name] = binding.value
+                    is VariableBinding.Input -> grounded[name] = variableBinding.value
                 }
             }
             VariableBinding.of(grounded.toMap())
         }
-        else -> groundScalar(expectedType) { variable -> bindingFor(variable) }
+        else -> groundScalar(expectedType) { variable -> variableBindingFor(variable) }
     }
 }
 
 private inline fun ArgumentExpression.groundScalar(
     expectedType: ViaductSchema.TypeExpr<ViaductSchema.InputTypeDef>,
-    bindingFor: (Arguments.Variable) -> VariableBinding,
+    variableBindingFor: (Arguments.Variable) -> VariableBinding,
 ): VariableBinding {
     if (!containsVariable()) return VariableBinding.of(toEngineInputData(expectedType, this))
-    val bindings = linkedMapOf<Arguments.Variable, EngineInputData?>()
+    val variableBindings = linkedMapOf<Arguments.Variable, EngineInputData?>()
     for (variable in containedVariables()) {
         check(variable.isInstantiated) {
             "Variable template $variable must be instantiated before it can be grounded"
         }
-        when (val binding = bindingFor(variable)) {
+        when (val variableBinding = variableBindingFor(variable)) {
             VariableBinding.Error -> return VariableBinding.Error
-            is VariableBinding.Input -> bindings[variable] = binding.value
+            is VariableBinding.Input -> variableBindings[variable] = variableBinding.value
         }
     }
-    return VariableBinding.of(toEngineInputData(expectedType, substituteJsonVariables(bindings)))
+    return VariableBinding.of(toEngineInputData(expectedType, substituteJsonVariables(variableBindings)))
 }
 
 private fun VariableBinding.coerceTo(expectedType: ViaductSchema.TypeExpr<ViaductSchema.InputTypeDef>): VariableBinding =

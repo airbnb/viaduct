@@ -4,8 +4,8 @@ import viaduct.engine.runtime2.model.SelectionForest
 import viaduct.engine.runtime2.model.merge
 import viaduct.engine.runtime2.model.requireQueryTypeDef
 import viaduct.engine.runtime2.resolution.framework.SharedOperationContext
-import viaduct.engine.runtime2.resolution.framework.instantiateBindings
-import viaduct.engine.runtime2.resolvers.instantiateBindings
+import viaduct.engine.runtime2.resolution.framework.instantiateVariableBindings
+import viaduct.engine.runtime2.resolvers.instantiateVariableBindings
 import viaduct.graphql.schema.ViaductSchema
 
 internal fun listPassiveDeepeningCoverage(): ResolverPropertyCoverage {
@@ -23,7 +23,7 @@ private fun countListPassiveDeepening(
     selections: SelectionForest,
     type: ViaductSchema.Object,
 ): Int {
-    val incoming = selections.merge(type).instantiateBindings(operation)
+    val incoming = selections.merge(type).instantiateVariableBindings(operation)
     val incomingByKey = incoming.byGroundKey()
     var count = 0
 
@@ -35,7 +35,7 @@ private fun countListPassiveDeepening(
             .resolver(field)
             .declaredDependencies.objectFragment
             .merge(type)
-            .instantiateBindings(operation)
+            .instantiateVariableBindings(operation)
             .byGroundKey()
             .forEach requiredField@{ (requiredKey, requiredPassive) ->
                 val passiveField = requiredKey.field
@@ -79,10 +79,10 @@ private fun hasMissingDemand(
     possibleTypes: Set<ViaductSchema.Object>,
 ): Boolean =
     possibleTypes.any { possibleType ->
-        val available = selected.merge(possibleType).instantiateBindings(operation).byGroundKey()
+        val available = selected.merge(possibleType).instantiateVariableBindings(operation).byGroundKey()
         !required
             .merge(possibleType)
-            .instantiateBindings(operation)
+            .instantiateVariableBindings(operation)
             .byGroundKey()
             .all { (requirementKey, requirement) ->
                 val match = available[requirementKey]

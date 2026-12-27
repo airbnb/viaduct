@@ -4,10 +4,10 @@ import kotlin.test.assertEquals
 import org.junit.jupiter.api.Test
 import viaduct.engine.runtime2.model.testing.TestWorld
 
-/** Contract for consuming an object-fragment provider binding from a Query fragment. */
+/** Contract for consuming an object-fragment provider variable binding from a Query fragment. */
 interface QueryFragmentFromObjectPathResolverContract : ResolverContract {
     @Test
-    fun `object fragment provider binding can be used by the query fragment`() {
+    fun `object fragment provider variable binding can be used by the query fragment`() {
         val testWorld =
             TestWorld.fromDSL(
                 schemaSDL =

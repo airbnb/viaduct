@@ -281,7 +281,7 @@ class ResolverTestDslParsingTest {
     }
 
     @Test
-    fun `rejects erroneous arguments and directive bindings in Query fragments`() {
+    fun `rejects erroneous arguments and directive variable bindings in Query fragments`() {
         for (selection in listOf("dependency(arg: null)", "dependency(arg: 1) @include(if: null)")) {
             val escapedSelection = selection.replace("\"", "\\\"")
             assertThrows<IllegalArgumentException> {

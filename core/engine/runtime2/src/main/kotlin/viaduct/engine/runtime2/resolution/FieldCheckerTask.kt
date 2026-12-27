@@ -88,7 +88,7 @@ internal class FieldCheckerPreparation(val claimedSlots: List<PreparedFieldCheck
     }
 }
 
-/** Raw projections and runtime bindings for one checker, parallel to the field value task. */
+/** Raw projections and runtime variable bindings for one checker, parallel to the field value task. */
 internal class FieldCheckerTask(
     val publication: SymbolicFieldCheckerPublicationOccurrence,
 ) : ResolutionExecutionContext, ResolutionTask {
@@ -155,11 +155,11 @@ internal class FieldCheckerTask(
         this.scope = scope
         publishCheckerResult(
             publication.publicationCell.fieldCheckerResult,
-            onFailure = { completePendingBindings(VariableBinding.Error) },
+            onFailure = { completePendingVariableBindings(VariableBinding.Error) },
             report = { operation.reportError(publication.oerOccurrence.coordinate(occurrence.selection.key), it) },
         ) {
             if (!publication.publicationCell.fetchActivated()) {
-                completePendingBindings(VariableBinding.of(null))
+                completePendingVariableBindings(VariableBinding.of(null))
                 return
             }
             execute()
@@ -168,28 +168,28 @@ internal class FieldCheckerTask(
 
     private suspend fun execute(): CheckerResult? {
         val included = occurrence.selection.inclusionCondition.includeAnyReadyAlternative { variable ->
-            when (val binding = operation.variableBindings.fetchBinding(requireNotNull(variable.instanceId))) {
+            when (val variableBinding = operation.variableBindings.fetchBinding(requireNotNull(variable.instanceId))) {
                 VariableBinding.Error -> error("Checker inclusion-condition variable failed")
-                is VariableBinding.Input -> binding.value as? Boolean ?: error("Checker condition must be Boolean")
+                is VariableBinding.Input -> variableBinding.value as? Boolean ?: error("Checker condition must be Boolean")
             }
         }
         if (!included) {
-            completePendingBindings(VariableBinding.of(null))
+            completePendingVariableBindings(VariableBinding.of(null))
             return null
         }
         val arguments = key.fetchGroundedArguments(operation)
         occurrence.variableDefinitions.forEach { variableDefinition ->
             val definition = variableDefinition.definition
             if (definition is VariableDefinition.FromArgument && key !is ObjectEngineResult.GroundKey) {
-                operation.variableBindings.completeBinding(requireNotNull(variableDefinition.variable.instanceId), bindingFor(arguments, definition))
+                operation.variableBindings.completeBinding(requireNotNull(variableDefinition.variable.instanceId), variableBindingFor(arguments, definition))
             }
         }
         if (arguments !is Arguments.Resolved) {
-            completePendingBindings(VariableBinding.Error)
+            completePendingVariableBindings(VariableBinding.Error)
             return null
         }
         if (occurrence.providerReads.isNotEmpty()) {
-            scope.launchProviderBindings(operation, occurrence.providerReads)
+            scope.launchProviderVariableBindings(operation, occurrence.providerReads)
         }
         val providerDefinitions = occurrence.variableDefinitions.filter { it.definition == VariableDefinition.FromProvider }
         if (providerDefinitions.isNotEmpty()) {
@@ -203,7 +203,7 @@ internal class FieldCheckerTask(
                         requireNotNull(definition.variable.instanceId),
                         VariableBinding.of(variables.getValue(definition.variable.variableName)),
                     )
-                ) { "Checker provider binding was completed twice" }
+                ) { "Checker provider variable binding was completed twice" }
             }
         }
         val id = occurrence.fragments.objectFragment.resolverOccurrenceId
@@ -245,9 +245,9 @@ internal class FieldCheckerTask(
         return operation.dispatcher.runTenantCode { occurrence.checker(arguments, inputs, this) }
     }
 
-    private fun completePendingBindings(binding: VariableBinding) {
+    private fun completePendingVariableBindings(variableBinding: VariableBinding) {
         occurrence.variableDefinitions.forEach { definition ->
-            operation.variableBindings.completeBinding(requireNotNull(definition.variable.instanceId), binding)
+            operation.variableBindings.completeBinding(requireNotNull(definition.variable.instanceId), variableBinding)
         }
     }
 

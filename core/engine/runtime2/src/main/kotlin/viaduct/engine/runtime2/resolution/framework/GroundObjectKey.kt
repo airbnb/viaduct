@@ -4,7 +4,7 @@ import viaduct.engine.runtime2.model.Arguments
 import viaduct.engine.runtime2.model.ObjectEngineResult
 import viaduct.engine.runtime2.model.usedVariables
 
-/** Whether every variable in this key has an occurrence identity and a completed binding. */
+/** Whether every variable in this key has an occurrence identity and a completed variable binding. */
 fun ObjectEngineResult.ObjectKey.isContextuallyGrounded(operation: SharedOperationContext<*>): Boolean =
     arguments.usedVariables().all { variable ->
         variable.isInstantiated &&
@@ -16,14 +16,14 @@ fun ObjectEngineResult.ObjectKey.groundedArguments(operation: SharedOperationCon
     require(isContextuallyGrounded(operation)) {
         "Object key is not contextually grounded"
     }
-    return arguments.instantiateBindings(operation, field)
+    return arguments.instantiateVariableBindings(operation, field)
 }
 
 /** Awaits every variable carried by this key before grounding its arguments. */
 suspend fun ObjectEngineResult.ObjectKey.fetchGroundedArguments(operation: SharedOperationContext<*>): Arguments.Ground {
     arguments.usedVariables().forEach { variable ->
         require(variable.isInstantiated) {
-            "Variable template $variable must be instantiated before its binding can be fetched"
+            "Variable template $variable must be instantiated before its variable binding can be fetched"
         }
         operation.variableBindings.fetchBinding(requireNotNull(variable.instanceId))
     }

@@ -732,7 +732,7 @@ private fun ResolverOccurrenceSignature.similarityTo(other: ResolverOccurrenceSi
         resolutionRole == other.resolutionRole,
         locus == other.locus,
         stampClass == other.stampClass,
-        bindingSources == other.bindingSources,
+        variableBindingSources == other.variableBindingSources,
         argumentState == other.argumentState,
         declaredOutputShape == other.declaredOutputShape,
         outputKind == other.outputKind,

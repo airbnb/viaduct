@@ -8,7 +8,7 @@ import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import viaduct.engine.runtime2.contract.registeredResolverApplicationIdentityCounts
-import viaduct.engine.runtime2.contract.validateFromFieldBindings
+import viaduct.engine.runtime2.contract.validateFromFieldVariableBindings
 import viaduct.engine.runtime2.correctresolution.CorrectnessResolverObserver
 import viaduct.engine.runtime2.correctresolution.conformsToResolvers
 import viaduct.engine.runtime2.correctresolution.correctResolution
@@ -18,7 +18,7 @@ import viaduct.engine.runtime2.model.testing.fragmentFrom
 import viaduct.engine.runtime2.propertytest.ResolverTestSuite
 import viaduct.engine.runtime2.propertytest.ResolverTestSuiteDefinition
 import viaduct.engine.runtime2.resolution.framework.SharedOperationContext
-import viaduct.engine.runtime2.resolvers.instantiateBindings
+import viaduct.engine.runtime2.resolvers.instantiateVariableBindings
 
 class FullBenchmarkReplayTest : ResolutionDispatcherResource {
     @Test
@@ -49,10 +49,10 @@ class FullBenchmarkReplayTest : ResolutionDispatcherResource {
                 assertTrue(
                     result.correctResolution(
                         operation,
-                        fragment.subselections.merge(world.schema.requireQueryTypeDef()).instantiateBindings(operation),
+                        fragment.subselections.merge(world.schema.requireQueryTypeDef()).instantiateVariableBindings(operation),
                     ),
                 )
-                result.validateFromFieldBindings(operation, resolutionObserver.invokedResolverOccurrences())
+                result.validateFromFieldVariableBindings(operation, resolutionObserver.invokedResolverOccurrences())
             }
             assertEquals(1, run.attemptedCases)
         }

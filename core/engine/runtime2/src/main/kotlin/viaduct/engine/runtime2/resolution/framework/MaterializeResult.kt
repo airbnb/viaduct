@@ -28,7 +28,7 @@ import viaduct.graphql.schema.ViaductSchema
  * aliases, inclusion conditions, and null/error/list structure.
  *
  * Selected cells and value promises must be installed. Their values need not be finished: this
- * call can await unfinished values and selection argument or inclusion-condition bindings.
+ * call can await unfinished values and selection argument or inclusion-condition variable bindings.
  * Selection variables must already have their occurrence identities.
  *
  * Supports ground keys and contextually grounded symbolic keys. Lookup prefers the exact symbolic
@@ -37,7 +37,7 @@ import viaduct.graphql.schema.ViaductSchema
  * Used by the numbered reference resolvers' input-materialization wrapper, nested `ctx.query` execution, and
  * correctness replay across all resolver families. Replay reconstructs resolver inputs from
  * existing results to re-evaluate deterministic resolver relations; those results can retain
- * symbolic key identities even after their bindings are resolved.
+ * symbolic key identities even after their variable bindings are resolved.
  *
  * [reader] is the exact identity of the resolver or checker consuming the materialized value.
  * [cycleChecker] defaults to no-op for nested `ctx.query` results and correctness replay. Runtime

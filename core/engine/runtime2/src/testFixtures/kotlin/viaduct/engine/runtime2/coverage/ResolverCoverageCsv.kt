@@ -75,7 +75,7 @@ object ResolverCoverageCsv {
                         row.locus.name,
                         row.stampClass.name,
                         row.listAncestorCount,
-                        if (row.occurrenceKind == CoverageOccurrenceKind.PASSIVE_FIELD) "" else row.bindingSources.sortedBy { it.ordinal }.joinToString("|") { it.name },
+                        if (row.occurrenceKind == CoverageOccurrenceKind.PASSIVE_FIELD) "" else row.variableBindingSources.sortedBy { it.ordinal }.joinToString("|") { it.name },
                         row.maxProviderPathDepth ?: "",
                         if (row.occurrenceKind == CoverageOccurrenceKind.PASSIVE_FIELD) "" else row.maxArgumentPathDepth,
                         row.argumentState.name,
@@ -146,10 +146,10 @@ object ResolverCoverageCsv {
                     locus = ResolverLocus.valueOf(record[10]),
                     stampClass = StampClass.valueOf(record[11]),
                     listAncestorCount = record[12].toInt(),
-                    bindingSources = record[13]
+                    variableBindingSources = record[13]
                         .takeIf(String::isNotEmpty)
                         ?.split('|')
-                        ?.map(ResolverBindingSource::valueOf)
+                        ?.map(ResolverVariableBindingSource::valueOf)
                         ?.toSet()
                         ?: emptySet(),
                     maxProviderPathDepth = record[14].takeIf(String::isNotEmpty)?.toInt(),
@@ -196,7 +196,7 @@ object ResolverCoverageCsv {
     ): List<Any> {
         if (coverage == null) return List(checkerCoverageColumns("checker", includeObjectCount).size) { "" }
         return listOf(
-            coverage.bindingSources.sortedBy { it.ordinal }.joinToString("|") { it.name },
+            coverage.variableBindingSources.sortedBy { it.ordinal }.joinToString("|") { it.name },
             coverage.maxProviderPathDepth ?: "",
             coverage.maxArgumentPathDepth ?: "",
         ) +
@@ -219,7 +219,7 @@ object ResolverCoverageCsv {
         includeObjectCount: Boolean
     ): CheckerFragmentCoverage {
         var index = start
-        val sources = record[index++].takeIf(String::isNotEmpty)?.split('|')?.map(ResolverBindingSource::valueOf)?.toSet().orEmpty()
+        val sources = record[index++].takeIf(String::isNotEmpty)?.split('|')?.map(ResolverVariableBindingSource::valueOf)?.toSet().orEmpty()
         val providerDepth = record[index++].takeIf(String::isNotEmpty)?.toInt()
         val argumentDepth = record[index++].takeIf(String::isNotEmpty)?.toInt()
         val objectFragmentCount = if (includeObjectCount) record[index++].toInt() else 0
@@ -228,7 +228,7 @@ object ResolverCoverageCsv {
         val queryStart = index
         val queryShape = readFragmentShape(record, queryStart)
         return CheckerFragmentCoverage(
-            bindingSources = sources,
+            variableBindingSources = sources,
             maxProviderPathDepth = providerDepth,
             maxArgumentPathDepth = argumentDepth,
             objectFragmentCount = objectFragmentCount,

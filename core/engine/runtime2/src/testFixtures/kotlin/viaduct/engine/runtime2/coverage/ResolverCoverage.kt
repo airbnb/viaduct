@@ -33,7 +33,7 @@ enum class ResolverLocus { QUERY_ROOT, LIST_ELEMENT_OBJECT, OTHER_OBJECT }
 enum class StampClass { VARIABLE_FREE, OCCURRENCE_STAMPED }
 
 /** Variable binding mechanisms used by a resolver. */
-enum class ResolverBindingSource { PROVIDER, ARGUMENT, OBJECT_FIELD, QUERY_FIELD }
+enum class ResolverVariableBindingSource { PROVIDER, ARGUMENT, OBJECT_FIELD, QUERY_FIELD }
 
 enum class ArgumentState { NONE, RESOLVED, CONTAINS_NULL, ERROR }
 
@@ -94,7 +94,7 @@ data class ResolverCoverageRow(
     val locus: ResolverLocus,
     val stampClass: StampClass,
     val listAncestorCount: Int,
-    val bindingSources: Set<ResolverBindingSource>,
+    val variableBindingSources: Set<ResolverVariableBindingSource>,
     val maxProviderPathDepth: Int?,
     val maxArgumentPathDepth: Int = 0,
     val argumentState: ArgumentState,
@@ -134,7 +134,7 @@ data class ResolverCoverageRow(
 data class ResolverDependencyRow(
     val execution: CoverageExecution,
     val provider: ResolverDependencyOccurrence,
-    val providerSource: ResolverBindingSource,
+    val providerSource: ResolverVariableBindingSource,
     val providerOutcome: ProviderCellOutcome,
     val consumer: ResolverDependencyOccurrence,
     val variableName: String,
@@ -162,7 +162,7 @@ data class ResolverDependencyRow(
                 variableName,
             ).none(String::isBlank)
         )
-        require(providerSource == ResolverBindingSource.OBJECT_FIELD || providerSource == ResolverBindingSource.QUERY_FIELD)
+        require(providerSource == ResolverVariableBindingSource.OBJECT_FIELD || providerSource == ResolverVariableBindingSource.QUERY_FIELD)
     }
 }
 
@@ -188,14 +188,14 @@ data class ResolverCoverageRecords(
     val ownerCoordinates: Map<String, String> = emptyMap(),
 )
 
-/** One checker call, with runtime binding sources and any matching field-resolver role. */
+/** One checker call, with runtime variable binding sources and any matching field-resolver role. */
 data class CheckerCoverageOccurrence(
     val execution: CoverageExecution,
     val occurrenceId: String,
     val occurrencePath: String,
     val checkerKind: CheckerKind,
     val checkedCoordinate: String,
-    val bindingSources: Set<ResolverBindingSource>,
+    val variableBindingSources: Set<ResolverVariableBindingSource>,
     val maxArgumentPathDepth: Int,
     val correspondingResolverRole: ResolutionRole?,
     val result: CheckerResultKind? = null,
@@ -208,7 +208,7 @@ data class CheckerCoverageOccurrence(
 
 /** Inputs and selected fragment shape for one applicable checker on an occurrence. */
 data class CheckerFragmentCoverage(
-    val bindingSources: Set<ResolverBindingSource>,
+    val variableBindingSources: Set<ResolverVariableBindingSource>,
     val maxProviderPathDepth: Int?,
     val maxArgumentPathDepth: Int?,
     val objectFragmentCount: Int,
@@ -326,13 +326,13 @@ internal class ResolverCoverageMetricDefinition(
     fun measure(measurement: ResolverCoverageMeasurement): ResolverCoverageMetric = ResolverCoverageMetric(id, evidenceKind, description, evidence(measurement).support())
 }
 
-private fun Config.generatesArgumentBindings(): Boolean = this[ResolverFromArgumentVariablesEnabled]
+private fun Config.generatesArgumentVariableBindings(): Boolean = this[ResolverFromArgumentVariablesEnabled]
 
-private fun Config.generatesObjectFieldBindings(): Boolean = this[ResolverVariablesEnabled] && this[ResolverFromObjectFieldVariablesEnabled]
+private fun Config.generatesObjectFieldVariableBindings(): Boolean = this[ResolverVariablesEnabled] && this[ResolverFromObjectFieldVariablesEnabled]
 
 private fun Config.generatesProviderReads(): Boolean = this[ResolverVariablesEnabled] && (this[ResolverFromObjectFieldVariablesEnabled] || this[ResolverFromQueryFieldVariablesEnabled])
 
-private fun Config.generatesBothSources(): Boolean = generatesArgumentBindings() && generatesObjectFieldBindings()
+private fun Config.generatesBothSources(): Boolean = generatesArgumentVariableBindings() && generatesObjectFieldVariableBindings()
 
 private fun Config.generatesNestedArgumentPaths(): Boolean =
     this[ResolverFragmentsEnabled] && this[ResolverFromArgumentVariablesEnabled] && this[InputObjectsEnabled] && this[ResolverFromArgumentNestedPathWeight] > 0.0
@@ -387,19 +387,19 @@ internal val resolverCoverageAttributeDefinitions =
             )
         }
         add(resolverAttribute("provider_path_depth:none", "An invoked resolver has no FromField provider path.") { it.maxProviderPathDepth == null })
-        val bindingSourceValues = ResolverBindingSource.values().toList()
-        for (mask in 0 until (1 shl bindingSourceValues.size)) {
-            val sources = bindingSourceValues.filterIndexed { index, _ -> mask and (1 shl index) != 0 }.toSet()
-            val sourceLabel = bindingSourcesLabel(sources)
+        val variableBindingSourceValues = ResolverVariableBindingSource.values().toList()
+        for (mask in 0 until (1 shl variableBindingSourceValues.size)) {
+            val sources = variableBindingSourceValues.filterIndexed { index, _ -> mask and (1 shl index) != 0 }.toSet()
+            val sourceLabel = variableBindingSourcesLabel(sources)
             add(
                 resolverAttribute(
                     "binding_sources:$sourceLabel",
                     if (sources.isEmpty()) {
                         "An invoked resolver has no variable binding sources."
                     } else {
-                        "An invoked resolver uses exactly these binding sources: $sourceLabel."
+                        "An invoked resolver uses exactly these variable binding sources: $sourceLabel."
                     },
-                ) { it.bindingSources == sources }
+                ) { it.variableBindingSources == sources }
             )
         }
         ArgumentState.values().forEach { state ->
@@ -421,7 +421,7 @@ internal val resolverCoverageMetricCatalog =
             code = "A",
             applicableTo = Config::generatesBothSources,
             evidenceKind = CoverageEvidenceKind.LOCAL_COMBINATION,
-            description = "One invoked occurrence has both ARGUMENT and OBJECT_FIELD bindings.",
+            description = "One invoked occurrence has both ARGUMENT and OBJECT_FIELD variable bindings.",
             core = true,
             evidence = ResolverCoverageMeasurement::bothSourcesOnOneOccurrenceEvidence,
         ),
@@ -448,7 +448,7 @@ internal val resolverCoverageMetricCatalog =
             code = "X",
             applicableTo = Config::generatesBothSources,
             evidenceKind = CoverageEvidenceKind.EXECUTION_COEXISTENCE,
-            description = "Argument and object-field bindings occur on invoked rows in one execution.",
+            description = "Argument and object-field variable bindings occur on invoked rows in one execution.",
             core = true,
             evidence = ResolverCoverageMeasurement::bothSourcesWithinOneExecutionEvidence,
         ),
@@ -463,9 +463,9 @@ internal val resolverCoverageMetricCatalog =
         ResolverCoverageMetricDefinition(
             id = "list_object_field_error",
             code = "LOE",
-            applicableTo = { it.generatesObjectFieldBindings() && it[ListsEnabled] },
+            applicableTo = { it.generatesObjectFieldVariableBindings() && it[ListsEnabled] },
             evidenceKind = CoverageEvidenceKind.LOCAL_COMBINATION,
-            description = "One invoked occurrence is in a list element, uses an object-field binding, and returns an error.",
+            description = "One invoked occurrence is in a list element, uses an object-field variable binding, and returns an error.",
             evidence = ResolverCoverageMeasurement::listObjectFieldErrorEvidence,
         ),
         ResolverCoverageMetricDefinition(
@@ -992,8 +992,8 @@ data class ResolverCoverageMeasurement(
 
     internal fun argumentBackedVariableEvidence(): ResolverCoverageEvidence =
         ResolverCoverageEvidence(
-            rows = rows.filter { it.resolutionRole == ResolutionRole.INVOKED && ResolverBindingSource.ARGUMENT in it.bindingSources }.toSet(),
-            checkerOccurrences = checkerOccurrences.filter { ResolverBindingSource.ARGUMENT in it.bindingSources }.toSet(),
+            rows = rows.filter { it.resolutionRole == ResolutionRole.INVOKED && ResolverVariableBindingSource.ARGUMENT in it.variableBindingSources }.toSet(),
+            checkerOccurrences = checkerOccurrences.filter { ResolverVariableBindingSource.ARGUMENT in it.variableBindingSources }.toSet(),
         )
 
     internal fun multiStepArgumentPathEvidence(): ResolverCoverageEvidence =
@@ -1002,7 +1002,7 @@ data class ResolverCoverageMeasurement(
             checkerOccurrences = checkerOccurrences.filter { it.maxArgumentPathDepth > 1 }.toSet(),
         )
 
-    internal fun checkerRuntimeVariableEvidence(): ResolverCoverageEvidence = checkerEvidence { it.bindingSources.isNotEmpty() }
+    internal fun checkerRuntimeVariableEvidence(): ResolverCoverageEvidence = checkerEvidence { it.variableBindingSources.isNotEmpty() }
 
     internal fun occurrenceEvidence(obligation: OccurrenceCoverageObligation) = rowsEvidence { it.resolutionRole == ResolutionRole.INVOKED && obligation.matches(it) }
 
@@ -1040,17 +1040,17 @@ data class ResolverCoverageMeasurement(
 
     internal fun bothSourcesOnOneOccurrenceEvidence() =
         rowsEvidence {
-            it.resolutionRole == ResolutionRole.INVOKED && it.bindingSources.containsAll(argumentAndObjectFieldSources)
+            it.resolutionRole == ResolutionRole.INVOKED && it.variableBindingSources.containsAll(argumentAndObjectFieldSources)
         }
 
     internal fun bothSourcesWithinOneExecutionEvidence(): ResolverCoverageEvidence {
         val qualifying = rows.filter { it.resolutionRole == ResolutionRole.INVOKED }
             .groupBy { it.execution }
             .filterValues { group ->
-                group.any { ResolverBindingSource.ARGUMENT in it.bindingSources } &&
-                    group.any { ResolverBindingSource.OBJECT_FIELD in it.bindingSources }
+                group.any { ResolverVariableBindingSource.ARGUMENT in it.variableBindingSources } &&
+                    group.any { ResolverVariableBindingSource.OBJECT_FIELD in it.variableBindingSources }
             }.values.flatten()
-            .filter { ResolverBindingSource.ARGUMENT in it.bindingSources || ResolverBindingSource.OBJECT_FIELD in it.bindingSources }
+            .filter { ResolverVariableBindingSource.ARGUMENT in it.variableBindingSources || ResolverVariableBindingSource.OBJECT_FIELD in it.variableBindingSources }
         return ResolverCoverageEvidence(rows = qualifying.toSet())
     }
 
@@ -1078,7 +1078,7 @@ data class ResolverCoverageMeasurement(
     internal fun listObjectFieldErrorEvidence() =
         rowsEvidence {
             it.resolutionRole == ResolutionRole.INVOKED && it.locus == ResolverLocus.LIST_ELEMENT_OBJECT &&
-                ResolverBindingSource.OBJECT_FIELD in it.bindingSources && it.outputKind == OutputKind.ERROR
+                ResolverVariableBindingSource.OBJECT_FIELD in it.variableBindingSources && it.outputKind == OutputKind.ERROR
         }
 
     internal fun resolverOutputContainsDescendantEvidence(): ResolverCoverageEvidence = ResolverCoverageEvidence(rows = resultTreeDescendantPairs.flatMap { listOf(it.first, it.second) }.toSet())
@@ -1178,7 +1178,7 @@ data class ResolverInteractionParticipant(
 /** Taxonomy for a checker call, kept separate from field-resolver signatures. */
 data class CheckerOccurrenceSignature(
     val checkerKind: CheckerKind,
-    val bindingSources: Set<ResolverBindingSource>,
+    val variableBindingSources: Set<ResolverVariableBindingSource>,
     val maxArgumentPathDepth: Int,
     val correspondingResolverRole: ResolutionRole?,
 )
@@ -1187,7 +1187,7 @@ data class CheckerOccurrenceSignature(
 data class ResolverInteractionRelationship(
     val providerTaxonomy: ResolverOccurrenceSignature?,
     val consumerTaxonomy: ResolverOccurrenceSignature?,
-    val providerSource: ResolverBindingSource,
+    val providerSource: ResolverVariableBindingSource,
     val providerOutcome: ProviderCellOutcome,
 )
 
@@ -1333,7 +1333,7 @@ private fun ResolverCoverageRow.interactionTaxonomy() =
         locus = locus,
         stampClass = stampClass,
         listAncestorCount = listAncestorCount,
-        bindingSources = bindingSources,
+        variableBindingSources = variableBindingSources,
         maxProviderPathDepth = maxProviderPathDepth,
         maxArgumentPathDepth = maxArgumentPathDepth,
         argumentState = argumentState,
@@ -1344,7 +1344,7 @@ private fun ResolverCoverageRow.interactionTaxonomy() =
 private fun CheckerCoverageOccurrence.interactionTaxonomy() =
     CheckerOccurrenceSignature(
         checkerKind = checkerKind,
-        bindingSources = bindingSources,
+        variableBindingSources = variableBindingSources,
         maxArgumentPathDepth = maxArgumentPathDepth,
         correspondingResolverRole = correspondingResolverRole,
     )
@@ -1355,7 +1355,7 @@ private fun ResolverOccurrenceSignature.interactionTaxonomyKey(): String =
         locus.name,
         stampClass.name,
         listAncestorCount.toString(),
-        bindingSources.map { it.name }.sorted().joinToString("|"),
+        variableBindingSources.map { it.name }.sorted().joinToString("|"),
         maxProviderPathDepth?.toString().orEmpty(),
         maxArgumentPathDepth.toString(),
         argumentState.name,
@@ -1416,13 +1416,13 @@ internal fun resolverCoverageAttributes(measurement: ResolverCoverageMeasurement
                 },
             )
         }
-        ResolverBindingSource.values().forEach { source ->
+        ResolverVariableBindingSource.values().forEach { source ->
             add(
                 ResolverCoverageAttributeDefinition(
                     "checker_binding_source:${source.name.lowercase()}",
                     "An invoked checker uses a runtime variable bound from ${source.name.lowercase().replace('_', ' ')}."
                 ) { current ->
-                    current.checkerOccurrences.filter { source in it.bindingSources }.checkerSupport()
+                    current.checkerOccurrences.filter { source in it.variableBindingSources }.checkerSupport()
                 },
             )
         }
@@ -1452,7 +1452,7 @@ internal fun resolverCoverageAttributes(measurement: ResolverCoverageMeasurement
     return (resolverCoverageAttributeDefinitions + openEndedAttributes + checkerAttributes).map { it.measure(measurement) }
 }
 
-private fun bindingSourcesLabel(sources: Set<ResolverBindingSource>): String = if (sources.isEmpty()) "none" else sources.map { it.name.lowercase() }.sorted().joinToString("+")
+private fun variableBindingSourcesLabel(sources: Set<ResolverVariableBindingSource>): String = if (sources.isEmpty()) "none" else sources.map { it.name.lowercase() }.sorted().joinToString("+")
 
 internal data class ParsedResolverResultPath(val root: String, val components: List<Any?>) {
     fun isStrictAncestorOf(descendant: ParsedResolverResultPath): Boolean =
@@ -1501,7 +1501,7 @@ internal fun Collection<ResolverDependencyRow>.diamondGroups(): List<List<Resolv
 }
 
 private val argumentAndObjectFieldSources =
-    setOf(ResolverBindingSource.ARGUMENT, ResolverBindingSource.OBJECT_FIELD)
+    setOf(ResolverVariableBindingSource.ARGUMENT, ResolverVariableBindingSource.OBJECT_FIELD)
 
 private fun List<ResolverCoverageRow>.support(): CoverageSupport =
     CoverageSupport(

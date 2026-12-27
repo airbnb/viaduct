@@ -688,7 +688,7 @@ class ParentConstructionDemandTest : ResolutionDispatcherResource {
                 .merge(root)
                 .field("expensive")
 
-        // Fixed resolver inputs are analyzed before an occurrence's argument bindings exist and
+        // Fixed resolver inputs are analyzed before an occurrence's argument variable bindings exist and
         // are cached by resolver field. A dynamic condition in that input is therefore treated
         // conservatively: even this `enabled: false` occurrence lifts `expensive` unconditionally.
         assertSame(InclusionCondition.Always, expectedExpensive.inclusionCondition)
@@ -797,7 +797,7 @@ class ParentConstructionDemandTest : ResolutionDispatcherResource {
                     when (variable.variableName) {
                         "a" -> a
                         "b" -> b
-                        else -> error("Unexpected binding $variable")
+                        else -> error("Unexpected variable binding $variable")
                     }
                 }
             assertEquals(a || b, included(first.inclusionCondition))
@@ -825,7 +825,7 @@ class ParentConstructionDemandTest : ResolutionDispatcherResource {
                 )
                 assertEquals(listOf(guard), visited)
             }
-            assertTrue(descendants.field("other").inclusionCondition.includeWith { error("Unconditional descendant read a binding") })
+            assertTrue(descendants.field("other").inclusionCondition.includeWith { error("Unconditional descendant read a variable binding") })
         }
     }
 
@@ -841,12 +841,12 @@ class ParentConstructionDemandTest : ResolutionDispatcherResource {
                         }
                     )
                 }
-                assertTrue(descendants.field("other").inclusionCondition.includeAnyReadyAlternative { error("Unconditional descendant read a binding") })
+                assertTrue(descendants.field("other").inclusionCondition.includeAnyReadyAlternative { error("Unconditional descendant read a variable binding") })
             }
         }
 
     @Test
-    fun `repeated parent joins retain binding order in equivalent composite guards`(): Unit =
+    fun `repeated parent joins retain variable binding order in equivalent composite guards`(): Unit =
         runTest {
             val query = """
             fragment F on Parent {

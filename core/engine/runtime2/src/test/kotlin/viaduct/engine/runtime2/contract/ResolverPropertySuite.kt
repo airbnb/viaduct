@@ -15,7 +15,7 @@ import viaduct.engine.runtime2.propertytest.checkResolverTestSuite
 fun ResolverContract.checkResolverProperties(
     definition: ResolverTestSuiteDefinition,
     exactApplications: Boolean = false,
-    fromFieldBindings: Boolean = false,
+    fromFieldVariableBindings: Boolean = false,
 ): Unit =
     runBlocking {
         val selected = ResolverTestSuiteDefinition.forProfile(
@@ -25,7 +25,7 @@ fun ResolverContract.checkResolverProperties(
             definition.typeCheckerMode,
         )
         val coverage = resolverPropertyCoverage(selected)
-        val assertions = resolverPropertyAssertions(selected, exactApplications, fromFieldBindings)
+        val assertions = resolverPropertyAssertions(selected, exactApplications, fromFieldVariableBindings)
         val constructionWitness = selected.profile == "construction-witness"
         val run = checkResolverPropertyCases(
             replay = { property -> checkResolverTestSuite(selected, selectiveResolvers = selectiveResolvers, property = property) },
@@ -59,7 +59,7 @@ internal suspend fun ResolverContract.checkResolverPropertyCases(
 internal fun resolverPropertyAssertions(
     definition: ResolverTestSuiteDefinition,
     exactApplications: Boolean,
-    fromFieldBindings: Boolean,
+    fromFieldVariableBindings: Boolean,
 ): List<GeneratedCaseAssertion> =
     buildList {
         addAll(GeneratedCaseAssertions.defaultGeneratedContract)
@@ -75,7 +75,7 @@ internal fun resolverPropertyAssertions(
             // Suites that only mix in passive fields (e.g. node) cannot assert exact counts.
             definition.config[SometimesPassiveFieldWeight] > 0.0 -> add(GeneratedCaseAssertions.boundedOrdinaryApplicationCounts)
         }
-        if (fromFieldBindings) add(GeneratedCaseAssertions.fromFieldBindings)
+        if (fromFieldVariableBindings) add(GeneratedCaseAssertions.fromFieldVariableBindings)
         if (definition.profile == "selective-node") add(GeneratedCaseAssertions.selectiveNodeCallbacks)
         if (definition.profile == "construction-witness") add(GeneratedCaseAssertions.constructionWitness)
     }

@@ -3,7 +3,7 @@ package viaduct.engine.runtime2.resolution
 import kotlin.test.assertFailsWith
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
-import viaduct.engine.runtime2.contract.validateFromFieldBindings
+import viaduct.engine.runtime2.contract.validateFromFieldVariableBindings
 import viaduct.engine.runtime2.correctresolution.CorrectnessResolverObserver
 import viaduct.engine.runtime2.model.ObjectEngineResult
 import viaduct.engine.runtime2.model.ResolverOccurrenceId
@@ -16,51 +16,51 @@ import viaduct.engine.runtime2.model.testing.TestWorld
 import viaduct.engine.runtime2.model.testing.engineResultOf
 import viaduct.engine.runtime2.resolution.framework.SharedOperationContext
 
-class ResolverFromFieldBindingOracleTest {
+class ResolverFromFieldVariableBindingOracleTest {
     @Test
-    fun `partial from-field binding state is rejected`() {
-        val fixture = bindingFixture()
+    fun `partial from-field variable binding state is rejected`() {
+        val fixture = variableBindingFixture()
         fixture.bind(fixture.definitions.first())
 
         assertFailsWith<AssertionError> {
-            fixture.result.validateFromFieldBindings(fixture.operation, setOf(fixture.occurrenceId))
+            fixture.result.validateFromFieldVariableBindings(fixture.operation, setOf(fixture.occurrenceId))
         }
     }
 
     @Test
-    fun `an applied occurrence with no object-path bindings is rejected`() {
-        val fixture = bindingFixture()
+    fun `an applied occurrence with no object-path variable bindings is rejected`() {
+        val fixture = variableBindingFixture()
 
         assertFailsWith<AssertionError> {
-            fixture.result.validateFromFieldBindings(fixture.operation, setOf(fixture.occurrenceId))
+            fixture.result.validateFromFieldVariableBindings(fixture.operation, setOf(fixture.occurrenceId))
         }
     }
 
     @Test
-    fun `a passive occurrence requires no object-path bindings`() {
-        val fixture = bindingFixture()
+    fun `a passive occurrence requires no object-path variable bindings`() {
+        val fixture = variableBindingFixture()
 
-        fixture.result.validateFromFieldBindings(fixture.operation, emptySet())
+        fixture.result.validateFromFieldVariableBindings(fixture.operation, emptySet())
     }
 
     @Test
-    fun `a passive occurrence with an object-path binding is rejected`() {
-        val fixture = bindingFixture()
+    fun `a passive occurrence with an object-path variable binding is rejected`() {
+        val fixture = variableBindingFixture()
         fixture.bind(fixture.definitions.first())
 
         assertFailsWith<AssertionError> {
-            fixture.result.validateFromFieldBindings(fixture.operation, emptySet())
+            fixture.result.validateFromFieldVariableBindings(fixture.operation, emptySet())
         }
     }
 
     @Test
-    fun `object-path bindings in a query-fragment root are validated`() {
-        val testWorld = bindingWorld()
+    fun `object-path variable bindings in a query-fragment root are validated`() {
+        val testWorld = variableBindingWorld()
         val world = testWorld.assumptions
         val operation = SharedOperationContext.create(world, resolutionObserver = CorrectnessResolverObserver())
         val primaryResult = world.engineResultOf("Query")
-        val queryResult = completedBindingResult(world)
-        val queryFixture = bindingFixture(operation, queryResult)
+        val queryResult = completedVariableBindingResult(world)
+        val queryFixture = variableBindingFixture(operation, queryResult)
         queryFixture.definitions.forEach { definition ->
             operation.variableBindings.bindVariable(
                 requireNotNull(definition.variable.instanceId),
@@ -70,14 +70,14 @@ class ResolverFromFieldBindingOracleTest {
         operation.resolutionObserver.onQueryFragmentPrepared?.invoke(ResolverOccurrenceId.at(primaryResult, emptyList()), queryResult, null)
 
         assertFailsWith<AssertionError> {
-            primaryResult.validateFromFieldBindings(operation, setOf(queryFixture.occurrenceId))
+            primaryResult.validateFromFieldVariableBindings(operation, setOf(queryFixture.occurrenceId))
         }
     }
 
     @Test
-    fun `object-path bindings in checker-only Query roots are validated`() {
+    fun `object-path variable bindings in checker-only Query roots are validated`() {
         listOf(false, true).forEach { typeChecker ->
-            val world = bindingWorld().assumptions
+            val world = variableBindingWorld().assumptions
             val checkerObserver = CorrectnessResolverObserver()
             val operation =
                 SharedOperationContext.create(
@@ -85,8 +85,8 @@ class ResolverFromFieldBindingOracleTest {
                     resolutionObserver = checkerObserver,
                 )
             val primaryResult = world.engineResultOf("Query")
-            val queryResult = completedBindingResult(world)
-            val queryFixture = bindingFixture(operation, queryResult)
+            val queryResult = completedVariableBindingResult(world)
+            val queryFixture = variableBindingFixture(operation, queryResult)
             val target =
                 if (typeChecker) {
                     ResolverTarget.TypeCheckerTarget(world.schema.requireQueryTypeDef())
@@ -96,15 +96,15 @@ class ResolverFromFieldBindingOracleTest {
             checkerObserver.onCheckerQueryFragmentPrepared(target, ResolverOccurrenceId.at(primaryResult, emptyList()), queryResult)
 
             assertThrows<AssertionError> {
-                primaryResult.validateFromFieldBindings(operation, setOf(queryFixture.occurrenceId))
+                primaryResult.validateFromFieldVariableBindings(operation, setOf(queryFixture.occurrenceId))
             }
             queryFixture.definitions.forEach(queryFixture::bind)
-            primaryResult.validateFromFieldBindings(operation, setOf(queryFixture.occurrenceId))
+            primaryResult.validateFromFieldVariableBindings(operation, setOf(queryFixture.occurrenceId))
         }
     }
 }
 
-private data class BindingFixture(
+private data class VariableBindingFixture(
     val operation: SharedOperationContext<*>,
     val result: ObjectEngineResult,
     val occurrenceId: ResolverOccurrenceId,
@@ -125,19 +125,19 @@ private data class BindingFixture(
     }
 }
 
-private fun bindingFixture(): BindingFixture {
-    val worldFixture = bindingWorld()
+private fun variableBindingFixture(): VariableBindingFixture {
+    val worldFixture = variableBindingWorld()
     val world = worldFixture.assumptions
-    return bindingFixture(
+    return variableBindingFixture(
         SharedOperationContext.create(world, resolutionObserver = CorrectnessResolverObserver()),
-        completedBindingResult(world),
+        completedVariableBindingResult(world),
     )
 }
 
-private fun bindingFixture(
+private fun variableBindingFixture(
     operation: SharedOperationContext<*>,
     result: ObjectEngineResult,
-): BindingFixture {
+): VariableBindingFixture {
     val world = operation.world
     val resultField = world.schema.requireObjectField("Query", "result")
     val resultKey = ObjectEngineResult.GroundKey.of(resultField, emptyMap())
@@ -148,7 +148,7 @@ private fun bindingFixture(
             .declaredDependencies.instantiateFragmentsAt(result, listOf(resultKey))
             .objectFragment
             .pathVariableDefinitions
-    return BindingFixture(
+    return VariableBindingFixture(
         operation = operation,
         result = result,
         occurrenceId = occurrenceId,
@@ -156,14 +156,14 @@ private fun bindingFixture(
     )
 }
 
-private fun completedBindingResult(world: Assumptions): ObjectEngineResult =
+private fun completedVariableBindingResult(world: Assumptions): ObjectEngineResult =
     world.engineResultOf("Query") {
         "first" resolvesTo 11
         "second" resolvesTo 13
         "result" resolvesTo 24
     }
 
-private fun bindingWorld(): TestWorld =
+private fun variableBindingWorld(): TestWorld =
     TestWorld.fromDSL(
         schemaSDL =
             """

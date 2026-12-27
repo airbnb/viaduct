@@ -178,8 +178,8 @@ class ResolverConfigSweepExperimentTest : CorrectResolutionPostTestPolicy, Resol
         const val DEFAULT_SCHEMAS = 50
         const val DEFAULT_QUERIES_PER_SCHEMA = 5
 
-        private const val BINDINGS = "resolverVariablesEnabled:true;resolverFromArgumentVariablesEnabled:true;resolverVariableSingletonCoercionEnabled:true"
-        private const val DENSE = "$BINDINGS;resolverVariableWeight:1.0;resolverVariableCount:2..4"
+        private const val VARIABLE_BINDINGS = "resolverVariablesEnabled:true;resolverFromArgumentVariablesEnabled:true;resolverVariableSingletonCoercionEnabled:true"
+        private const val DENSE = "$VARIABLE_BINDINGS;resolverVariableWeight:1.0;resolverVariableCount:2..4"
         private const val MIXED_SHAPE = "$DENSE;schemaObjectCount:3..4;objectFieldCount:3..4;queryFieldCount:4..4;rootQueryFieldCount:10..10"
         private const val LISTS = "$MIXED_SHAPE;listTypeWeight:0.5;resolverNestedProviderPathWeight:1.0"
         private const val ERRORS = "$LISTS;errorValueWeight:0.25;nullValueWeight:0.25"
@@ -188,7 +188,7 @@ class ResolverConfigSweepExperimentTest : CorrectResolutionPostTestPolicy, Resol
         val DEFAULT_VARIANTS =
             listOf(
                 ConfigSweepVariant("base", ""),
-                ConfigSweepVariant("bindings", BINDINGS),
+                ConfigSweepVariant("variable-bindings", VARIABLE_BINDINGS),
                 ConfigSweepVariant("dense", DENSE),
                 ConfigSweepVariant("mixed-shape", MIXED_SHAPE),
                 ConfigSweepVariant("lists", LISTS),

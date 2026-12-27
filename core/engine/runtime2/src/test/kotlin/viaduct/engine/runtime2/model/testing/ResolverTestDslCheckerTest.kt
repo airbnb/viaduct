@@ -216,7 +216,7 @@ class ResolverTestDslCheckerTest {
         }
 
     @Test
-    fun `pair local guards retain independent argument and provider bindings`() {
+    fun `pair local guards retain independent argument and provider variable bindings`() {
         val world = TestWorld.fromDSL(
             """
             extend type Query {
@@ -378,7 +378,7 @@ class ResolverTestDslCheckerTest {
     }
 
     @Test
-    fun `provider failures fail checker bindings without producing error valued variables`() {
+    fun `provider failures fail checker variable bindings without producing error valued variables`() {
         for (script in listOf("error", "{'n': error}", "{'n': {'nested': [error]}}")) {
             val world = TestWorld.fromDSL(
                 """
@@ -443,7 +443,7 @@ class ResolverTestDslCheckerTest {
     }
 
     @Test
-    fun `checker bindings and execution callables are read only`(): Unit =
+    fun `checker variable bindings and execution callables are read only`(): Unit =
         runBlocking {
             val world = TestWorld.fromDSL("extend type Query { checked(seed: Int): Int }")
             val field = world.schema.requireObjectField("Query", "checked")

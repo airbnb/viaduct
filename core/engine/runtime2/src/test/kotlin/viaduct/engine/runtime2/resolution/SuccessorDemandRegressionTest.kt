@@ -110,8 +110,8 @@ class SuccessorDemandRegressionTest : ResolutionDispatcherResource {
             val twice = SuccessorDemandCompactionCache().compact(once)
             for (firstValue in listOf(false, true)) {
                 for (secondValue in listOf(false, true)) {
-                    val bindings = mapOf(firstVariable to firstValue, secondVariable to secondValue)
-                    assertEquals(once.compactedShape(bindings), twice.compactedShape(bindings), "Compaction changed on the second pass for case $index with $bindings")
+                    val variableBindings = mapOf(firstVariable to firstValue, secondVariable to secondValue)
+                    assertEquals(once.compactedShape(variableBindings), twice.compactedShape(variableBindings), "Compaction changed on the second pass for case $index with $variableBindings")
                 }
             }
         }
@@ -303,9 +303,9 @@ private data class CompactedSelectionShape(
     val children: Map<CompactedSelectionShape, Int>,
 )
 
-private fun SelectionForest.compactedShape(bindings: Map<Arguments.Variable, Boolean>): Map<CompactedSelectionShape, Int> =
+private fun SelectionForest.compactedShape(variableBindings: Map<Arguments.Variable, Boolean>): Map<CompactedSelectionShape, Int> =
     buildList {
         this@compactedShape.forEach { selection ->
-            add(CompactedSelectionShape(selection.key, selection.possibleTypes, selection.inclusionCondition.include(bindings), selection.subselections.compactedShape(bindings)))
+            add(CompactedSelectionShape(selection.key, selection.possibleTypes, selection.inclusionCondition.include(variableBindings), selection.subselections.compactedShape(variableBindings)))
         }
     }.groupingBy { it }.eachCount()

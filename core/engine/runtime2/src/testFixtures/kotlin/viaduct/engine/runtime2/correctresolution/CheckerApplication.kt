@@ -49,7 +49,7 @@ internal fun ObjectEngineResult.reapplyChecker(
                 resolverApplicationCache.root,
                 coordinate,
             )
-        if (!fragments.bindingsAgreeWith(arguments, operation) { checker.provideVariables(arguments) }) return@getOrPutChecker null
+        if (!fragments.variableBindingsAgreeWith(arguments, operation) { checker.provideVariables(arguments) }) return@getOrPutChecker null
         val inputs = checker.rawInputs(
             operation,
             resolverApplicationCache,
@@ -75,7 +75,7 @@ internal fun ObjectEngineResult.reapplyTypeChecker(
         val checker = operation.world.resolverRegistry.typeChecker(type) ?: return@getOrPutTypeChecker null
         if (!checker.isApplicable(resolverApplicationCache.root, path, executionContext = null)) return@getOrPutTypeChecker null
         val fragments = checker.instantiateFragmentsAt(resolverApplicationCache.root, path)
-        if (!fragments.bindingsAgreeWith(null, operation) { checker.provideVariables() }) return@getOrPutTypeChecker null
+        if (!fragments.variableBindingsAgreeWith(null, operation) { checker.provideVariables() }) return@getOrPutTypeChecker null
         val inputs = checker.rawInputs(
             operation,
             resolverApplicationCache,
@@ -116,14 +116,14 @@ private fun CheckerResolverBase<*>.rawInputs(
     val definitions = (fragments.objectFragment.variableDefinitions + fragments.queryFragment.variableDefinitions)
         .distinctBy { it.variable }
         .associateBy { it.variable.variableName }
-    val bindingsAgree = fragmentTemplates.all { (name, templates) ->
+    val variableBindingsAgree = fragmentTemplates.all { (name, templates) ->
         templates.variables.all { (variable, definition) ->
             if (definition !is VariableDefinition.FromField) {
                 true
             } else {
                 val input = inputs.getValue(name)
                 val source = if (definition.providerFragment == viaduct.engine.runtime2.model.registry.ProviderFragment.OBJECT) input.objectValue else input.queryValue
-                val expected = source.bindingAtResponsePath(definition.responsePath)
+                val expected = source.variableBindingAtResponsePath(definition.responsePath)
                 val instance = definitions.getValue("$name:${variable.variableName}").variable.instanceId!!
                 operation.variableBindings.getBinding(instance) == expected
             }
@@ -140,7 +140,7 @@ private fun CheckerResolverBase<*>.rawInputs(
                 supplied.queryValue.sameMaterializedValueAs(expected.queryValue)
         }
     }
-    return inputs.takeIf { bindingsAgree && inputsAgree }
+    return inputs.takeIf { variableBindingsAgree && inputsAgree }
 }
 
 private fun CheckerResolverBase<*>.checkerQueryInputs(
@@ -186,7 +186,7 @@ private fun CheckerResolverBase<*>.checkerQueryInputs(
     }
 }
 
-private fun ResolverFragments.bindingsAgreeWith(
+private fun ResolverFragments.variableBindingsAgreeWith(
     arguments: Arguments.Resolved?,
     operation: SharedOperationContext<*>,
     provideVariables: suspend () -> Map<String, EngineInputData?>,
@@ -207,7 +207,7 @@ private fun ResolverFragments.bindingsAgreeWith(
     val providerDefinitions = definitions.filter { it.definition == VariableDefinition.FromProvider }
     if (providerDefinitions.isEmpty()) return true
 
-    // Re-evaluate the provider relation before stored bindings can affect input projection.
+    // Re-evaluate the provider relation before stored variable bindings can affect input projection.
     // The checker API retains the exact argument tuple and pair-qualified variable names.
     val expected = runBlocking { provideVariables() }
     return providerDefinitions.all { definition ->
@@ -225,7 +225,7 @@ internal fun CheckerResult?.sameResultVariantAs(other: CheckerResult?): Boolean 
     }
 
 /** Null covers both an excluded path component and a selected null intermediate or terminal. */
-private fun EngineObjectData.Sync.bindingAtResponsePath(path: List<String>): VariableBinding {
+private fun EngineObjectData.Sync.variableBindingAtResponsePath(path: List<String>): VariableBinding {
     var value: Any? = this
     path.forEach { responseKey ->
         if (value == null) return VariableBinding.of(null)

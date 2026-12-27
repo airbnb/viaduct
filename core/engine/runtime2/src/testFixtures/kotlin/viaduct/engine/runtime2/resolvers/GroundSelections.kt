@@ -15,21 +15,21 @@ import viaduct.engine.runtime2.model.rootFieldReferenceDataOrNull
 import viaduct.engine.runtime2.resolution.framework.Demand
 import viaduct.engine.runtime2.resolution.framework.SharedOperationContext
 import viaduct.engine.runtime2.resolution.framework.guardedBy
-import viaduct.engine.runtime2.resolution.framework.instantiateBindings
+import viaduct.engine.runtime2.resolution.framework.instantiateVariableBindings
 import viaduct.engine.runtime2.resolution.framework.merge
 import viaduct.graphql.schema.ViaductSchema
 
 /** Grounds top-level keys and coalesces selections whose keys become equal. */
-fun ObjectSelectionForest.instantiateBindings(operation: SharedOperationContext<*>): ObjectSelectionForest =
+fun ObjectSelectionForest.instantiateVariableBindings(operation: SharedOperationContext<*>): ObjectSelectionForest =
     groundSelections { selection ->
-        selection.key.arguments.instantiateBindings(operation, selection.key.field)
+        selection.key.arguments.instantiateVariableBindings(operation, selection.key.field)
     }
 
 /** Specializes this demand to [type] and grounds its top-level keys. */
 fun SelectionForest.applicableGroundSelections(
     operation: SharedOperationContext<*>,
     type: ViaductSchema.Object,
-): ObjectSelectionForest = merge(type).instantiateBindings(operation)
+): ObjectSelectionForest = merge(type).instantiateVariableBindings(operation)
 
 /** Specializes and grounds checked and unchecked demand independently. */
 internal fun Demand<SelectionForest>.applicableGroundSelections(

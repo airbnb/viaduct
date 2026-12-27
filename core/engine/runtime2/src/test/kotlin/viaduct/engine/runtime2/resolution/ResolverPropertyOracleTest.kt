@@ -69,16 +69,16 @@ class ResolverPropertyOracleTest : ResolverContract, ResolutionDispatcherResourc
 
     @Test
     fun `suite assertion selection retains exactness and source supplied exceptions`() {
-        val ordinary = resolverPropertyAssertions(ResolverTestSuiteDefinition.RESOLUTION_OBJECT_FRAGMENT_FROM_OBJECT_FIELD, exactApplications = true, fromFieldBindings = true)
-        assertTrue(ordinary.containsAll(GeneratedCaseAssertions.defaultGeneratedContract + GeneratedCaseAssertions.exactOrdinaryApplicationCounts + GeneratedCaseAssertions.fromFieldBindings))
-        val checker = resolverPropertyAssertions(ResolverTestSuiteDefinition.RESOLUTION_TYPE_CHECKER_SUCCESS, exactApplications = false, fromFieldBindings = false)
+        val ordinary = resolverPropertyAssertions(ResolverTestSuiteDefinition.RESOLUTION_OBJECT_FRAGMENT_FROM_OBJECT_FIELD, exactApplications = true, fromFieldVariableBindings = true)
+        assertTrue(ordinary.containsAll(GeneratedCaseAssertions.defaultGeneratedContract + GeneratedCaseAssertions.exactOrdinaryApplicationCounts + GeneratedCaseAssertions.fromFieldVariableBindings))
+        val checker = resolverPropertyAssertions(ResolverTestSuiteDefinition.RESOLUTION_TYPE_CHECKER_SUCCESS, exactApplications = false, fromFieldVariableBindings = false)
         assertTrue(GeneratedCaseAssertions.exactCheckerApplications in checker)
-        val sometimesPassive = resolverPropertyAssertions(ResolverTestSuiteDefinition.SOMETIMES_PASSIVE, exactApplications = true, fromFieldBindings = false)
+        val sometimesPassive = resolverPropertyAssertions(ResolverTestSuiteDefinition.SOMETIMES_PASSIVE, exactApplications = true, fromFieldVariableBindings = false)
         assertTrue(GeneratedCaseAssertions.boundedOrdinaryApplicationCounts in sometimesPassive)
         assertFalse(GeneratedCaseAssertions.exactOrdinaryApplicationCounts in sometimesPassive)
-        val references = resolverPropertyAssertions(ResolverTestSuiteDefinition.ROOT_FIELD_REFERENCE, exactApplications = true, fromFieldBindings = true)
+        val references = resolverPropertyAssertions(ResolverTestSuiteDefinition.ROOT_FIELD_REFERENCE, exactApplications = true, fromFieldVariableBindings = true)
         assertFalse(GeneratedCaseAssertions.exactOrdinaryApplicationCounts in references)
-        assertTrue(GeneratedCaseAssertions.fromFieldBindings in references)
+        assertTrue(GeneratedCaseAssertions.fromFieldVariableBindings in references)
     }
 
     @Test

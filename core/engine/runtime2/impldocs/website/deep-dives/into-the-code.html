@@ -114,7 +114,7 @@ query {
             operationDemandCache = operation.demandCache,
         )</code></pre></figure>
 
-<figure class="code" data-src="core/engine/runtime2/src/main/kotlin/viaduct/engine/runtime2/resolution/OrchestrationTask.kt" data-lines="86-112" data-hl="99,101,110,111" data-expect="declareBindings()||installParentBackedgeFields||FieldCheckerTask.prepareAll||TypeCheckerTask.prepareAll" data-title="OrchestrationTask.prepare"><figcaption><span class="path" title="core/engine/runtime2/src/main/kotlin/viaduct/engine/runtime2/resolution/OrchestrationTask.kt">OrchestrationTask.prepare — <span>core/engine/runtime2/src/main/kotlin/viaduct/engine/runtime2/resolution/OrchestrationTask.kt:86-112</span></span><a>view source ↗</a></figcaption><pre class="src" data-start="86"><code class="language-kotlin">            val objectOER =
+<figure class="code" data-src="core/engine/runtime2/src/main/kotlin/viaduct/engine/runtime2/resolution/OrchestrationTask.kt" data-lines="86-112" data-hl="99,101,110,111" data-expect="declareVariableBindings()||installParentBackedgeFields||FieldCheckerTask.prepareAll||TypeCheckerTask.prepareAll" data-title="OrchestrationTask.prepare"><figcaption><span class="path" title="core/engine/runtime2/src/main/kotlin/viaduct/engine/runtime2/resolution/OrchestrationTask.kt">OrchestrationTask.prepare — <span>core/engine/runtime2/src/main/kotlin/viaduct/engine/runtime2/resolution/OrchestrationTask.kt:86-112</span></span><a>view source ↗</a></figcaption><pre class="src" data-start="86"><code class="language-kotlin">            val objectOER =
                 SharedOERContext(
                     occurrence = occurrence,
                     source = source,
@@ -127,7 +127,7 @@ query {
                     closedValueSelections = closedConstructionDemand.queryRooted.closedValueSelections,
                 )
             return OrchestrationTask(operation, objectOER, queryOER, closedConstructionDemand, creator).apply {
-                declareBindings()
+                declareVariableBindings()
                 listOf(this.objectOER, this.queryOER).forEach { oer -&gt;
                     oer.occurrence.installParentBackedgeFields(
                         operation,
@@ -136,7 +136,7 @@ query {
                             .keys
                             .filterIsInstance&lt;ObjectEngineResult.ParentKey&gt;(),
                     )
-                    operation.bindingsState.markBindingsDeclared(oer.occurrence.target)
+                    operation.variableBindingDeclarations.markVariableBindingsDeclared(oer.occurrence.target)
                 }
                 checkerPreparation = FieldCheckerTask.prepareAll(this)
                 typeCheckerPublications = TypeCheckerTask.prepareAll(this)

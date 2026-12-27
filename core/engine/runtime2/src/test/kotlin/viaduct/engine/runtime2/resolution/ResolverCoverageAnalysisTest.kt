@@ -11,7 +11,6 @@ import viaduct.engine.runtime2.coverage.CoverageTestId
 import viaduct.engine.runtime2.coverage.DeclaredOutputShape
 import viaduct.engine.runtime2.coverage.OutputKind
 import viaduct.engine.runtime2.coverage.ResolutionRole
-import viaduct.engine.runtime2.coverage.ResolverBindingSource
 import viaduct.engine.runtime2.coverage.ResolverCoverageMeasurement
 import viaduct.engine.runtime2.coverage.ResolverCoverageObligationEvidence
 import viaduct.engine.runtime2.coverage.ResolverCoverageRequirement
@@ -23,6 +22,7 @@ import viaduct.engine.runtime2.coverage.ResolverDependencyOccurrence
 import viaduct.engine.runtime2.coverage.ResolverDependencyRow
 import viaduct.engine.runtime2.coverage.ResolverLocus
 import viaduct.engine.runtime2.coverage.ResolverMetricsCsv
+import viaduct.engine.runtime2.coverage.ResolverVariableBindingSource
 import viaduct.engine.runtime2.coverage.StampClass
 import viaduct.engine.runtime2.coverage.analyze
 import viaduct.engine.runtime2.coverage.assessTestCaseRemoval
@@ -157,7 +157,7 @@ class ResolverCoverageAnalysisTest {
                 resultPath = "{\"root\":\"result\",\"path\":[{\"field\":\"Item.parent\"},{\"field\":\"Parent.child\"}]}",
             )
         val listError =
-            row(errorTest, "error-execution", "list-error", setOf(ResolverBindingSource.OBJECT_FIELD), "Item.bad", OutputKind.ERROR)
+            row(errorTest, "error-execution", "list-error", setOf(ResolverVariableBindingSource.OBJECT_FIELD), "Item.bad", OutputKind.ERROR)
                 .copy(locus = ResolverLocus.LIST_ELEMENT_OBJECT)
         val tree =
             Fixture(
@@ -565,7 +565,7 @@ class ResolverCoverageAnalysisTest {
                 ResolverDependencyRow(
                     execution = execution,
                     provider = ResolverDependencyOccurrence(edge.providerId, edge.providerCoordinate),
-                    providerSource = ResolverBindingSource.OBJECT_FIELD,
+                    providerSource = ResolverVariableBindingSource.OBJECT_FIELD,
                     providerOutcome = ProviderCellOutcome.VALUE,
                     consumer = ResolverDependencyOccurrence(edge.consumerId, edge.consumerCoordinate),
                     variableName = "source-${edge.consumerId}",
@@ -584,7 +584,7 @@ class ResolverCoverageAnalysisTest {
         test: CoverageTestId,
         executionId: String,
         occurrenceId: String,
-        sources: Set<ResolverBindingSource>,
+        sources: Set<ResolverVariableBindingSource>,
         coordinate: String = "Item.computed",
         outputKind: OutputKind = OutputKind.SCALAR,
     ): ResolverCoverageRow =
@@ -602,7 +602,7 @@ class ResolverCoverageAnalysisTest {
             locus = ResolverLocus.OTHER_OBJECT,
             stampClass = StampClass.VARIABLE_FREE,
             listAncestorCount = 0,
-            bindingSources = sources,
+            variableBindingSources = sources,
             maxProviderPathDepth = null,
             argumentState = ArgumentState.NONE,
             declaredOutputShape = DeclaredOutputShape.SCALAR,
@@ -662,7 +662,7 @@ class ResolverCoverageAnalysisTest {
     )
 
     private companion object {
-        val ARGUMENT_AND_OBJECT_FIELD = setOf(ResolverBindingSource.ARGUMENT, ResolverBindingSource.OBJECT_FIELD)
+        val ARGUMENT_AND_OBJECT_FIELD = setOf(ResolverVariableBindingSource.ARGUMENT, ResolverVariableBindingSource.OBJECT_FIELD)
     }
 
     private fun stablePath(

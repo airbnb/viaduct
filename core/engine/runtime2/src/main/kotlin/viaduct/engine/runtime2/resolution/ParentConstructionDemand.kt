@@ -167,7 +167,7 @@ internal class ParentDemandNormalizer {
         if (forest.isEmpty()) return forest
         val occurrences = linkedMapOf<RequirementId, MutableList<Selection>>()
         forest.forEach { selection ->
-            // Boolean-equal guards can differ in binding order and must retain their descendants.
+            // Boolean-equal guards can differ in variable binding order and must retain their descendants.
             val guardId = if (selection.subselections.isEmpty()) null else descendantGuardIds.getOrPut(selection.inclusionCondition) { descendantGuardIds.size }
             val id = RequirementId(selection.key, selection.possibleTypes, guardId)
             occurrences.getOrPut(id, ::mutableListOf).add(selection)
@@ -355,7 +355,7 @@ private fun ParentDemandAnalysis.guardedBy(condition: InclusionCondition): Paren
         )
     }
 
-/** Fixed descendant demand is lifted before occurrence-local condition bindings can exist. */
+/** Fixed descendant demand is lifted before occurrence-local condition variable bindings can exist. */
 internal fun SelectionForest.withoutInclusionConditions(): SelectionForest =
     mapNotNullSelections { selection ->
         if (selection.inclusionCondition === InclusionCondition.Never) {

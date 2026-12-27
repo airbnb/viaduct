@@ -83,7 +83,7 @@ internal class Runtime2ResolverSelectionProjector(
         parentType: GraphQLObjectType,
         resolverType: ResolverType,
         topLevel: Boolean,
-        variables: Map<String, Any?>,
+        variableBindings: Map<String, Any?>,
     ): Field? {
         if (field.name.startsWith("__")) return null
         if (isBoundary(parentType.name to field.name)) return null
@@ -95,12 +95,12 @@ internal class Runtime2ResolverSelectionProjector(
             ?: return field
         if (outputType is GraphQLObjectType && isBoundary(outputType.name)) return null
 
-        val childSelectionSet = selectionSet(outputType, children, variables)
+        val childSelectionSet = selectionSet(outputType, children, variableBindings)
         val projectedChild =
             when (outputType) {
                 is GraphQLObjectType -> {
                     if (isNodeBoundary(outputType, resolverType, topLevel = false)) {
-                        emptySelectionSet(outputType, variables)
+                        emptySelectionSet(outputType, variableBindings)
                     } else {
                         projectConcrete(childSelectionSet, outputType, resolverType, topLevel = false)
                     }
@@ -150,13 +150,13 @@ internal class Runtime2ResolverSelectionProjector(
 
     private fun emptySelectionSet(
         type: GraphQLCompositeType,
-        variables: Map<String, Any?>,
-    ): EngineSelectionSet = selectionSet(type, SelectionSet(emptyList()), variables)
+        variableBindings: Map<String, Any?>,
+    ): EngineSelectionSet = selectionSet(type, SelectionSet(emptyList()), variableBindings)
 
     private fun selectionSet(
         type: GraphQLCompositeType,
         selections: SelectionSet,
-        variables: Map<String, Any?>,
+        variableBindings: Map<String, Any?>,
     ): EngineSelectionSet =
         EngineSelectionSetImpl.create(
             parsedSelections =
@@ -165,7 +165,7 @@ internal class Runtime2ResolverSelectionProjector(
                     selections = selections,
                     fragmentMap = emptyMap(),
                 ),
-            variables = variables,
+            variables = variableBindings,
             schema = schema,
         )
 

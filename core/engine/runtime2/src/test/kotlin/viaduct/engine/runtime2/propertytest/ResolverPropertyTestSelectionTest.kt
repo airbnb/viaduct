@@ -17,7 +17,7 @@ class ResolverPropertyTestSelectionTest {
 
         assertEquals(ResolverTestSuiteDefinition.RESOLUTION_QUERY_FRAGMENT, selected.suite)
         assertEquals(true, selected.exactApplications)
-        assertEquals(true, selected.fromFieldBindings)
+        assertEquals(true, selected.fromFieldVariableBindings)
     }
 
     @Test

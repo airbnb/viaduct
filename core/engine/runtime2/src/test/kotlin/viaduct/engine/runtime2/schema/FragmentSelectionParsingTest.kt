@@ -78,20 +78,20 @@ class FragmentSelectionParsingTest {
     }
 
     @Test
-    fun `Time scalar bindings normalize strings and preserve canonical values`() {
+    fun `Time scalar variable bindings normalize strings and preserve canonical values`() {
         val times = ViaductAndGJSchema.fromSDL("type Query { echo(value: Time): String }")
         for (text in listOf("03:04:05Z", "10:15:30.123456789+01:00", "23:59:59.987654321-05:30")) {
             val expected = OffsetTime.parse(text)
             for (value in listOf(text, expected)) {
                 val (_, selections) = times.materializeSelectionsFrom(
                     "fragment Input on Query { echo(value: \$value) }",
-                    bindings = mapOf("value" to value),
+                    variableBindings = mapOf("value" to value),
                 )
                 assertEquals(mapOf("value" to expected), selections.single().key.arguments.fieldExpressions())
             }
         }
         assertThrows<CoercingParseValueException> {
-            times.materializeSelectionsFrom("fragment Input on Query { echo(value: \$value) }", bindings = mapOf("value" to "invalid"))
+            times.materializeSelectionsFrom("fragment Input on Query { echo(value: \$value) }", variableBindings = mapOf("value" to "invalid"))
         }
     }
 
@@ -108,7 +108,7 @@ class FragmentSelectionParsingTest {
         val end = LocalDate.of(2026, 11, 23)
         val expected = mapOf("input" to listOf(mapOf("dateRange" to mapOf("start" to start, "end" to end))))
         for ((startValue, endValue) in listOf(start.toString() to end.toString(), start to end)) {
-            val bindings = mapOf(
+            val variableBindings = mapOf(
                 "input" to listOf(mapOf("dateRange" to mapOf("start" to startValue, "end" to endValue))),
                 "start" to startValue,
                 "end" to endValue,
@@ -116,7 +116,7 @@ class FragmentSelectionParsingTest {
             for (selection in listOf("dates(input: \$input)", "dates(input: [{dateRange: {start: \$start, end: \$end}}])")) {
                 val fragment = dates.specFragmentFromDocument(
                     Parser.parse("fragment Dates on Query { $selection }"),
-                    bindings = bindings,
+                    variableBindings = variableBindings,
                 ).fragment
                 assertEquals(expected, fragment.subselections.single().key.arguments.fieldExpressions())
             }
@@ -160,7 +160,7 @@ class FragmentSelectionParsingTest {
             val scalarSchemas = ViaductAndGJSchema.fromSDL("type Query { echo(value: $type): String }")
             val (_, selections) = scalarSchemas.materializeSelectionsFrom(
                 "fragment Input on Query { echo(value: \$value) }",
-                bindings = mapOf("value" to value),
+                variableBindings = mapOf("value" to value),
             )
             assertEquals(mapOf("value" to expected), selections.single().key.arguments.fieldExpressions(), "$type: $value")
         }
@@ -173,7 +173,7 @@ class FragmentSelectionParsingTest {
         )
         val (_, selections) = requests.materializeSelectionsFrom(
             "fragment Search on Query { search(request: \$request) }",
-            bindings = mapOf("request" to mapOf("radius" to 16093.44f, "guests" to 2, "priceMin" to 50, "limit" to 16)),
+            variableBindings = mapOf("request" to mapOf("radius" to 16093.44f, "guests" to 2, "priceMin" to 50, "limit" to 16)),
         )
         assertEquals(
             mapOf("request" to mapOf("radius" to 16093.44, "guests" to 2, "priceMin" to 50L, "limit" to 16)),
@@ -192,7 +192,7 @@ class FragmentSelectionParsingTest {
         }
         val (_, selections) = inputs.materializeSelectionsFrom(
             "fragment Input on Query { echo(value: \$value) }",
-            bindings = mapOf("value" to mapOf("values" to "3")),
+            variableBindings = mapOf("value" to mapOf("values" to "3")),
         )
         assertEquals(
             mapOf("value" to mapOf("values" to listOf(3L), "label" to "default")),
@@ -204,10 +204,10 @@ class FragmentSelectionParsingTest {
     fun `bound variables reject invalid dates and non null values`() {
         val dates = ViaductAndGJSchema.fromSDL("type Query { echo(value: Date!): String }")
         assertThrows<CoercingParseValueException> {
-            dates.materializeSelectionsFrom("fragment Input on Query { echo(value: \$value) }", bindings = mapOf("value" to "not-a-date"))
+            dates.materializeSelectionsFrom("fragment Input on Query { echo(value: \$value) }", variableBindings = mapOf("value" to "not-a-date"))
         }
         assertThrows<ClassCastException> {
-            dates.materializeSelectionsFrom("fragment Input on Query { echo(value: \$value) }", bindings = mapOf("value" to null))
+            dates.materializeSelectionsFrom("fragment Input on Query { echo(value: \$value) }", variableBindings = mapOf("value" to null))
         }
     }
 
@@ -467,7 +467,7 @@ class FragmentSelectionParsingTest {
             assertEquals(value, canonicalizeBoundInputValue(type, value, jsonSchemas.loweredSchema))
             val (_, selections) = jsonSchemas.materializeSelectionsFrom(
                 "fragment Json on Query { echo(value: \$value) }",
-                bindings = mapOf("value" to value),
+                variableBindings = mapOf("value" to value),
             )
             assertEquals(mapOf("value" to value), selections.single().key.arguments.fieldExpressions())
         }
@@ -479,7 +479,7 @@ class FragmentSelectionParsingTest {
         assertThrows<IllegalArgumentException> { schemas.specFragmentFromDocument(document) }
         val owned = schemas.specFragmentFromDocument(document, variableField = owner).fragment
         assertEquals(setOf(Arguments.Variable.of(owner, "value")), owned.subselections.usedVariables())
-        val bound = schemas.specFragmentFromDocument(document, bindings = mapOf("value" to "bound")).fragment
+        val bound = schemas.specFragmentFromDocument(document, variableBindings = mapOf("value" to "bound")).fragment
         assertEquals(mapOf("value" to "bound"), bound.subselections.single().key.arguments.fieldExpressions())
     }
 
@@ -615,8 +615,8 @@ class FragmentSelectionParsingTest {
     fun `subquery variables the caller left out are absent arguments and input fields`() {
         fun arguments(
             selection: String,
-            bindings: Map<String, Any?> = emptyMap(),
-        ) = schemas.subqueryFragmentFromDocument(Parser.parse("fragment Main on Query { $selection }"), bindings)
+            variableBindings: Map<String, Any?> = emptyMap(),
+        ) = schemas.subqueryFragmentFromDocument(Parser.parse("fragment Main on Query { $selection }"), variableBindings)
             .fragment.materializeSelections.single().key.arguments.fieldExpressions()
 
         assertEquals(mapOf("value" to "default"), arguments("echo(value: \$v)"))
@@ -674,7 +674,7 @@ class FragmentSelectionParsingTest {
         val (_, bound) =
             schemas.materializeSelectionsFrom(
                 "fragment Input on Query { echo(value: \$value) @include(if: \$show) }",
-                bindings = mapOf("value" to "ERROR", "show" to true),
+                variableBindings = mapOf("value" to "ERROR", "show" to true),
             )
         assertEquals("ERROR", bound.single().key.arguments.fieldExpressions().getValue("value"))
         assertEquals(InclusionCondition.Always, bound.single().inclusionCondition)
@@ -682,28 +682,28 @@ class FragmentSelectionParsingTest {
     }
 
     @Test
-    fun `missing variables stay distinct from null bindings and argument defaults`() {
+    fun `missing variables stay distinct from null variable bindings and argument defaults`() {
         val source = "fragment Input on Query { echo(value: \$value) }"
         assertThrows<IllegalArgumentException> { schemas.materializeSelectionsFrom(source) }
-        val (_, bound) = schemas.materializeSelectionsFrom(source, bindings = mapOf("value" to null))
+        val (_, bound) = schemas.materializeSelectionsFrom(source, variableBindings = mapOf("value" to null))
         assertEquals(mapOf("value" to null), bound.single().key.arguments.fieldExpressions())
         val (_, defaulted) = schemas.materializeSelectionsFrom("fragment Input on Query { echo }")
         assertEquals(mapOf("value" to "default"), defaulted.single().key.arguments.fieldExpressions())
         assertThrows<IllegalArgumentException> {
-            schemas.materializeSelectionsFrom("fragment Input on Query { echo @include(if: \$show) }", bindings = mapOf("show" to null))
+            schemas.materializeSelectionsFrom("fragment Input on Query { echo @include(if: \$show) }", variableBindings = mapOf("show" to null))
         }
     }
 
     @Test
-    fun `bindings accept input data not symbolic variables or argument errors`() {
+    fun `variable bindings accept input data not symbolic variables or argument errors`() {
         for (invalid in listOf(ArgumentResolutionError, Arguments.Variable.of(owner, "other"))) {
             assertThrows<CoercingParseValueException> {
-                schemas.materializeSelectionsFrom("fragment Input on Query { echo(value: \$value) }", bindings = mapOf("value" to invalid))
+                schemas.materializeSelectionsFrom("fragment Input on Query { echo(value: \$value) }", variableBindings = mapOf("value" to invalid))
             }
             assertThrows<CoercingParseValueException> {
                 schemas.materializeSelectionsFrom(
                     "fragment Input on Query { nested(value: \$value) }",
-                    bindings = mapOf("value" to mapOf("values" to listOf(invalid))),
+                    variableBindings = mapOf("value" to mapOf("values" to listOf(invalid))),
                 )
             }
         }
@@ -714,10 +714,10 @@ class FragmentSelectionParsingTest {
         val jsonSchemas = ViaductAndGJSchema.fromSDL("type Query { echo(value: JSON): JSON }")
         val source = "fragment Json on Query { echo(value: {bound: \$bound, free: [\$free]}) }"
         val failure = assertThrows<IllegalArgumentException> {
-            jsonSchemas.materializeSelectionsFrom(source, bindings = mapOf("bound" to 1))
+            jsonSchemas.materializeSelectionsFrom(source, variableBindings = mapOf("bound" to 1))
         }
         assertEquals("Unbound fragment variable \$free requires an explicit resolver target", failure.message)
-        val (_, selections) = jsonSchemas.materializeSelectionsFrom(source, bindings = mapOf("bound" to 1), variableField = owner)
+        val (_, selections) = jsonSchemas.materializeSelectionsFrom(source, variableBindings = mapOf("bound" to 1), variableField = owner)
         assertEquals(
             mapOf("value" to mapOf("bound" to 1, "free" to listOf(Arguments.Variable.of(owner, "free")))),
             selections.single().key.arguments.fieldExpressions(),
@@ -745,7 +745,7 @@ class FragmentSelectionParsingTest {
             assertEquals(listOf("alias"), provider.responsePath)
             assertEquals(setOf(Arguments.Variable.of(owner, "value")), provider.keyPath.single().arguments.usedVariables())
         }
-        val bound = schemas.fromObjectField(source, listOf("alias"), bindings = mapOf("value" to "bound"))
+        val bound = schemas.fromObjectField(source, listOf("alias"), variableBindings = mapOf("value" to "bound"))
         assertEquals(mapOf("value" to "bound"), bound.keyPath.single().arguments.fieldExpressions())
     }
 }

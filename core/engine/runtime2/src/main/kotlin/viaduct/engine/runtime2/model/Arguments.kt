@@ -9,7 +9,7 @@ import viaduct.graphql.schema.ViaductSchema
  * A tuple may be ground, may recursively contain [Variable] expressions, or may be a
  * resolver-registry [Template]. Equality is structural over the represented argument expressions,
  * including each variable's resolver target, name, instance ID, and recursive expression
- * position. Equality and hashing never inspect a variable's eventual binding.
+ * position. Equality and hashing never inspect a variable's eventual value.
  *
  * ### Invariant: arguments-schema-canonicality
  *

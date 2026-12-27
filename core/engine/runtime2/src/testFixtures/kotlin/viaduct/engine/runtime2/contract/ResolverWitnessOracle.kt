@@ -114,7 +114,7 @@ fun EngineResult?.registeredResolverOccurrenceApplicationIdentityCounts(operatio
  * Expected exact identities for the requested occurrences only.
  *
  * This supports sometimes-passive validation: a skipped standard resolver can retain unbound
- * object-fragment variables, while every actually observed application has complete bindings.
+ * object-fragment variables, while every actually observed application has complete variable bindings.
  */
 fun EngineResult?.registeredResolverOccurrenceApplicationIdentityCountsFor(
     operation: SharedOperationContext<*>,

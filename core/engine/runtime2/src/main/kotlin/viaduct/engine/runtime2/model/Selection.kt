@@ -180,7 +180,7 @@ fun Iterable<SelectionForest>.concatenateSelectionForests(): SelectionForest {
  * on [type], including concrete argument defaults, and occurrences with equal reconstructed keys
  * are replaced by one selection whose subselections are their concatenated subselections.
  *
- * Arguments remain open. Merging must therefore be repeated after binding substitution can make
+ * Arguments remain open. Merging must therefore be repeated after variable binding substitution can make
  * formerly distinct argument tuples equal. Subselections are not recursively merged because their
  * concrete runtime parent type is not yet known.
  */

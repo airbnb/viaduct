@@ -455,7 +455,7 @@ private fun SuccessorBoundary.fixedInputDemand(context: SuccessorDemandContext):
             SuccessorBoundaryKind.CHECKER -> context.registry.fieldChecker(requireNotNull(field))?.objectFragment
             SuccessorBoundaryKind.TYPE_CHECKER -> context.registry.typeChecker(requireNotNull(type))?.objectFragment
         }
-        // Descendant occurrence bindings do not exist while choosing a producer's passive output.
+        // Descendant occurrence variable bindings do not exist while choosing a producer's passive output.
         (if (prepared == null) fragment?.withoutInclusionConditions() else fragment)?.successorDemandWithChecks(
             context,
             checked = kind == SuccessorBoundaryKind.RESOLVER,

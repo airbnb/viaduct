@@ -245,7 +245,7 @@ Some deterministic feature fixtures also retain ordinary mutable counters or lis
 
 ### Interaction-Local Structural Coverage
 
-Some broad structural signatures are aggregated more coarsely than their names imply. For example, `MIXED_BINDING_SOURCES` can combine `FromArgument` and `FromObjectField` evidence from different applications in one case, and corpus-wide required-signature unions can be satisfied by different cases. Directed deterministic contracts remain the stronger evidence for the exact interaction. A broad profile proves that its component behaviors occurred in the corpus unless its activation predicate explicitly joins the resolver application, occurrence path, binding source, and result structure.
+Some broad structural signatures are aggregated more coarsely than their names imply. For example, `MIXED_VARIABLE_BINDING_SOURCES` can combine `FromArgument` and `FromObjectField` evidence from different applications in one case, and corpus-wide required-signature unions can be satisfied by different cases. Directed deterministic contracts remain the stronger evidence for the exact interaction. A broad profile proves that its component behaviors occurred in the corpus unless its activation predicate explicitly joins the resolver application, occurrence path, binding source, and result structure.
 
 ### Preserve Occurrence Identity In The Exact-Application Oracle
 

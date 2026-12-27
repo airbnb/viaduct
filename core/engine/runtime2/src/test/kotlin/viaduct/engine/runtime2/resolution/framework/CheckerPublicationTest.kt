@@ -35,22 +35,22 @@ class CheckerPublicationTest {
         }
 
     @Test
-    fun `ordinary and callback cancellation failures complete bindings before denying access`(): Unit =
+    fun `ordinary and callback cancellation failures complete variable bindings before denying access`(): Unit =
         runTest {
             for (cause in listOf(IllegalStateException("checker failed"), CancellationException("callback-local cancellation"))) {
                 val destination = Promise.ofDeferred<CheckerResult?>()
-                val binding = Promise.ofDeferred<Unit>()
+                val variableBinding = Promise.ofDeferred<Unit>()
 
                 val reports = mutableListOf<Throwable>()
                 val allowed = publishCheckerResult(destination, report = { reports += it }, onFailure = {
                     assertFalse(destination.isCompleted)
-                    binding.complete(Unit)
+                    variableBinding.complete(Unit)
                 }) { throw cause }
 
                 assertEquals(listOf(cause), reports)
                 assertFalse(allowed)
                 assertTrue(currentCoroutineContext().isActive)
-                assertTrue(binding.isCompleted)
+                assertTrue(variableBinding.isCompleted)
                 val denied = destination.get() as FailedCheck
                 assertSame(cause, denied.failure)
                 assertEquals("Access denied", denied.error.message)
@@ -59,14 +59,14 @@ class CheckerPublicationTest {
         }
 
     @Test
-    fun `job cancellation leaves the checker result and bindings pending`(): Unit =
+    fun `job cancellation leaves the checker result and variable bindings pending`(): Unit =
         runTest {
             withTimeout(2_000) {
                 val destination = Promise.ofDeferred<CheckerResult?>()
-                val binding = Promise.ofDeferred<Unit>()
+                val variableBinding = Promise.ofDeferred<Unit>()
                 val entered = CompletableDeferred<Unit>()
                 val job = launch {
-                    publishCheckerResult(destination, onFailure = { binding.complete(Unit) }) {
+                    publishCheckerResult(destination, onFailure = { variableBinding.complete(Unit) }) {
                         entered.complete(Unit)
                         awaitCancellation()
                     }
@@ -76,7 +76,7 @@ class CheckerPublicationTest {
 
                 assertTrue(job.isCancelled)
                 assertFalse(destination.isCompleted)
-                assertFalse(binding.isCompleted)
+                assertFalse(variableBinding.isCompleted)
             }
         }
 
@@ -102,7 +102,7 @@ class CheckerPublicationTest {
     @Test
     fun `failure cleanup defects escape without publishing a checker outcome`() {
         val destination = Promise.ofDeferred<CheckerResult?>()
-        val cleanupFailure = IllegalStateException("binding already closed")
+        val cleanupFailure = IllegalStateException("variable binding already closed")
 
         val thrown = assertThrows<IllegalStateException> {
             runTest {

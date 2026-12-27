@@ -27,23 +27,23 @@ import viaduct.engine.runtime2.resolution.framework.fetchIncluded
 import viaduct.engine.runtime2.resolution.framework.materializeCheckedValueForResolver
 import viaduct.graphql.schema.ViaductSchema
 
-/** Reads and completes provider bindings, returning once every binding is complete. */
-internal suspend fun completeProviderBindings(
+/** Reads and completes provider variable bindings, returning once every variable binding is complete. */
+internal suspend fun completeProviderVariableBindings(
     operation: OperationContext,
     providerReads: List<VariableProviderReadOccurrence>,
 ) {
-    coroutineScope { launchProviderBindings(operation, providerReads) }
+    coroutineScope { launchProviderVariableBindings(operation, providerReads) }
 }
 
-/** Reads and completes each provider binding in a child of the receiving task scope. */
-internal fun CoroutineScope.launchProviderBindings(
+/** Reads and completes each provider variable binding in a child of the receiving task scope. */
+internal fun CoroutineScope.launchProviderVariableBindings(
     operation: OperationContext,
     providerReads: List<VariableProviderReadOccurrence>,
 ) {
     providerReads.forEach { providerRead ->
         val variableId = requireNotNull(providerRead.definition.variable.instanceId)
         launch {
-            val binding =
+            val variableBinding =
                 try {
                     providerRead.providerRoot.startingResult.readProvider(
                         operation = operation,
@@ -53,7 +53,7 @@ internal fun CoroutineScope.launchProviderBindings(
                     currentCoroutineContext().ensureActive()
                     VariableBinding.Error
                 }
-            operation.variableBindings.completeBinding(variableId, binding)
+            operation.variableBindings.completeBinding(variableId, variableBinding)
         }
     }
 }
@@ -72,7 +72,7 @@ private suspend fun ObjectEngineResult.readProvider(
     definition.path.forEachIndexed { index, element ->
         if (!element.inclusionCondition.fetchIncluded(operation)) return VariableBinding.of(null)
         val openKey = element.key
-        operation.bindingsState.awaitBindingsDeclared(current)
+        operation.variableBindingDeclarations.awaitVariableBindingsDeclared(current)
         val specializedKey =
             Selection.of(
                 key = openKey,
@@ -126,7 +126,7 @@ private suspend fun ObjectEngineResult.readProvider(
             )
         }
         if (index == definition.path.lastIndex) {
-            return value.toProviderBinding(objectKey.field.outputType)
+            return value.toProviderVariableBinding(objectKey.field.outputType)
         }
         when (value) {
             null -> return VariableBinding.of(null)
@@ -139,11 +139,11 @@ private suspend fun ObjectEngineResult.readProvider(
 }
 
 // Converts a provider result to an input value and rejects object-valued terminals.
-private suspend fun EngineResult?.toProviderBinding(expectedType: ViaductSchema.TypeExpr<ViaductSchema.OutputTypeDef>): VariableBinding =
+private suspend fun EngineResult?.toProviderVariableBinding(expectedType: ViaductSchema.TypeExpr<ViaductSchema.OutputTypeDef>): VariableBinding =
     when (this) {
         null -> VariableBinding.of(null)
         is ErrorEngineResult -> VariableBinding.Error
-        is ListEngineResult -> toProviderInputListBinding()
+        is ListEngineResult -> toProviderInputListVariableBinding()
         is ObjectEngineResult ->
             error("A path-variable provider cannot terminate at an object")
         else ->
@@ -153,15 +153,15 @@ private suspend fun EngineResult?.toProviderBinding(expectedType: ViaductSchema.
     }
 
 // Converts a provider list to an input list after checking its element type.
-private suspend fun ListEngineResult.toProviderInputListBinding(): VariableBinding {
+private suspend fun ListEngineResult.toProviderInputListVariableBinding(): VariableBinding {
     require(typeExpr.baseTypeDef is ViaductSchema.InputTypeDef) {
         "A path-variable provider list must contain input-compatible simple values"
     }
     val values = mutableListOf<EngineInputData?>()
     indices.forEach { index ->
-        when (val binding = get(index).value.await().toProviderBinding(typeExpr)) {
+        when (val variableBinding = get(index).value.await().toProviderVariableBinding(typeExpr)) {
             VariableBinding.Error -> return VariableBinding.Error
-            is VariableBinding.Input -> values += binding.value
+            is VariableBinding.Input -> values += variableBinding.value
         }
     }
     val data: EngineInputListData = values.toList()

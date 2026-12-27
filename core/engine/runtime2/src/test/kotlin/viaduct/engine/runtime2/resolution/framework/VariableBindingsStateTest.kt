@@ -20,7 +20,7 @@ import viaduct.engine.runtime2.model.testing.testRoot
 
 class VariableBindingsStateTest {
     @Test
-    fun `bindings distinguish undeclared incomplete and bound to null`(): Unit =
+    fun `variable bindings distinguish undeclared incomplete and bound to null`(): Unit =
         runBlocking {
             val state = VariableBindingsState()
             val variable = variableAt(emptyList())
@@ -42,7 +42,7 @@ class VariableBindingsStateTest {
         }
 
     @Test
-    fun `declared bindings complete exactly once`() {
+    fun `declared variable bindings complete exactly once`() {
         val state = VariableBindingsState()
         val variable = variableAt(emptyList())
 
@@ -54,7 +54,7 @@ class VariableBindingsStateTest {
     }
 
     @Test
-    fun `bindings can be installed immediately exactly once`(): Unit =
+    fun `variable bindings can be installed immediately exactly once`(): Unit =
         runBlocking {
             val state = VariableBindingsState()
             val variable = variableAt(emptyList())
@@ -68,7 +68,7 @@ class VariableBindingsStateTest {
         }
 
     @Test
-    fun `immediate binding rejects a previously declared variable`() {
+    fun `immediate variable binding rejects a previously declared variable`() {
         val state = VariableBindingsState()
         val variable = variableAt(emptyList())
         state.declareBinding(variable)

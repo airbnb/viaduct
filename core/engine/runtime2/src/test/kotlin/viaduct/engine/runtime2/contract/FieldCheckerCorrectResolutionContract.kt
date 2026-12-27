@@ -118,7 +118,7 @@ interface FieldCheckerCorrectResolutionContract : ResolverContract {
     }
 
     @Test
-    fun `checker replay retains nested occurrence arguments and fromArgument bindings`() {
+    fun `checker replay retains nested occurrence arguments and fromArgument variable bindings`() {
         val checkerCalls = AtomicInteger()
         val worldFixture =
             TestWorld.fromSDL(

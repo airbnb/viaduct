@@ -12,8 +12,8 @@ import viaduct.engine.runtime2.model.requireQueryTypeDef
 import viaduct.engine.runtime2.model.testing.TestWorld
 import viaduct.engine.runtime2.model.testing.objectOf
 import viaduct.engine.runtime2.resolution.framework.ResolverInvocationObservation
-import viaduct.engine.runtime2.resolution.framework.instantiateBindings
-import viaduct.engine.runtime2.resolvers.instantiateBindings
+import viaduct.engine.runtime2.resolution.framework.instantiateVariableBindings
+import viaduct.engine.runtime2.resolvers.instantiateVariableBindings
 import viaduct.engine.runtime2.schema.operationSelectionsFrom
 import viaduct.graphql.schema.ViaductSchema
 
@@ -84,7 +84,7 @@ interface LateObjectPathDemandResolverContract : ResolverContract {
                 resolution.operation,
                 selections
                     .merge(world.schema.requireQueryTypeDef())
-                    .instantiateBindings(resolution.operation),
+                    .instantiateVariableBindings(resolution.operation),
             ),
         )
     }

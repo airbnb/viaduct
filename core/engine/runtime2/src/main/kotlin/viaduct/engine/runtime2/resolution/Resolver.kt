@@ -110,7 +110,7 @@ internal fun OperationContext.startResolve(
             operation = this,
             selections = selections,
             prepareField = { task, occurrence, selection -> FieldResolverTask.prepareMutation(this, occurrence, selection, task) },
-            namespacePrepared = { bindingsState.markBindingsDeclared(it.target) },
+            namespacePrepared = { variableBindingDeclarations.markVariableBindingsDeclared(it.target) },
             checkerExecutionContext = { task, occurrence, key -> mutationCheckerExecutionContext(task, occurrence, key) },
             creator = creator,
         )

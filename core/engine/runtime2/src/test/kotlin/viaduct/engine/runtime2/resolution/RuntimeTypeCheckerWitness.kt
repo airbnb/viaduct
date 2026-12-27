@@ -136,13 +136,13 @@ internal fun validateRuntimeTypeCheckerCase(
             val checker = world.assumptions.resolverRegistry.typeChecker(call.checkedType)!!
             val fragments = checker.instantiateFragmentsAt(call.logicalQueryRoot, call.occurrencePath)
             (fragments.objectFragment.variableDefinitions + fragments.queryFragment.variableDefinitions).distinctBy { it.variable }.forEach { definition ->
-                val binding = operation.variableBindings.getBinding(definition.variable.instanceId!!)
+                val variableBinding = operation.variableBindings.getBinding(definition.variable.instanceId!!)
                 val name = definition.variable.variableName
                 when (name.substringAfter(':')) {
-                    "enabled" -> assertEquals(VariableBinding.of(enabled), binding)
-                    "provided" -> assertEquals(VariableBinding.of(provided + if (name.startsWith("left:")) 0 else 1), binding)
-                    "remote" -> assertEquals(VariableBinding.of(viewer), binding)
-                    "local" -> assertTrue(binding == VariableBinding.of(if (enabled) token else null) || binding == VariableBinding.of(if (enabled) token + 1 else null))
+                    "enabled" -> assertEquals(VariableBinding.of(enabled), variableBinding)
+                    "provided" -> assertEquals(VariableBinding.of(provided + if (name.startsWith("left:")) 0 else 1), variableBinding)
+                    "remote" -> assertEquals(VariableBinding.of(viewer), variableBinding)
+                    "local" -> assertTrue(variableBinding == VariableBinding.of(if (enabled) token else null) || variableBinding == VariableBinding.of(if (enabled) token + 1 else null))
                 }
             }
         }

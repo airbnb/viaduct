@@ -175,9 +175,9 @@ interface ResolverMutationContract : ResolverContract {
         }
 
     @Test
-    fun `shared binding judgment rejects missing provider bindings`(): Unit =
+    fun `shared variable binding judgment rejects missing provider variable bindings`(): Unit =
         withObservation(ResolverTestSuiteDefinition.RESOLUTION_OBJECT_FRAGMENT_FROM_OBJECT_FIELD) { observation ->
-            GeneratedCaseAssertions.fromFieldBindings.assertThat(observation)
+            GeneratedCaseAssertions.fromFieldVariableBindings.assertThat(observation)
             val ordinary = observation.ordinary
             val unbound = SharedOperationContext.create(ordinary.world, resolutionObserver = ordinary.operation.resolutionObserver)
             val subject = object : ResolverResolutionObservation by ordinary.subject {
@@ -185,7 +185,7 @@ interface ResolverMutationContract : ResolverContract {
             }
 
             assertFailsWith<AssertionError> {
-                GeneratedCaseAssertions.fromFieldBindings.assertThat(observation.copy(ordinary = ordinary.copy(operation = unbound, subject = subject)))
+                GeneratedCaseAssertions.fromFieldVariableBindings.assertThat(observation.copy(ordinary = ordinary.copy(operation = unbound, subject = subject)))
             }
         }
 

@@ -42,7 +42,7 @@ internal data class T2Vector(
     val includeSecond: Boolean,
     val skipSecond: Boolean,
 ) {
-    val bindings: Map<String, Boolean>
+    val variableBindings: Map<String, Boolean>
         get() =
             mapOf(
                 "includeFirst" to includeFirst,

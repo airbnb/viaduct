@@ -21,7 +21,7 @@ import viaduct.engine.runtime2.resolution.framework.materializeResult
 import viaduct.engine.runtime2.resolution.framework.publishCheckerResult
 import viaduct.engine.runtime2.resolution.framework.typeCheckerCycleTask
 
-/** One concrete OER owns this publication and all of its runtime checker bindings. */
+/** One concrete OER owns this publication and all of its runtime checker variable bindings. */
 internal class SymbolicTypeCheckerPublicationOccurrence private constructor(
     val operation: OperationContext,
     val oerOccurrence: OEROccurrence,
@@ -99,7 +99,7 @@ internal class TypeCheckerTask(
         this.scope = scope
         publishCheckerResult(
             publication.oerOccurrence.target.typeCheckerResult,
-            onFailure = { completePendingBindings(VariableBinding.Error) },
+            onFailure = { completePendingVariableBindings(VariableBinding.Error) },
             report = { operation.reportError(publication.oerOccurrence.path, it) },
         ) {
             execute()
@@ -108,17 +108,17 @@ internal class TypeCheckerTask(
 
     private suspend fun execute(): CheckerResult? {
         val included = occurrence.inclusionCondition.includeAnyReadyAlternative { variable ->
-            when (val binding = operation.variableBindings.fetchBinding(requireNotNull(variable.instanceId))) {
+            when (val variableBinding = operation.variableBindings.fetchBinding(requireNotNull(variable.instanceId))) {
                 VariableBinding.Error -> error("Checker inclusion-condition variable failed")
-                is VariableBinding.Input -> binding.value as? Boolean ?: error("Checker condition must be Boolean")
+                is VariableBinding.Input -> variableBinding.value as? Boolean ?: error("Checker condition must be Boolean")
             }
         }
         if (!included) {
-            completePendingBindings(VariableBinding.of(null))
+            completePendingVariableBindings(VariableBinding.of(null))
             return null
         }
         if (occurrence.providerReads.isNotEmpty()) {
-            scope.launchProviderBindings(operation, occurrence.providerReads)
+            scope.launchProviderVariableBindings(operation, occurrence.providerReads)
         }
         val providerDefinitions = occurrence.variableDefinitions.filter { it.definition == VariableDefinition.FromProvider }
         if (providerDefinitions.isNotEmpty()) {
@@ -132,7 +132,7 @@ internal class TypeCheckerTask(
                         requireNotNull(definition.variable.instanceId),
                         VariableBinding.of(variables.getValue(definition.variable.variableName)),
                     )
-                ) { "Checker provider binding was completed twice" }
+                ) { "Checker provider variable binding was completed twice" }
             }
         }
         val id = occurrence.fragments.objectFragment.resolverOccurrenceId
@@ -174,9 +174,9 @@ internal class TypeCheckerTask(
         return operation.dispatcher.runTenantCode { occurrence.checker(inputs, this) }
     }
 
-    private fun completePendingBindings(binding: VariableBinding) {
+    private fun completePendingVariableBindings(variableBinding: VariableBinding) {
         occurrence.variableDefinitions.forEach { definition ->
-            operation.variableBindings.completeBinding(requireNotNull(definition.variable.instanceId), binding)
+            operation.variableBindings.completeBinding(requireNotNull(definition.variable.instanceId), variableBinding)
         }
     }
 

@@ -27,12 +27,12 @@ import viaduct.graphql.schema.ViaductSchema
 import viaduct.utils.collections.BitVector
 
 /**
- * Independently validates from-field bindings across every request-local Query root.
+ * Independently validates from-field variable bindings across every request-local Query root.
  *
- * An applied occurrence must have exactly all of its declared bindings and a passive occurrence
+ * An applied occurrence must have exactly all of its declared variable bindings and a passive occurrence
  * must have none.
  */
-fun ObjectEngineResult.validateFromFieldBindings(
+fun ObjectEngineResult.validateFromFieldVariableBindings(
     operation: SharedOperationContext<*>,
     appliedResolverOccurrences: Set<ResolverOccurrenceId>,
 ) {
@@ -47,27 +47,27 @@ fun ObjectEngineResult.validateFromFieldBindings(
         if (definitions.isEmpty()) return
 
         val occurrenceId = ResolverOccurrenceId.at(root, path)
-        val requiredBindingIds =
+        val requiredVariableBindingIds =
             definitions.mapTo(linkedSetOf()) { definition ->
                 requireNotNull(definition.variable.instanceId)
             }
-        val actualBindingIds =
-            requiredBindingIds.filterTo(
+        val actualVariableBindingIds =
+            requiredVariableBindingIds.filterTo(
                 linkedSetOf(),
                 operation.variableBindings::isBound,
             )
         when (appliedResolverOccurrences.contains(occurrenceId)) {
             true ->
                 assertEquals(
-                    requiredBindingIds,
-                    actualBindingIds,
-                    "Applied resolver occurrence $occurrenceId has incomplete from-field bindings",
+                    requiredVariableBindingIds,
+                    actualVariableBindingIds,
+                    "Applied resolver occurrence $occurrenceId has incomplete from-field variable bindings",
                 )
             false -> {
                 assertEquals(
                     emptySet(),
-                    actualBindingIds,
-                    "Passive resolver occurrence $occurrenceId unexpectedly has from-field bindings",
+                    actualVariableBindingIds,
+                    "Passive resolver occurrence $occurrenceId unexpectedly has from-field variable bindings",
                 )
                 return
             }
@@ -158,9 +158,9 @@ private fun ObjectEngineResult.readCompletedProvider(
             localSelections.filter { selection ->
                 selection.responseKey == responseKey && current.type in selection.possibleTypes &&
                     selection.inclusionCondition.includeWith { variable ->
-                        when (val binding = operation.variableBindings.getBinding(requireNotNull(variable.instanceId))) {
+                        when (val variableBinding = operation.variableBindings.getBinding(requireNotNull(variable.instanceId))) {
                             VariableBinding.Error -> throw ProviderConditionFailure()
-                            is VariableBinding.Input -> binding.value as? Boolean ?: throw ProviderConditionFailure()
+                            is VariableBinding.Input -> variableBinding.value as? Boolean ?: throw ProviderConditionFailure()
                         }
                     }
             }
@@ -203,7 +203,7 @@ private fun SharedOperationContext<*>.resolverObservations(): CorrectnessResolve
 private fun EngineResult.toVariableBinding(expectedType: ViaductSchema.TypeExpr<ViaductSchema.OutputTypeDef>): VariableBinding =
     when (this) {
         is ErrorEngineResult -> VariableBinding.Error
-        is ListEngineResult -> toInputListBinding()
+        is ListEngineResult -> toInputListVariableBinding()
         is ObjectEngineResult ->
             error("A from-field provider cannot terminate at an object")
         else ->
@@ -212,21 +212,21 @@ private fun EngineResult.toVariableBinding(expectedType: ViaductSchema.TypeExpr<
             )
     }
 
-private fun ListEngineResult.toInputListBinding(): VariableBinding {
+private fun ListEngineResult.toInputListVariableBinding(): VariableBinding {
     val baseType = typeExpr.baseTypeDef
     require(baseType is ViaductSchema.InputTypeDef)
     val values = mutableListOf<EngineInputData?>()
     indices.forEach { index ->
         val result = get(index).get()
-        val binding =
+        val variableBinding =
             if (result == null) {
                 VariableBinding.of(null)
             } else {
                 result.toVariableBinding(typeExpr)
             }
-        when (binding) {
+        when (variableBinding) {
             VariableBinding.Error -> return VariableBinding.Error
-            is VariableBinding.Input -> values += binding.value
+            is VariableBinding.Input -> values += variableBinding.value
         }
     }
     return VariableBinding.of(

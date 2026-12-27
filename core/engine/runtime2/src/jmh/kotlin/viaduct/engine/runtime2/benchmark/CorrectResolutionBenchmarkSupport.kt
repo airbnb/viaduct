@@ -12,8 +12,8 @@ import viaduct.engine.runtime2.model.requireQueryTypeDef
 import viaduct.engine.runtime2.model.testing.fragmentFrom
 import viaduct.engine.runtime2.model.testing.objectOf
 import viaduct.engine.runtime2.resolution.framework.SharedOperationContext
-import viaduct.engine.runtime2.resolution.framework.instantiateBindings
-import viaduct.engine.runtime2.resolvers.instantiateBindings
+import viaduct.engine.runtime2.resolution.framework.instantiateVariableBindings
+import viaduct.engine.runtime2.resolvers.instantiateVariableBindings
 
 internal const val DEFAULT_CORRECT_RESOLUTION_INPUT_COUNT = 50
 internal const val DEFAULT_CORRECT_RESOLUTION_LOOP_COUNT = 1
@@ -64,7 +64,7 @@ internal class CorrectResolutionBenchmarkSupport(
                     val selections: ObjectSelectionForest =
                         fragment.subselections
                             .merge(world.schema.requireQueryTypeDef())
-                            .instantiateBindings(operation)
+                            .instantiateVariableBindings(operation)
                     check(result.correctResolution(operation, selections)) {
                         "Prepared correct-resolution benchmark input is not a correct resolution"
                     }
