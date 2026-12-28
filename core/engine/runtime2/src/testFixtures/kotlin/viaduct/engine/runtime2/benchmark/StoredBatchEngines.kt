@@ -30,6 +30,7 @@ import viaduct.engine.api.spi.CheckerExecutor
 import viaduct.engine.runtime2.arbitrary.FieldCoordinate
 import viaduct.engine.runtime2.arbitrary.GeneratedFieldCheckerMode
 import viaduct.engine.runtime2.arbitrary.GeneratedTypeCheckerMode
+import viaduct.engine.runtime2.arbitrary.GeneratorConfigData
 import viaduct.engine.runtime2.arbitrary.PrecomputedResolverOutputs
 import viaduct.engine.runtime2.arbitrary.ResolverTestBatch
 import viaduct.engine.runtime2.arbitrary.SelectiveNodeResolversEnabled
@@ -60,6 +61,18 @@ data class SuiteSettings(
                 definition.fieldCheckerMode,
                 definition.typeCheckerMode,
                 definition.config[SometimesPassiveFieldWeight] > 0.0,
+            )
+
+        fun of(
+            generatorConfig: GeneratorConfigData?,
+            fieldCheckerMode: GeneratedFieldCheckerMode,
+            typeCheckerMode: GeneratedTypeCheckerMode,
+        ): SuiteSettings =
+            SuiteSettings(
+                generatorConfig?.recordedValue(SelectiveNodeResolversEnabled) ?: false,
+                fieldCheckerMode,
+                typeCheckerMode,
+                (generatorConfig?.recordedValue(SometimesPassiveFieldWeight) ?: 0.0) > 0.0,
             )
     }
 }

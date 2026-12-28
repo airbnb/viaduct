@@ -679,6 +679,29 @@ tasks.register<JavaExec>("compareResolverTestSuites") {
     args(providers.gradleProperty("resolverSuiteCompare").orElse("").get().split(" ").filter(String::isNotBlank))
 }
 
+tasks.register<JavaExec>("diffResolverTestSuites") {
+    group = "verification"
+    description = "Reports GraphQL-aware changes to stored resolver test suites against a base revision; pass -PresolverSuiteDiff=\"[--base <rev>] [--head <rev> | --worktree] [--suite <suite-id>] [--markdown]\"."
+    dependsOn("testFixturesClasses")
+    classpath = sourceSets["testFixtures"].runtimeClasspath
+    mainClass.set("viaduct.engine.runtime2.propertytest.ResolverTestSuiteDiffer")
+    outputs.upToDateWhen { false }
+    args(listOf(layout.projectDirectory.dir("src/testFixtures/resources").asFile.absolutePath) + providers.gradleProperty("resolverSuiteDiff").orElse("").get().split(" ").filter(String::isNotBlank))
+}
+
+tasks.register<JavaExec>("exploreResolverTestSuites") {
+    group = "verification"
+    description = "Serves the stored resolver test suites in GraphiQL, comparing a base revision with the working tree and running each batch's queries on both engines; pass -PresolverSuiteExplorer=\"[--base <rev>] [--head <rev>] [--port <n>]\"."
+    dependsOn("testFixturesClasses")
+    classpath = sourceSets["testFixtures"].runtimeClasspath
+    mainClass.set("viaduct.engine.runtime2.benchmark.ResolverTestSuiteExplorer")
+    maxHeapSize = "4g"
+    outputs.upToDateWhen { false }
+    val resourcesRoot = layout.projectDirectory.dir("src/testFixtures/resources").asFile.absolutePath
+    val explorerArgs = providers.gradleProperty("resolverSuiteExplorer").orElse("").get().split(" ").filter(String::isNotBlank)
+    args(listOf(resourcesRoot) + explorerArgs)
+}
+
 tasks.register<JavaExec>("resolverTestSuiteMaintenance") {
     group = "verification"
     description = "Drops or adds batches in a stored resolver test suite; pass -PresolverSuiteMaintenance=\"drop-using <feature> <suite-id>\", \"drop-using <feature> --all [--dry-run]\", \"add <suite-id> --seed <n> --schemas <S> [--without <feature>]\", or \"add-batch <suite-id> --seed <n> [--batch <pool-batch>]\" (adds one batch generated from a definition's new config)."

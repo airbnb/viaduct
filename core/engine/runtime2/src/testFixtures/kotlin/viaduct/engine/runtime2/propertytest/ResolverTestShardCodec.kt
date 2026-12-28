@@ -109,7 +109,7 @@ private fun gzip(bytes: ByteArray): ByteArray =
         output.toByteArray()
     }
 
-private fun gunzip(bytes: ByteArray): ByteArray = GZIPInputStream(bytes.inputStream()).use { gzip -> gzip.readBytes() }
+internal fun gunzip(bytes: ByteArray): ByteArray = GZIPInputStream(bytes.inputStream()).use { gzip -> gzip.readBytes() }
 
 private data class ShardPlansDocument(
     val formatVersion: Int,

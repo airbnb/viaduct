@@ -1,0 +1,600 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Resolver suite explorer</title>
+    <style>
+      :root {
+        --bg: #f6f7f9; --panel: #ffffff; --line: #e5e7eb; --line-strong: #d1d5db;
+        --text: #111827; --muted: #6b7280; --faint: #9ca3af;
+        --accent: #4f46e5; --accent-soft: #eef2ff;
+        --ok: #059669; --ok-soft: #ecfdf5; --warn: #b45309; --warn-soft: #fffbeb; --bad: #dc2626; --bad-soft: #fef2f2;
+        --e1: #0ea5e9; --e2: #8b5cf6;
+        --radius: 10px; --shadow: 0 1px 2px rgba(16, 24, 40, .06), 0 1px 3px rgba(16, 24, 40, .08);
+        --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      }
+      * { box-sizing: border-box; }
+      body { margin: 0; height: 100vh; display: flex; flex-direction: column; font: 13px/1.45 Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--text); background: var(--bg); overflow: hidden; }
+      button { font: inherit; cursor: pointer; }
+      code, pre { font-family: var(--mono); }
+
+      .topbar { height: 52px; display: flex; align-items: center; gap: 16px; padding: 0 16px; background: #111827; color: #f9fafb; flex: none; }
+      .brand { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 14px; letter-spacing: .01em; }
+      .brand-dot { width: 10px; height: 10px; border-radius: 50%; background: linear-gradient(135deg, var(--e1), var(--e2)); }
+      .revisions { display: flex; align-items: center; gap: 6px; color: #9ca3af; font-size: 12px; }
+      .chip { background: #1f2937; color: #e5e7eb; border: 1px solid #374151; border-radius: 999px; padding: 2px 10px; font-family: var(--mono); font-size: 11.5px; }
+      .spacer { flex: 1; }
+      .control { display: flex; align-items: center; gap: 8px; color: #d1d5db; font-size: 12px; }
+      .segmented { display: inline-flex; background: #1f2937; border: 1px solid #374151; border-radius: 8px; padding: 2px; }
+      .segmented button { border: 0; background: transparent; color: #d1d5db; padding: 4px 12px; border-radius: 6px; transition: background .15s, color .15s; }
+      .segmented button.active { background: #f9fafb; color: #111827; box-shadow: var(--shadow); }
+      .segmented.light { background: #f3f4f6; border-color: var(--line); }
+      .segmented.light button { color: var(--muted); }
+      .segmented.light button.active { background: #fff; color: var(--text); }
+      .segmented button:disabled { opacity: .35; cursor: not-allowed; }
+      .switch { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; user-select: none; }
+      .switch input { display: none; }
+      .switch .track { width: 30px; height: 17px; border-radius: 999px; background: #4b5563; position: relative; transition: background .15s; flex: none; }
+      .switch .track::after { content: ""; position: absolute; top: 2px; left: 2px; width: 13px; height: 13px; border-radius: 50%; background: #fff; transition: transform .15s; }
+      .switch input:checked + .track { background: var(--accent); }
+      .switch input:checked + .track::after { transform: translateX(13px); }
+
+      main { flex: 1; display: flex; min-height: 0; }
+      aside { background: var(--panel); display: flex; flex-direction: column; min-height: 0; }
+      #sidebar { width: 280px; flex: none; border-right: 1px solid var(--line); }
+      #panel { width: 540px; flex: none; border-left: 1px solid var(--line); }
+      #graphiql { flex: 1; min-width: 0; }
+      .section-title { display: flex; align-items: center; justify-content: space-between; padding: 12px 14px 6px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+      .search { margin: 0 12px 8px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); outline: none; transition: border-color .15s, box-shadow .15s; font: inherit; }
+      .search:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); background: #fff; }
+      .scroll { overflow: auto; min-height: 0; }
+      #suites { flex: 1.1; } #batches { flex: 1; border-top: 1px solid var(--line); }
+      .item { margin: 2px 8px; padding: 8px 10px; border-radius: 8px; cursor: pointer; display: flex; justify-content: space-between; align-items: center; gap: 8px; transition: background .12s; }
+      .item:hover { background: #f3f4f6; }
+      .item.selected { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
+      .item .name { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .item .sub { color: var(--muted); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .item > div { min-width: 0; }
+      .item.unchanged .name { color: var(--muted); font-weight: 400; }
+      .item.changed:not(.selected) { box-shadow: inset 3px 0 0 var(--warn); background: #fffbeb; }
+      .item.added:not(.selected) { box-shadow: inset 3px 0 0 var(--ok); background: #f0fdf4; }
+      .item.removed:not(.selected) { box-shadow: inset 3px 0 0 var(--bad); background: #fef2f2; }
+      .item.changed:not(.selected):hover, .item.added:not(.selected):hover, .item.removed:not(.selected):hover { filter: brightness(.98); }
+      .divider { margin: 10px 14px 4px; font-size: 10.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--faint); }
+      .side-hint { padding: 0 14px 8px; color: var(--muted); font-size: 11.5px; line-height: 1.45; }
+      .side-hint b { color: var(--text); font-weight: 600; }
+      .side-toggle { padding: 4px 12px 8px; }
+
+      .pill { display: inline-flex; align-items: center; gap: 4px; border-radius: 999px; padding: 1px 8px; font-size: 11px; font-weight: 500; white-space: nowrap; background: #f3f4f6; color: var(--muted); }
+      .pill.ok, .pill.added { background: var(--ok-soft); color: var(--ok); }
+      .pill.warn, .pill.changed { background: var(--warn-soft); color: var(--warn); }
+      .pill.bad, .pill.removed { background: var(--bad-soft); color: var(--bad); }
+      .pill.info { background: var(--accent-soft); color: var(--accent); }
+
+      .tabs { display: flex; gap: 2px; padding: 8px 12px 0; border-bottom: 1px solid var(--line); flex: none; }
+      .tabs button { border: 0; background: none; padding: 8px 12px; color: var(--muted); border-bottom: 2px solid transparent; margin-bottom: -1px; transition: color .15s, border-color .15s; }
+      .tabs button:hover { color: var(--text); }
+      .tabs button.active { color: var(--accent); border-bottom-color: var(--accent); font-weight: 600; }
+      .tabs .count { color: var(--faint); font-weight: 400; margin-left: 4px; }
+      .panel-header { padding: 14px 16px 6px; flex: none; }
+      .panel-header h2 { margin: 0; font-size: 15px; font-weight: 600; }
+      .panel-header .meta { color: var(--muted); font-size: 12px; margin-top: 2px; }
+      #panel-body { flex: 1; padding: 12px; }
+      .toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
+      .btn { border: 1px solid var(--line-strong); background: #fff; border-radius: 8px; padding: 5px 12px; color: var(--text); transition: background .12s, border-color .12s; }
+      .btn:hover { background: #f9fafb; border-color: var(--faint); }
+      .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+      .btn.primary:hover { filter: brightness(1.08); }
+
+      .card { background: #fff; border: 1px solid var(--line); border-radius: var(--radius); margin-bottom: 8px; box-shadow: var(--shadow); transition: border-color .15s, box-shadow .15s; overflow: hidden; }
+      .card.clickable { cursor: pointer; }
+      .card.clickable:hover { border-color: var(--line-strong); }
+      .card.selected { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); cursor: default; }
+      .card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; }
+      .card-head .title { font-weight: 600; }
+      .preview { padding: 0 12px 10px; color: var(--muted); font-family: var(--mono); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .card-body { border-top: 1px solid var(--line); padding: 10px 12px; background: #fcfcfd; animation: open .18s ease-out; }
+      @keyframes open { from { opacity: 0; transform: translateY(-3px); } to { opacity: 1; transform: none; } }
+      .signature { margin-bottom: 8px; }
+      .timing { display: grid; grid-template-columns: 54px 90px 64px; gap: 2px 8px; align-items: center; font-size: 11px; color: var(--muted); }
+      .bar { height: 6px; border-radius: 3px; background: #f3f4f6; overflow: hidden; }
+      .bar > span { display: block; height: 100%; border-radius: 3px; transition: width .3s ease; }
+      .bar.e1 > span { background: var(--e1); } .bar.e2 > span { background: var(--e2); }
+      .timing .num { text-align: right; font-variant-numeric: tabular-nums; }
+      .compare { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+      .engine-col { min-width: 0; }
+      .engine-col h4 { margin: 0 0 2px; font-size: 12px; display: flex; align-items: center; gap: 6px; }
+      .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+      .sub { color: var(--muted); font-size: 11px; margin-bottom: 4px; }
+      pre.code { margin: 0; padding: 8px 10px; background: #0f172a; color: #e2e8f0; border-radius: 8px; font-size: 11px; line-height: 1.5; overflow: auto; max-height: 300px; white-space: pre-wrap; word-break: break-word; }
+      pre.code.light { background: #f8fafc; color: var(--text); border: 1px solid var(--line); }
+      pre.code.tall { max-height: none; }
+      .json-key { color: #93c5fd; } .json-str { color: #86efac; } .json-num { color: #fca5a5; } .json-lit { color: #fcd34d; }
+      details { border: 1px solid var(--line); border-radius: 8px; margin-top: 8px; background: #fff; }
+      details > summary { cursor: pointer; padding: 7px 10px; color: var(--muted); font-size: 12px; list-style: none; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+      details > summary::-webkit-details-marker { display: none; }
+      details > summary > span:first-child::before { content: "▸"; margin-right: 6px; display: inline-block; transition: transform .15s; }
+      details[open] > summary > span:first-child::before { transform: rotate(90deg); }
+      details > :not(summary) { margin: 0 10px 10px; }
+      .entry { margin-top: 0; margin-bottom: 6px; }
+      .entry.hit { border-color: #c7d2fe; background: #f8f9ff; }
+      .entry > summary { color: var(--text); font-family: var(--mono); font-size: 11.5px; }
+      .entry > summary > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .tags { display: flex; gap: 4px; font-family: Inter, ui-sans-serif, system-ui, sans-serif; flex: none; }
+      .diff-line { font-family: var(--mono); font-size: 11px; padding: 0 8px; white-space: pre-wrap; }
+      .diff-line.add { background: var(--ok-soft); color: #065f46; } .diff-line.del { background: var(--bad-soft); color: #991b1b; }
+      .empty { padding: 40px 20px; text-align: center; color: var(--muted); }
+      .empty .big { font-size: 15px; color: var(--text); font-weight: 600; margin-bottom: 4px; }
+      .spinner { width: 14px; height: 14px; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: spin .7s linear infinite; display: inline-block; vertical-align: middle; margin-right: 6px; }
+      @keyframes spin { to { transform: rotate(360deg); } }
+      .summary-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 12px; }
+      .stat { background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+      .stat .label { color: var(--muted); font-size: 11px; display: flex; align-items: center; gap: 5px; } .stat .value { font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; }
+      .toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%) translateY(20px); background: #111827; color: #fff; padding: 10px 16px; border-radius: 10px; box-shadow: 0 10px 30px rgba(0,0,0,.25); opacity: 0; transition: opacity .2s, transform .2s; max-width: 70vw; z-index: 10; pointer-events: none; }
+      .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+      .toast.bad { background: var(--bad); }
+      ::-webkit-scrollbar { width: 10px; height: 10px; } ::-webkit-scrollbar-thumb { background: #d1d5db; border-radius: 10px; border: 2px solid transparent; background-clip: padding-box; }
+    </style>
+    <link rel="stylesheet" href="https://esm.sh/graphiql/dist/style.css" />
+    <link rel="stylesheet" href="https://esm.sh/@graphiql/plugin-explorer/dist/style.css" />
+    <script type="importmap">
+      {
+        "imports": {
+          "react": "https://esm.sh/react@19.1.0",
+          "react/": "https://esm.sh/react@19.1.0/",
+          "react-dom": "https://esm.sh/react-dom@19.1.0",
+          "react-dom/": "https://esm.sh/react-dom@19.1.0/",
+          "graphiql": "https://esm.sh/graphiql?standalone&external=react,react-dom,@graphiql/react,graphql",
+          "graphiql/": "https://esm.sh/graphiql/",
+          "@graphiql/plugin-explorer": "https://esm.sh/@graphiql/plugin-explorer?standalone&external=react,@graphiql/react,graphql",
+          "@graphiql/react": "https://esm.sh/@graphiql/react?standalone&external=react,react-dom,graphql,@graphiql/toolkit,@emotion/is-prop-valid",
+          "@graphiql/toolkit": "https://esm.sh/@graphiql/toolkit?standalone&external=graphql",
+          "graphql": "https://esm.sh/graphql@16.11.0",
+          "@emotion/is-prop-valid": "data:text/javascript,"
+        }
+      }
+    </script>
+    <script type="module">
+      import React from 'react';
+      import ReactDOM from 'react-dom/client';
+      import { GraphiQL, HISTORY_PLUGIN } from 'graphiql';
+      import { createGraphiQLFetcher } from '@graphiql/toolkit';
+      import { explorerPlugin } from '@graphiql/plugin-explorer';
+      import 'graphiql/setup-workers/esm.sh';
+
+      const ENGINES = { old: 'engine1', new: 'engine2' };
+      const COLORS = { old: 'var(--e1)', new: 'var(--e2)' };
+      const state = {
+        suites: [], suite: null, batch: null, side: 'head', tab: 'queries', changedOnly: false, skipValidation: true,
+        engine: 'new', query: 0, results: {}, editorQuery: null, editorResult: null, editorRunning: false, running: null,
+        suiteFilter: '', registryFilter: '', reachedOnly: false, loadingBatch: false,
+      };
+      const root = ReactDOM.createRoot(document.getElementById('graphiql'));
+      const explorer = explorerPlugin();
+      const $ = (id) => document.getElementById(id);
+
+      function h(tag, attributes, ...children) {
+        const node = document.createElement(tag);
+        Object.entries(attributes || {}).forEach(([name, value]) => {
+          if (value === false || value === null || value === undefined) return;
+          if (name.startsWith('on')) node[name] = value;
+          else if (name === 'html') node.innerHTML = value;
+          else node.setAttribute(name, value === true ? '' : value);
+        });
+        children.flat(Infinity).forEach((child) => {
+          if (child === null || child === undefined || child === false || child === '') return;
+          node.append(child instanceof Node ? child : document.createTextNode(String(child)));
+        });
+        return node;
+      }
+      const pill = (text, kind) => h('span', { class: `pill ${kind || ''}` }, text);
+      const json = (value) => JSON.stringify(value, null, 2) ?? 'null';
+      const escapeHtml = (text) => text.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]);
+      const highlighted = (value) => escapeHtml(json(value)).replace(/("(?:\\.|[^"\\])*")(\s*:)?|\b(-?\d+(?:\.\d+)?(?:e[+-]?\d+)?)\b|\b(true|false|null)\b/gi,
+        (match, string, colon, number, literal) => string ? `<span class="${colon ? 'json-key' : 'json-str'}">${string}</span>${colon || ''}` : number ? `<span class="json-num">${number}</span>` : `<span class="json-lit">${literal}</span>`);
+      const code = (value, cls) => h('pre', { class: `code ${cls || ''}`, html: typeof value === 'string' ? escapeHtml(value) : highlighted(value) });
+      const containsError = (value) => Boolean(value) && typeof value === 'object' && (value.kind === 'error' || Object.values(value).some(containsError));
+      const SIDES = { base: 'old', head: 'new' };
+      const batchEntry = (id) => state.suite && state.suite.batches.find((entry) => entry.id === id);
+      const isChanged = (entry) => !!entry && entry.kind !== 'unchanged';
+      const params = (extra) => new URLSearchParams({ suite: state.batch.suite, batch: state.batch.batch, side: state.batch.side, validation: state.skipValidation ? 'skip' : 'validate', ...extra });
+      const dot = (engine) => h('span', { class: 'dot', style: `background:${COLORS[engine]}` });
+      const statusKind = (status) => (status === 'unchanged' ? '' : status.includes('only') ? 'info' : status);
+      const humanize = (text) => text.toLowerCase().replace(/_/g, ' ');
+      const ms = (micros) => `${(micros / 1000).toFixed(2)} ms`;
+
+      let toastTimer;
+      function toast(message, bad) {
+        const node = $('toast');
+        node.textContent = message;
+        node.className = `toast show${bad ? ' bad' : ''}`;
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => { node.className = 'toast'; }, 3500);
+      }
+
+      async function getJson(path, options) {
+        const response = await fetch(path, options);
+        const body = await response.json();
+        if (!response.ok) throw new Error(body.error || response.statusText);
+        return body;
+      }
+
+      async function guarded(action) {
+        try { await action(); } catch (error) { toast(String(error.message || error), true); }
+      }
+
+      function hits(key, coordinates) {
+        if (key.startsWith('field resolver ')) return coordinates.includes(key.slice('field resolver '.length));
+        if (key.startsWith('node resolver ')) return coordinates.some((coordinate) => coordinate.split('.')[0] === key.slice('node resolver '.length));
+        return false;
+      }
+
+      function outcome(result, running) {
+        if (!result) return running ? h('span', { class: 'spinner' }) : pill('pending');
+        if (result.failed) return pill('request failed', 'bad');
+        const invalid = (run) => JSON.stringify(run.response).includes('ValidationError');
+        if (invalid(result.old) && invalid(result.new)) return pill('invalid on both', 'warn');
+        if (result.outcome === 'IDENTICAL') return pill('✓ identical', 'ok');
+        const severe = result.outcome === 'DATA' || result.outcome.endsWith('THREW') || result.outcome.endsWith('TIMEOUT');
+        return pill(humanize(result.outcome), severe ? 'bad' : 'warn');
+      }
+
+      function timing(result) {
+        if (!result || result.failed || result.old.medianMicros == null) return null;
+        const max = Math.max(result.old.medianMicros, result.new.medianMicros, 1);
+        const row = (engine, cls) => [h('span', {}, ENGINES[engine]), h('div', { class: `bar ${cls}` }, h('span', { style: `width:${(100 * result[engine].medianMicros / max).toFixed(1)}%` })), h('span', { class: 'num' }, ms(result[engine].medianMicros))];
+        return h('div', { class: 'timing', title: 'Median over repeated runs after warm-up' }, row('old', 'e1'), row('new', 'e2'));
+      }
+
+      function comparison(result) {
+        if (!result) return h('div', { class: 'card-body' }, h('span', { class: 'spinner' }), 'Running on both engines…');
+        if (result.failed) return h('div', { class: 'card-body' }, code(result.failed, 'light'));
+        const errors = (run) => ((run.response && run.response.errors) || []).length;
+        const column = (engine) => h('div', { class: 'engine-col' },
+          h('h4', {}, dot(engine), ENGINES[engine]),
+          h('div', { class: 'sub' }, `${result[engine].calls.length} calls · ${errors(result[engine])} errors${result[engine].medianMicros != null ? ` · ${ms(result[engine].medianMicros)}` : ''}`),
+          code(result[engine].response));
+        return h('div', { class: 'card-body' },
+          result.signature && h('div', { class: 'signature' }, h('b', {}, humanize(result.outcome)), ' — ', result.signature),
+          h('div', { class: 'compare' }, column('old'), column('new')),
+          result.differences.length > 0 && h('details', {}, h('summary', {}, h('span', {}, 'Call differences'), h('span', {}, result.differences.length)), code(result.differences.join('\n'), 'light')),
+          h('details', {}, h('summary', {}, h('span', {}, 'All calls'), h('span', {}, `${result.old.calls.length} / ${result.new.calls.length}`)),
+            h('div', { class: 'compare' }, code(result.old.calls.join('\n') || '—', 'light'), code(result.new.calls.join('\n') || '—', 'light'))));
+      }
+
+      function renderTopbar() {
+        document.querySelectorAll('#engine-picker button').forEach((button) => button.classList.toggle('active', button.dataset.engine === state.engine));
+      }
+
+      function renderSuites() {
+        const list = $('suites');
+        list.replaceChildren();
+        const filter = state.suiteFilter.toLowerCase();
+        const changed = (suite) => suite.status !== 'unchanged';
+        const shown = state.suites.filter((suite) => (!state.changedOnly || changed(suite)) && suite.id.toLowerCase().includes(filter));
+        const changedCount = state.suites.filter(changed).length;
+        $('suite-count').textContent = `${changedCount} changed · ${state.suites.length}`;
+        const item = (suite) => h('div', { class: `item ${statusKind(suite.status) || 'unchanged'}${state.suite && state.suite.id === suite.id ? ' selected' : ''}`, onclick: () => selectSuite(suite.id) },
+          h('div', {}, h('div', { class: 'name' }, suite.id), suite.counts && h('div', { class: 'sub' }, `batches ${suite.counts.batches} · queries ${suite.counts.queries}`)),
+          pill(suite.status, statusKind(suite.status)));
+        const changedShown = shown.filter(changed);
+        const unchangedShown = shown.filter((suite) => !changed(suite));
+        if (changedShown.length) list.append(h('div', { class: 'divider' }, 'Changed'), ...changedShown.map(item));
+        if (unchangedShown.length) list.append(h('div', { class: 'divider' }, 'Unchanged'), ...unchangedShown.map(item));
+        if (!shown.length) list.append(h('div', { class: 'empty' }, state.changedOnly ? 'No suite changed between these revisions. Turn off “only changed” to browse them all.' : 'No suite matches.'));
+      }
+
+      function renderBatches() {
+        const list = $('batches-list');
+        list.replaceChildren();
+        const entry = state.batch && batchEntry(state.batch.batch);
+        const versioned = isChanged(entry);
+        document.querySelector('.side-toggle').style.display = versioned ? '' : 'none';
+        $('side-hint').style.display = versioned ? '' : 'none';
+        document.querySelectorAll('#side-picker button').forEach((button) => {
+          button.classList.toggle('active', button.dataset.side === state.side);
+          button.disabled = !entry || !entry[button.dataset.side === 'base' ? 'onBase' : 'onHead'];
+        });
+        if (!state.suite) { list.append(h('div', { class: 'empty' }, 'Pick a suite.')); return; }
+        state.suite.batches.forEach((batch) => list.append(h('div', { class: `item ${statusKind(batch.kind) || 'unchanged'}${state.batch && state.batch.batch === batch.id ? ' selected' : ''}`, title: batch.description || '', onclick: () => selectBatch(batch.id) },
+          h('div', {}, h('div', { class: 'name' }, batch.id), batch.description && h('div', { class: 'sub' }, batch.description)),
+          pill(batch.kind, statusKind(batch.kind)))));
+      }
+
+      function renderPanel() {
+        const header = $('panel-header');
+        const tabs = $('panel-tabs');
+        const body = $('panel-body');
+        const scroll = body.scrollTop;
+        header.replaceChildren(); tabs.replaceChildren(); body.replaceChildren();
+        const batch = state.batch;
+        if (!batch) {
+          body.append(h('div', { class: 'empty' }, state.loadingBatch ? [h('span', { class: 'spinner' }), 'Loading batch…'] : [h('div', { class: 'big' }, 'No batch selected'), 'Pick a suite and a batch on the left to compare its queries on both engines.']));
+          return;
+        }
+        const typeCount = (batch.sdl.match(/^(type|interface|union|enum|input|scalar) /gm) || []).length;
+        header.append(h('h2', {}, `${batch.suite} / ${batch.batch}`), h('div', { class: 'meta' }, `${isChanged(batchEntry(batch.batch)) ? `${SIDES[batch.side]} version · ` : ''}schema ${batch.schemaId} · ${typeCount} types · ${Object.keys(batch.registry).length} registry entries`));
+        const changeCount = batch.changes ? batch.changes.registry.length + batch.changes.queries.length + (batch.changes.schemaDiff.length ? 1 : 0) : undefined;
+        const counts = { queries: batch.queries.length, changes: changeCount, schema: typeCount, registry: Object.keys(batch.registry).length };
+        ['queries', 'changes', 'schema', 'registry', 'generation'].forEach((tab) => tabs.append(h('button', { class: state.tab === tab ? 'active' : '', onclick: () => { state.tab = tab; renderPanel(); $('panel-body').scrollTop = 0; } },
+          tab[0].toUpperCase() + tab.slice(1), counts[tab] !== undefined && h('span', { class: 'count' }, counts[tab]))));
+        ({ queries: renderQueries, changes: renderChanges, schema: renderSchema, registry: renderRegistry, generation: renderGeneration })[state.tab](body, batch);
+        body.scrollTop = scroll;
+      }
+
+      function renderQueries(body, batch) {
+        const results = Object.values(state.results).filter((result) => result && !result.failed);
+        const identical = results.filter((result) => result.outcome === 'IDENTICAL').length;
+        const total = (engine) => results.reduce((sum, result) => sum + (result[engine].medianMicros || 0), 0);
+        body.append(h('div', { class: 'summary-grid' },
+          h('div', { class: 'stat' }, h('div', { class: 'label' }, 'compared'), h('div', { class: 'value' }, `${results.length} / ${batch.queries.length}`)),
+          h('div', { class: 'stat' }, h('div', { class: 'label' }, 'identical'), h('div', { class: 'value' }, identical)),
+          h('div', { class: 'stat' }, h('div', { class: 'label' }, dot('old'), 'engine1 total'), h('div', { class: 'value' }, ms(total('old')))),
+          h('div', { class: 'stat' }, h('div', { class: 'label' }, dot('new'), 'engine2 total'), h('div', { class: 'value' }, ms(total('new'))))));
+        body.append(h('div', { class: 'toolbar' },
+          h('button', { class: 'btn primary', onclick: () => compareEditor() }, 'Compare editor query'),
+          h('button', { class: 'btn', onclick: () => { state.results = {}; renderPanel(); runAll(); } }, 'Re-run all')));
+        if (state.editorResult || state.editorRunning) {
+          body.append(h('div', { class: 'card selected' }, h('div', { class: 'card-head' }, h('span', { class: 'title' }, 'Editor query'), h('span', { style: 'display:flex;gap:12px;align-items:center' }, timing(state.editorResult), outcome(state.editorResult, true))), comparison(state.editorResult)));
+        }
+        batch.queries.forEach((query, index) => {
+          const result = state.results[index];
+          const selected = index === state.query;
+          body.append(h('div', { class: `card clickable${selected ? ' selected' : ''}`, onclick: () => { if (!selected) selectQuery(index); } },
+            h('div', { class: 'card-head' }, h('span', { class: 'title' }, query.name), h('span', { style: 'display:flex;gap:12px;align-items:center' }, timing(result), outcome(result, state.running === index))),
+            selected ? comparison(result) : h('div', { class: 'preview' }, query.source.replace(/\s+/g, ' ').slice(0, 160))));
+        });
+      }
+
+      function renderChanges(body, batch) {
+        (state.suite.settingChanges || []).forEach((change) => body.append(h('div', { class: 'diff-line' }, `~ ${change}`)));
+        const changes = batch.changes;
+        if (!changes) { body.append(h('div', { class: 'empty' }, h('div', { class: 'big' }, `Only in the ${SIDES[batch.side]} version`), 'There is no other version to compare this batch with.')); return; }
+        if (!changes.schemaDiff.length && !changes.registry.length && !changes.queries.length) { body.append(h('div', { class: 'empty' }, h('div', { class: 'big' }, 'No changes'), 'This batch is the same on both sides.')); return; }
+        if (changes.schemaDiff.length) {
+          body.append(h('details', { open: true }, h('summary', {}, h('span', {}, 'Schema'), h('span', {}, `${changes.schemaDiff.length} lines`)),
+            h('div', {}, changes.schemaDiff.map((line) => h('div', { class: `diff-line${line.startsWith('+') ? ' add' : line.startsWith('-') ? ' del' : ''}` }, line)))));
+        }
+        if (changes.registry.length) {
+          body.append(h('details', { open: true }, h('summary', {}, h('span', {}, 'Registry'), h('span', {}, changes.registry.length)),
+            h('div', {}, changes.registry.map((change) => h('details', { class: 'entry' }, h('summary', {}, h('span', {}, change.key), h('span', { class: 'tags' }, pill(change.kind, statusKind(change.kind)))),
+              h('div', { class: 'compare' }, h('div', { class: 'engine-col' }, h('div', { class: 'sub' }, SIDES.base), change.base ? code(change.base) : '—'), h('div', { class: 'engine-col' }, h('div', { class: 'sub' }, SIDES.head), change.head ? code(change.head) : '—')))))));
+        }
+        if (changes.queries.length) {
+          body.append(h('details', { open: true }, h('summary', {}, h('span', {}, 'Queries'), h('span', {}, changes.queries.length)),
+            h('div', {}, changes.queries.map((change) => h('div', { style: 'margin-bottom:6px' }, pill(change.kind, statusKind(change.kind)), code(change.source, 'light'))))));
+        }
+      }
+
+      function renderSchema(body, batch) {
+        body.append(code(batch.sdl, 'light tall'));
+      }
+
+      function renderRegistry(body, batch) {
+        const selected = batch.queries[state.query];
+        const coordinates = selected ? selected.coordinates : [];
+        const filter = state.registryFilter.toLowerCase();
+        const entries = Object.entries(batch.registry)
+          .filter(([key]) => key.toLowerCase().includes(filter) && (!state.reachedOnly || hits(key, coordinates)))
+          .sort(([a], [b]) => (hits(b, coordinates) - hits(a, coordinates)) || a.localeCompare(b));
+        const search = h('input', { class: 'search', style: 'margin:0;flex:1', placeholder: 'Filter entries…', value: state.registryFilter });
+        search.oninput = () => {
+          state.registryFilter = search.value;
+          renderPanel();
+          const next = document.querySelector('#panel-body .search');
+          next.focus();
+          next.setSelectionRange(next.value.length, next.value.length);
+        };
+        const toggle = h('input', { type: 'checkbox', checked: state.reachedOnly });
+        toggle.onchange = () => { state.reachedOnly = toggle.checked; renderPanel(); };
+        body.append(h('div', { class: 'toolbar' }, search, h('label', { class: 'switch', style: 'color:var(--muted);font-size:12px' }, toggle, h('span', { class: 'track' }), selected ? `only reached by ${selected.name}` : 'only reached')));
+        entries.forEach(([key, value]) => {
+          const reached = hits(key, coordinates);
+          body.append(h('details', { class: `entry${reached ? ' hit' : ''}` },
+            h('summary', {}, h('span', {}, key), h('span', { class: 'tags' }, value.program && pill(humanize(value.program)), containsError(value.value ?? value) && pill('error value', 'bad'), reached && pill('reached', 'info'))),
+            code(value)));
+        });
+        if (!entries.length) body.append(h('div', { class: 'empty' }, 'No entries match.'));
+      }
+
+      function renderGeneration(body, batch) {
+        body.append(h('details', { open: true }, h('summary', {}, h('span', {}, 'Provenance')), code(batch.provenance)));
+        if (batch.generation) body.append(h('details', {}, h('summary', {}, h('span', {}, 'Generation config')), code(batch.generation)));
+        body.append(h('details', {}, h('summary', {}, h('span', {}, 'Schema metadata')), code(batch.schemaMetadata)));
+        ['base', 'head'].filter((side) => state.suite[side]).forEach((side) => body.append(h('details', {}, h('summary', {}, h('span', {}, `Suite settings (${SIDES[side]})`)), code(state.suite[side].settings))));
+      }
+
+      const editorStores = new Map();
+      function editorStorage(key) {
+        if (!editorStores.has(key)) {
+          const items = new Map();
+          editorStores.set(key, {
+            getItem: (name) => (items.has(name) ? items.get(name) : null),
+            setItem: (name, value) => items.set(name, String(value)),
+            removeItem: (name) => items.delete(name),
+            clear: () => items.clear(),
+            get length() { return items.size; },
+          });
+        }
+        return editorStores.get(key);
+      }
+
+      function renderGraphiQL() {
+        const batch = state.batch;
+        if (!batch) {
+          root.render(React.createElement('div', { className: 'empty', style: { paddingTop: '22vh' } },
+            React.createElement('div', { className: 'big' }, 'Resolver suite explorer'), 'Pick a batch to run its queries in GraphiQL.'));
+          return;
+        }
+        const query = batch.queries[state.query];
+        const operation = query ? query.operation : '{ __typename }';
+        const key = `rts:${batch.suite}:${batch.batch}:${batch.side}:${batch.schemaId}:${state.query}:${state.skipValidation}:${state.engine}`;
+        root.render(React.createElement(GraphiQL, {
+          key,
+          storage: editorStorage(key),
+          fetcher: createGraphiQLFetcher({ url: `/graphql?${params({ engine: state.engine })}` }),
+          plugins: [HISTORY_PLUGIN, explorer],
+          defaultTabs: [{ query: operation }],
+          defaultQuery: operation,
+          defaultEditorToolsVisibility: false,
+          onEditQuery: (text) => { state.editorQuery = text; },
+        }));
+      }
+
+      function updateHash() {
+        const link = new URLSearchParams();
+        if (state.suite) link.set('suite', state.suite.id);
+        if (state.batch) { link.set('batch', state.batch.batch); link.set('side', state.batch.side); link.set('query', state.batch.queries[state.query] ? state.batch.queries[state.query].name : ''); }
+        history.replaceState(null, '', `#${link}`);
+      }
+
+      function render() { renderTopbar(); renderSuites(); renderBatches(); renderPanel(); updateHash(); }
+
+      async function compare(operation) {
+        try {
+          return await getJson(`/api/compare?${params({})}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ query: operation }) });
+        } catch (error) {
+          return { failed: String(error.message || error) };
+        }
+      }
+
+      async function runAll() {
+        const batch = state.batch;
+        for (let index = 0; index < batch.queries.length; index++) {
+          if (state.batch !== batch) return;
+          if (state.results[index]) continue;
+          state.running = index;
+          if (state.tab === 'queries') renderPanel();
+          const result = await compare(batch.queries[index].operation);
+          if (state.batch !== batch) return;
+          state.results[index] = result;
+        }
+        state.running = null;
+        if (state.tab === 'queries') renderPanel();
+      }
+
+      async function compareEditor() {
+        const operation = state.editorQuery || (state.batch.queries[state.query] || {}).operation;
+        if (!operation) return;
+        state.editorResult = null;
+        state.editorRunning = true;
+        state.tab = 'queries';
+        renderPanel();
+        state.editorResult = await compare(operation);
+        state.editorRunning = false;
+        renderPanel();
+      }
+
+      function selectQuery(index) {
+        state.query = index;
+        state.editorQuery = null;
+        renderPanel();
+        renderGraphiQL();
+        updateHash();
+      }
+
+      async function selectSuite(id, batchId, side, queryName) {
+        await guarded(async () => {
+          state.suite = await getJson(`/api/suite?${new URLSearchParams({ suite: id })}`);
+          state.batch = null;
+          render();
+          renderGraphiQL();
+          const first = state.suite.batches.find((batch) => batch.id === batchId) || state.suite.batches.find((batch) => batch.kind !== 'unchanged') || state.suite.batches[0];
+          if (first) await selectBatch(first.id, side, queryName);
+        });
+      }
+
+      async function selectBatch(id, side, queryName) {
+        await guarded(async () => {
+          const entry = state.suite.batches.find((batch) => batch.id === id);
+          const wanted = side || state.side;
+          state.side = entry[wanted === 'base' ? 'onBase' : 'onHead'] ? wanted : (entry.onHead ? 'head' : 'base');
+          state.loadingBatch = true;
+          state.batch = null;
+          render();
+          try {
+            state.batch = await getJson(`/api/batch?${new URLSearchParams({ suite: state.suite.id, batch: id, side: state.side })}`);
+          } finally {
+            state.loadingBatch = false;
+          }
+          state.query = Math.max(0, state.batch.queries.findIndex((query) => query.name === queryName));
+          state.results = {};
+          state.editorQuery = null;
+          state.editorResult = null;
+          render();
+          renderGraphiQL();
+          await runAll();
+        });
+      }
+
+      document.querySelectorAll('#side-picker button').forEach((button) => { button.onclick = () => state.batch && selectBatch(state.batch.batch, button.dataset.side); });
+      document.querySelectorAll('#engine-picker button').forEach((button) => {
+        button.onclick = () => {
+          if (state.engine === button.dataset.engine) return;
+          state.engine = button.dataset.engine;
+          renderTopbar();
+          renderGraphiQL();
+          toast(`GraphiQL now runs on ${ENGINES[state.engine]}`);
+        };
+      });
+      $('changed-only').onchange = (event) => { state.changedOnly = event.target.checked; renderSuites(); };
+      $('skip-validation').onchange = (event) => {
+        state.skipValidation = event.target.checked;
+        state.results = {};
+        state.editorResult = null;
+        renderGraphiQL();
+        if (state.batch) { renderPanel(); runAll(); }
+      };
+      $('suite-search').oninput = (event) => { state.suiteFilter = event.target.value; renderSuites(); };
+
+      guarded(async () => {
+        const link = new URLSearchParams(location.hash.slice(1));
+        const listing = await getJson('/api/suites');
+        state.suites = listing.suites;
+        $('rev-base').textContent = listing.base;
+        $('rev-head').textContent = listing.head;
+        document.querySelector('#side-picker [data-side="base"]').title = listing.base;
+        document.querySelector('#side-picker [data-side="head"]').title = listing.head;
+        $('side-hint').replaceChildren('Run the batch as stored ', h('b', {}, 'old'), ` (${listing.base}, before the change) or `, h('b', {}, 'new'), ` (${listing.head}, after it).`);
+        render();
+        renderGraphiQL();
+        if (link.get('suite')) {
+          await selectSuite(link.get('suite'), link.get('batch'), link.get('side'), link.get('query'));
+        }
+      });
+    </script>
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand"><span class="brand-dot"></span>Resolver suite explorer</div>
+      <div class="revisions"><span class="chip" id="rev-base">…</span>→<span class="chip" id="rev-head">…</span></div>
+      <div class="spacer"></div>
+      <div class="control">GraphiQL runs on
+        <div class="segmented" id="engine-picker"><button data-engine="old">engine1</button><button data-engine="new" class="active">engine2</button></div>
+      </div>
+      <label class="switch control"><input type="checkbox" id="changed-only" /><span class="track"></span>only changed</label>
+      <label class="switch control" title="The property harness never validates stored cases; turn this off to apply GraphQL validation first."><input type="checkbox" id="skip-validation" checked /><span class="track"></span>skip validation</label>
+    </header>
+    <main>
+      <aside id="sidebar">
+        <div class="section-title">Suites <span id="suite-count"></span></div>
+        <input class="search" id="suite-search" placeholder="Search suites…" />
+        <div class="scroll" id="suites"></div>
+        <div id="batches" class="scroll">
+          <div class="section-title">Batches</div>
+          <div class="side-toggle"><div class="segmented light" id="side-picker"><button data-side="base">old</button><button data-side="head" class="active">new</button></div></div>
+          <div class="side-hint" id="side-hint"></div>
+          <div id="batches-list"></div>
+        </div>
+      </aside>
+      <div id="graphiql"></div>
+      <aside id="panel">
+        <div class="panel-header" id="panel-header"></div>
+        <div class="tabs" id="panel-tabs"></div>
+        <div class="scroll" id="panel-body"></div>
+      </aside>
+    </main>
+    <div class="toast" id="toast"></div>
+  </body>
+</html>
