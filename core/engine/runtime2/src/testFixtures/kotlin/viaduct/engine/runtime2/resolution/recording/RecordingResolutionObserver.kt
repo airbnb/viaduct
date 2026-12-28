@@ -12,6 +12,7 @@ import viaduct.engine.runtime2.model.Disjunction
 import viaduct.engine.runtime2.model.EngineErrorData
 import viaduct.engine.runtime2.model.EngineResultCell
 import viaduct.engine.runtime2.model.ErrorEngineResult
+import viaduct.engine.runtime2.model.FromEnvironment
 import viaduct.engine.runtime2.model.IDEngineResult
 import viaduct.engine.runtime2.model.InclusionCondition
 import viaduct.engine.runtime2.model.JSONEngineResult
@@ -317,6 +318,7 @@ class RecordingResolutionObserver(
         when (condition) {
             InclusionCondition.Always -> true
             InclusionCondition.Never -> false
+            is FromEnvironment -> mapOf("fromEnvironment" to true)
             is InclusionCondition.Requires -> condition.values.map { (variable, required) -> mapOf("variable" to value(variable), "required" to required) }
             is Conjunction -> mapOf("and" to listOf(condition(condition.left), condition(condition.right)))
             is Disjunction -> mapOf("or" to listOf(condition(condition.left), condition(condition.right)))

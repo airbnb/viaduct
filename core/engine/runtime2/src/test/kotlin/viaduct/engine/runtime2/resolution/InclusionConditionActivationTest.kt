@@ -14,7 +14,9 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.yield
 import viaduct.engine.runtime2.model.Arguments
+import viaduct.engine.runtime2.model.FromEnvironment
 import viaduct.engine.runtime2.model.InclusionCondition
+import viaduct.engine.runtime2.model.includeAnyReadyAlternative
 import viaduct.engine.runtime2.model.requireObjectField
 import viaduct.engine.runtime2.model.testing.TestWorld
 
@@ -298,5 +300,24 @@ class InclusionConditionActivationTest {
             started.await()
             evaluation.cancelAndJoin()
             assertTrue(evaluation.isCancelled)
+        }
+
+    @Test
+    fun `request-context leaf decides activation without reading bindings`(): Unit =
+        runBlocking {
+            val requirement = InclusionCondition.requires(mapOf(x to true))
+
+            assertTrue(FromEnvironment { true }.includeAnyReadyAlternative { error("No binding is needed") })
+            assertTrue(FromEnvironment { true }.and(requirement).includeAnyReadyAlternative { true })
+            assertFalse(FromEnvironment { false }.and(requirement).includeAnyReadyAlternative { true })
+        }
+
+    @Test
+    fun `ready true alternative masks a failing request-context leaf`(): Unit =
+        runBlocking {
+            val failing = FromEnvironment { throw IllegalStateException("Request context unavailable") }
+
+            assertTrue(failing.or(InclusionCondition.requires(mapOf(x to true))).includeAnyReadyAlternative { true })
+            assertFailsWith<IllegalStateException> { failing.includeAnyReadyAlternative { true } }
         }
 }

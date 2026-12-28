@@ -1,4 +1,4 @@
-package viaduct.engine.runtime2.resolution
+package viaduct.engine.runtime2.model
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Deferred
@@ -7,11 +7,6 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.supervisorScope
-import viaduct.engine.runtime2.model.Arguments
-import viaduct.engine.runtime2.model.Conjunction
-import viaduct.engine.runtime2.model.Disjunction
-import viaduct.engine.runtime2.model.InclusionCondition
-import viaduct.engine.runtime2.model.pruneContradictions
 import viaduct.errors.resultOfSuspend
 
 private data class EvaluationSummary(
@@ -63,6 +58,16 @@ internal suspend fun InclusionCondition.includeAnyReadyAlternative(variableBindi
             hasPending = left.hasPending || (left.hasTrue && right.hasPending),
         )
 
+        fun evaluateLeaf(
+            node: EvaluationNode,
+            include: suspend () -> Boolean,
+        ) {
+            val evaluation = async { resultOfSuspend(block = include) }
+            evaluation.invokeOnCompletion { completions.trySend(node) }
+            evaluations[node] = evaluation
+            node.summary = EvaluationSummary(hasPending = true)
+        }
+
         fun build(root: InclusionCondition): EvaluationNode {
             val pending = ArrayDeque<Pair<InclusionCondition, Boolean>>()
             pending += root to false
@@ -89,12 +94,8 @@ internal suspend fun InclusionCondition.includeAnyReadyAlternative(variableBindi
                 when (condition) {
                     InclusionCondition.Always -> node.summary = EvaluationSummary(hasTrue = true)
                     InclusionCondition.Never -> node.summary = EvaluationSummary(hasFalse = true)
-                    is InclusionCondition.Requires -> {
-                        val evaluation = async { resultOfSuspend { condition.include(variableBinding) } }
-                        evaluation.invokeOnCompletion { completions.trySend(node) }
-                        evaluations[node] = evaluation
-                        node.summary = EvaluationSummary(hasPending = true)
-                    }
+                    is InclusionCondition.Requires -> evaluateLeaf(node) { condition.include(variableBinding) }
+                    is FromEnvironment -> evaluateLeaf(node) { condition.include(emptyMap()) }
                     is Conjunction -> {
                         node.left = nodes.getValue(condition.left)
                         node.right = nodes.getValue(condition.right)

@@ -12,6 +12,7 @@ import viaduct.engine.runtime2.model.ObjectEngineResult
 import viaduct.engine.runtime2.model.ObjectSelection
 import viaduct.engine.runtime2.model.ResolverTarget
 import viaduct.engine.runtime2.model.VariableBinding
+import viaduct.engine.runtime2.model.includeAnyReadyAlternative
 import viaduct.engine.runtime2.model.registry.CheckerInput
 import viaduct.engine.runtime2.model.registry.ResolutionExecutionContext
 import viaduct.engine.runtime2.model.registry.VariableDefinition

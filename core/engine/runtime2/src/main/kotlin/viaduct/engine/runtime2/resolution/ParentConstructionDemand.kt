@@ -11,7 +11,9 @@ import viaduct.engine.runtime2.model.concatenateSelectionForests
 import viaduct.engine.runtime2.model.containsVariables
 import viaduct.engine.runtime2.model.flatMapToSelectionForest
 import viaduct.engine.runtime2.model.guardedBy
+import viaduct.engine.runtime2.model.hasEnvironmentCondition
 import viaduct.engine.runtime2.model.mapNotNullSelections
+import viaduct.engine.runtime2.model.mayInclude
 import viaduct.engine.runtime2.model.objectKey
 import viaduct.engine.runtime2.model.registry.Assumptions
 import viaduct.engine.runtime2.model.registry.FieldCheckerResolver
@@ -356,19 +358,39 @@ private fun ParentDemandAnalysis.guardedBy(condition: InclusionCondition): Paren
     }
 
 /** Fixed descendant demand is lifted before occurrence-local condition variable bindings can exist. */
-internal fun SelectionForest.withoutInclusionConditions(): SelectionForest =
+internal fun SelectionForest.withoutInclusionConditions(evaluateEnvironment: Boolean = false): SelectionForest =
     mapNotNullSelections { selection ->
-        if (selection.inclusionCondition === InclusionCondition.Never) {
+        val condition = selection.inclusionCondition
+        if (condition === InclusionCondition.Never || (evaluateEnvironment && condition.excludedByEnvironment())) {
             null
         } else {
             Selection.of(
                 key = selection.key,
                 possibleTypes = selection.possibleTypes,
                 inclusionCondition = InclusionCondition.Always,
-                subselections = selection.subselections.withoutInclusionConditions(),
+                subselections = selection.subselections.withoutInclusionConditions(evaluateEnvironment),
             )
         }
     }
+
+/** Keeps Runtime2 from expecting checker inputs the producer was told to omit. */
+internal fun SelectionForest.retainEnvironmentIncludedSelections(): SelectionForest =
+    mapNotNullSelections { selection ->
+        val condition = selection.inclusionCondition
+        if (condition.excludedByEnvironment()) {
+            null
+        } else {
+            val subselections = selection.subselections.retainEnvironmentIncludedSelections()
+            if (subselections === selection.subselections) {
+                selection
+            } else {
+                Selection.of(selection.key, selection.possibleTypes, subselections, condition)
+            }
+        }
+    }
+
+/** Rules out a selection only when no unresolved condition could still include it. */
+private fun InclusionCondition.excludedByEnvironment(): Boolean = hasEnvironmentCondition() && !mayInclude()
 
 /** Type-checker inputs cross an unchecked boundary, with a separate recursion cut from fields. */
 private fun ViaductSchema.Object.findParentDemandInTypeFragment(

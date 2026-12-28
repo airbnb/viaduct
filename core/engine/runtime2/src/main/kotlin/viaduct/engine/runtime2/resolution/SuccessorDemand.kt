@@ -85,18 +85,27 @@ internal class FixedSuccessorDemandCache {
                     val variants = resolver.dependencyAlternatives.associateWith { it.objectFragment.withoutInclusionConditions() }
                     prepared[SuccessorBoundary(field = field, kind = SuccessorBoundaryKind.RESOLVER)] = PreparedSuccessorInputs(
                         variants.values,
-                        { context -> variants.getValue(resolver.dependenciesFor(context)) },
+                        { context, _ -> variants.getValue(resolver.dependenciesFor(context)) },
                         field !in argumentSelectionFields && (resolver.dependencyAlternatives.size == 1 || variants.values.all { it.isEmpty() }),
                     )
                 }
                 registry.fieldChecker(field)?.let { checker ->
-                    val fragment = checker.objectFragment.withoutInclusionConditions()
-                    prepared[SuccessorBoundary(field = field, kind = SuccessorBoundaryKind.CHECKER)] = PreparedSuccessorInputs(listOf(fragment), { fragment })
+                    val template = checker.objectFragment
+                    val conservative = template.withoutInclusionConditions()
+                    val requestDependent = checker.hasObjectEnvironmentConditions
+                    prepared[SuccessorBoundary(field = field, kind = SuccessorBoundaryKind.CHECKER)] = PreparedSuccessorInputs(
+                        listOf(conservative),
+                        { _, inOperation ->
+                            if (requestDependent && inOperation) template.withoutInclusionConditions(evaluateEnvironment = true) else conservative
+                        },
+                        // Cache pruned selections per operation so one request's skip decision can't affect another.
+                        selectionIndependent = !requestDependent,
+                    )
                 }
             }
             registry.typeChecker(type)?.let { checker ->
                 val fragment = checker.objectFragment.withoutInclusionConditions()
-                prepared[SuccessorBoundary(type = type, kind = SuccessorBoundaryKind.TYPE_CHECKER)] = PreparedSuccessorInputs(listOf(fragment), { fragment })
+                prepared[SuccessorBoundary(type = type, kind = SuccessorBoundaryKind.TYPE_CHECKER)] = PreparedSuccessorInputs(listOf(fragment), { _, _ -> fragment })
             }
         }
 
@@ -149,7 +158,7 @@ internal class FixedSuccessorDemandCache {
 
 internal class PreparedSuccessorInputs(
     val fragments: Collection<SelectionForest>,
-    val select: (EngineExecutionContext?) -> SelectionForest,
+    val select: (EngineExecutionContext?, Boolean) -> SelectionForest,
     var selectionIndependent: Boolean = true,
 )
 
@@ -175,6 +184,8 @@ private class SuccessorDemandContext(
     val engineExecutionContext: EngineExecutionContext?,
     operationDemandCache: OperationDemandCache? = null,
 ) {
+    // Request context exists only while an operation runs.
+    val inOperation = operationDemandCache != null
     val hasParentRelations = parentFieldRelations.isNotEmpty()
     val compactedDemands = SuccessorDemandCompactionCache()
 
@@ -449,14 +460,14 @@ private fun SuccessorBoundary.fixedInputDemand(context: SuccessorDemandContext):
     val cutsBefore = context.expansionState.beginExpansion(this) ?: return selectionForestOf()
     val result = try {
         val prepared = context.expansionState.preparedInput(this)
-        val fragment = prepared?.select?.invoke(context.engineExecutionContext) ?: when (kind) {
+        val fragment = prepared?.select?.invoke(context.engineExecutionContext, context.inOperation) ?: when (kind) {
             SuccessorBoundaryKind.RESOLVER ->
                 if (requireNotNull(field) in context.registry) context.registry.resolver(field).dependenciesFor(context.engineExecutionContext).objectFragment else null
             SuccessorBoundaryKind.CHECKER -> context.registry.fieldChecker(requireNotNull(field))?.objectFragment
             SuccessorBoundaryKind.TYPE_CHECKER -> context.registry.typeChecker(requireNotNull(type))?.objectFragment
         }
         // Descendant occurrence variable bindings do not exist while choosing a producer's passive output.
-        (if (prepared == null) fragment?.withoutInclusionConditions() else fragment)?.successorDemandWithChecks(
+        (if (prepared == null) fragment?.withoutInclusionConditions(context.inOperation) else fragment)?.successorDemandWithChecks(
             context,
             checked = kind == SuccessorBoundaryKind.RESOLVER,
             producerSuppliableOnly = true,

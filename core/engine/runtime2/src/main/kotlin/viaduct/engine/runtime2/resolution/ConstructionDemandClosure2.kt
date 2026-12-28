@@ -123,8 +123,18 @@ private class ClosureHelper(
     ) {
         val parents = registry.checkerParentDemand(checker)
         val template = checker.constructionDemandTemplate
-        addInputs(template.staticObjectDemand, template.dynamicObjectDemand, parents.staticObjectParentDemand, parents.dynamicObjectParentDemand, id, condition, checked = false)
-        query.addInputs(template.staticQueryDemand, template.dynamicQueryDemand, parents.staticQueryParentDemand, parents.dynamicQueryParentDemand, id, condition, checked = false)
+        val objectDemand = if (checker.hasObjectEnvironmentConditions) {
+            template.dynamicObjectDemand.retainEnvironmentIncludedSelections()
+        } else {
+            template.dynamicObjectDemand
+        }
+        val queryDemand = if (checker.hasQueryEnvironmentConditions) {
+            template.dynamicQueryDemand.retainEnvironmentIncludedSelections()
+        } else {
+            template.dynamicQueryDemand
+        }
+        addInputs(template.staticObjectDemand, objectDemand, parents.staticObjectParentDemand, parents.dynamicObjectParentDemand, id, condition, checked = false)
+        query.addInputs(template.staticQueryDemand, queryDemand, parents.staticQueryParentDemand, parents.dynamicQueryParentDemand, id, condition, checked = false)
     }
 
     private fun addInputs(

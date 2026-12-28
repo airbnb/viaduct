@@ -2,6 +2,7 @@
 
 package viaduct.engine.runtime2.execution
 
+import graphql.ExceptionWhileDataFetching
 import graphql.ExecutionInput
 import graphql.ExecutionResult
 import graphql.GraphQL
@@ -118,6 +119,7 @@ import viaduct.engine.runtime2.model.rootFieldReferenceDataOrNull
 import viaduct.engine.runtime2.model.selectionForestOf
 import viaduct.engine.runtime2.schema.ViaductAndGJSchema
 import viaduct.engine.runtime2.schema.selectionsFrom
+import viaduct.errors.TenantResolverException
 import viaduct.errors.UnsetFieldException
 import viaduct.graphql.schema.ViaductSchema
 import viaduct.tenant.runtime.jvm.OverlayEngineObjectData
@@ -1051,6 +1053,114 @@ class ExecutorRegistryInputsTest {
             assertEquals(mapOf("item" to mapOf("checked" to "checked")), result.getData())
             assertEquals(1, providerCalls.get())
             assertEquals(1, checkerCalls.get())
+        }
+
+    @ParameterizedTest
+    @CsvSource("false", "true")
+    fun `planning prunes only the checker inputs its request condition excludes`(precomputedClosure: Boolean) =
+        runTest {
+            val fixture = Fixture(
+                "type Query { item: Item } type Item { checked(first: Int): Int alsoChecked: Int china: String privacy: String shared: String }",
+            )
+            var includeChina = false
+            var failChinaCondition = false
+            var chinaCalls = 0
+            var privacyCalls = 0
+            var checkerCalls = 0
+            var otherCheckerCalls = 0
+            val fetched = mutableListOf<Set<String>>()
+            val available = mapOf("china" to "china", "privacy" to "privacy", "shared" to "shared")
+            val chinaCondition = QueryPlanExecutionCondition {
+                chinaCalls++
+                check(!failChinaCondition) { "China context unavailable" }
+                includeChina
+            }
+            val china = createRSS(
+                typeName = "Item",
+                selectionString = "china shared",
+                forChecker = true,
+                executionCondition = chinaCondition,
+            )
+            val privacy = createRSS(
+                typeName = "Item",
+                selectionString = "privacy shared",
+                forChecker = true,
+                executionCondition = QueryPlanExecutionCondition {
+                    privacyCalls++
+                    true
+                },
+            )
+            val producer = MockFieldUnbatchedResolverExecutor(resolverId = "Query.item", isSelective = true) { _, _, _, selections, _ ->
+                val names = available.keys.filterTo(linkedSetOf()) { requireNotNull(selections).containsField("Item", it) }
+                fetched += names
+                fixture.resolved("Item", available.filterKeys(names::contains))
+            }
+            val checker = MockCheckerExecutor(requiredSelectionSets = mapOf("china" to china, "privacy" to privacy)) { _, inputs ->
+                val chinaInput = inputs.getValue("china")
+                val privacyInput = inputs.getValue("privacy")
+                if (includeChina) {
+                    assertEquals("china", chinaInput.get("china"))
+                    assertEquals("shared", chinaInput.get("shared"))
+                } else {
+                    assertNull(chinaInput.getOrNull("china"))
+                    assertNull(chinaInput.getOrNull("shared"))
+                }
+                assertEquals("privacy", privacyInput.get("privacy"))
+                assertEquals("shared", privacyInput.get("shared"))
+                checkerCalls++
+            }
+            val checked = MockFieldUnbatchedResolverExecutor(resolverId = "Item.checked") { _, _, _, _, _ -> 7 }
+            val alsoChecked = MockFieldUnbatchedResolverExecutor(resolverId = "Item.alsoChecked") { _, _, _, _, _ -> 8 }
+            val otherChina = createRSS("Item", "china", forChecker = true, executionCondition = chinaCondition)
+            val otherChecker = MockCheckerExecutor(requiredSelectionSets = mapOf("china" to otherChina)) { _, inputs ->
+                assertEquals("china".takeIf { includeChina }, inputs.getValue("china").getOrNull("china"))
+                otherCheckerCalls++
+            }
+            val dispatchers = DispatcherRegistry.Impl(
+                fieldResolverDispatchers = mapOf(
+                    ("Query" to "item") to FieldResolverDispatcherImpl(producer),
+                    ("Item" to "checked") to FieldResolverDispatcherImpl(checked),
+                    ("Item" to "alsoChecked") to FieldResolverDispatcherImpl(alsoChecked),
+                ),
+                nodeResolverDispatchers = emptyMap(),
+                fieldCheckerDispatchers = mapOf(
+                    ("Item" to "checked") to CheckerDispatcherImpl(checker),
+                    ("Item" to "alsoChecked") to CheckerDispatcherImpl(otherChecker),
+                ),
+                typeCheckerDispatchers = emptyMap(),
+            )
+            val inputs = dispatcherRegistryInputs(
+                fullSchema = fixture.engineSchema,
+                schemas = fixture.schemas,
+                dispatcherRegistry = dispatchers,
+                canEvaluateCheckerConditionEarly = { it.executionCondition === chinaCondition },
+            )
+            val registry = fixture.registry(inputs)
+            assertEquals(0, chinaCalls)
+            for (requiresChina in listOf(false, true, false)) {
+                includeChina = requiresChina
+                val result = fixture.execute(inputs, "{ item { checked(first: 2) alsoChecked } }", registry, precomputedClosure)
+                assertEquals(emptyList<Any>(), result.errors)
+                assertEquals(mapOf("item" to mapOf("checked" to 7, "alsoChecked" to 8)), result.getData<Any>())
+                assertEquals(if (requiresChina) available.keys else available.keys - "china", fetched.last())
+            }
+            assertEquals(3, privacyCalls)
+            assertEquals(3, checkerCalls)
+            assertEquals(3, otherCheckerCalls)
+
+            val independent = fixture.execute(inputs, "{ item { checked(first: 2) china } }", registry, precomputedClosure)
+            assertEquals(emptyList<Any>(), independent.errors)
+            assertEquals(mapOf("item" to mapOf("checked" to 7, "china" to "china")), independent.getData<Any>())
+            assertTrue("china" in fetched.last())
+
+            failChinaCondition = true
+            val fetchesBeforeFailure = fetched.size
+            val failure = fixture.execute(inputs, "{ item { checked(first: 2) } }", registry, precomputedClosure)
+            val error = failure.errors.single()
+            assertInstanceOf(TenantResolverException::class.java, assertInstanceOf(ExceptionWhileDataFetching::class.java, error).exception)
+            assertEquals(listOf("item"), error.path)
+            assertEquals(mapOf("item" to null), failure.getData<Any>())
+            assertEquals(fetchesBeforeFailure, fetched.size)
         }
 
     @Test
@@ -2374,6 +2484,8 @@ class ExecutorRegistryInputsTest {
         suspend fun execute(
             inputs: ExecutorRegistryInputs,
             query: String,
+            registry: ResolverRegistry = registry(inputs),
+            precomputedClosure: Boolean = false,
         ): ExecutionResult {
             val graphQLSchema =
                 SchemaGenerator().makeExecutableSchema(
@@ -2385,7 +2497,7 @@ class ExecutorRegistryInputsTest {
             return GraphQL.newGraphQL(graphQLSchema)
                 .queryExecutionStrategy(
                     Runtime2ExecutionStrategy(
-                        world = Assumptions.of(schemas.loweredSchema, registry(inputs)),
+                        world = Assumptions.of(schemas.loweredSchema, registry, usePrecomputedConstructionDemand = precomputedClosure),
                         sourceSchema = schemas.graphQLSchema,
                         resolverCoroutineContext = Dispatchers.Unconfined,
                         engineExecutionContextFactory = { dispatcherContext },

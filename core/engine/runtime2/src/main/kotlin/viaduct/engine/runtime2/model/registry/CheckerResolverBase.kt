@@ -12,6 +12,7 @@ import viaduct.engine.runtime2.model.ResolverOccurrenceId
 import viaduct.engine.runtime2.model.ResolverTarget
 import viaduct.engine.runtime2.model.arg
 import viaduct.engine.runtime2.model.containsVariables
+import viaduct.engine.runtime2.model.hasEnvironmentConditions
 import viaduct.engine.runtime2.model.mapVariableTemplates
 import viaduct.engine.runtime2.model.materializeSelectionForestOf
 import viaduct.engine.runtime2.model.merge
@@ -112,6 +113,9 @@ abstract class CheckerResolverBase<out T : ResolverTarget> internal constructor(
     /** The combined Query-rooted fragment used for checker-resolution demand. */
     val queryFragment: ObjectSelectionForest
         get() = loweredQueryFragment.constructionSelections
+
+    internal val hasObjectEnvironmentConditions: Boolean = objectFragment.hasEnvironmentConditions()
+    internal val hasQueryEnvironmentConditions: Boolean = queryFragment.hasEnvironmentConditions()
 
     /** Instantiates both combined resolution fragments at one exact checker path. */
     fun instantiateFragmentsAt(

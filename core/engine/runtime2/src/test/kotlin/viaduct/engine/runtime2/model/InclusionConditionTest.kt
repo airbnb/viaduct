@@ -186,4 +186,36 @@ class InclusionConditionTest {
             assertFalse(condition.include(condition.usedVariables().associateWith { false }))
             assertEquals(condition, condition.mapVariables { it })
         }
+
+    @Test
+    fun `request-context leaves evaluate without bindings`() {
+        val included = FromEnvironment { true }
+        val excluded = FromEnvironment { false }
+        val requirement = InclusionCondition.requires(mapOf(x to true))
+
+        assertTrue(included.include(emptyMap()))
+        assertFalse(excluded.include(emptyMap()))
+        assertTrue(included.and(requirement).include(mapOf(x to true)))
+        assertFalse(included.and(requirement).include(mapOf(x to false)))
+        assertTrue(excluded.or(requirement).includeWith { true })
+        assertEquals(emptySet(), included.usedVariables())
+        assertEquals(setOf(x), included.and(requirement).usedVariables())
+        assertSame(included, included.mapVariables { y })
+    }
+
+    @Test
+    fun `planning rules out a selection only when request context alone excludes it`() {
+        val included = FromEnvironment { true }
+        val excluded = FromEnvironment { false }
+        val unresolved = InclusionCondition.requires(mapOf(x to true))
+
+        assertFalse(excluded.mayInclude())
+        assertFalse(excluded.and(unresolved).mayInclude())
+        assertTrue(excluded.or(unresolved).mayInclude())
+        assertTrue(included.mayInclude())
+        assertTrue(included.and(unresolved).mayInclude())
+        assertTrue(unresolved.mayInclude())
+        assertTrue(included.and(unresolved).hasEnvironmentCondition())
+        assertFalse(unresolved.hasEnvironmentCondition())
+    }
 }

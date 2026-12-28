@@ -7,6 +7,7 @@ import viaduct.engine.api.EngineObjectData
 import viaduct.engine.runtime2.model.MaterializeSelectionForest
 import viaduct.engine.runtime2.model.ResolverTarget
 import viaduct.engine.runtime2.model.VariableBinding
+import viaduct.engine.runtime2.model.includeAnyReadyAlternative
 import viaduct.engine.runtime2.model.registry.CheckerInput
 import viaduct.engine.runtime2.model.registry.ResolutionExecutionContext
 import viaduct.engine.runtime2.model.registry.VariableDefinition

@@ -33,6 +33,7 @@ import viaduct.engine.runtime2.execution.toEngineSelectionSet
 import viaduct.engine.runtime2.execution.toNodeSelectionSet
 import viaduct.engine.runtime2.model.Arguments
 import viaduct.engine.runtime2.model.EngineErrorData
+import viaduct.engine.runtime2.model.FromEnvironment
 import viaduct.engine.runtime2.model.InclusionCondition
 import viaduct.engine.runtime2.model.MaterializeSelection
 import viaduct.engine.runtime2.model.MaterializeSelectionForest
@@ -81,6 +82,7 @@ import viaduct.engine.runtime2.schema.ViaductAndGJSchema
 import viaduct.engine.runtime2.schema.canonicalizeProvidedVariables
 import viaduct.engine.runtime2.schema.inferVariableTypes
 import viaduct.engine.runtime2.schema.specFragmentFromDocument
+import viaduct.errors.handleTenantErrors
 import viaduct.errors.resultOfTenantCallSuspend
 import viaduct.graphql.schema.ViaductSchema
 import viaduct.graphql.utils.ParsedSelections
@@ -315,6 +317,8 @@ fun dispatcherRegistryInputs(
  * @param outputAdapter Airbnb use only: converts field and node results to runtime2 values.
  * @param selectionSetConverter Airbnb use only: converts runtime2 demand to executor selections.
  * @param nodeSelectionSetConverter Airbnb use only: converts node demand for lookups that share a loader; required with [selectionSetConverter].
+ * @param canEvaluateCheckerConditionEarly Called at startup to identify field-checker RSS conditions that
+ * depend only on request context and stay stable for the operation. Runtime2 evaluates them during fetch planning.
  */
 @Deprecated("Airbnb use only")
 fun dispatcherRegistryInputs(
@@ -325,6 +329,7 @@ fun dispatcherRegistryInputs(
     outputAdapter: ResolverOutputAdapter? = null,
     selectionSetConverter: ((SelectionForest, ViaductSchema.CompositeTypeDef, EngineExecutionContext) -> EngineSelectionSet)? = null,
     nodeSelectionSetConverter: ((SelectionForest, ViaductSchema.CompositeTypeDef, EngineExecutionContext) -> NodeDemandSelections)? = null,
+    canEvaluateCheckerConditionEarly: ((RequiredSelectionSet) -> Boolean)? = null,
 ): ExecutorRegistryInputs {
     val objectTypes =
         fullSchema.schema.allTypesAsList
@@ -368,6 +373,7 @@ fun dispatcherRegistryInputs(
         batchingNodeTypes = batchingNodeTypes,
     )
     val queryType = schemas.loweredSchema.requireQueryTypeDef()
+    val earlyCheckerCondition = canEvaluateCheckerConditionEarly?.let(::earlyCheckerConditions)
     val fieldCheckers =
         objectTypes.flatMap { sourceType ->
             sourceType.fieldDefinitions.mapNotNull { sourceField ->
@@ -386,6 +392,7 @@ fun dispatcherRegistryInputs(
                                 queryType = queryType,
                                 dispatcher = dispatcher,
                                 contextForInvocation = contextForInvocation,
+                                earlyCheckerCondition = earlyCheckerCondition,
                             )
                     }
             }
@@ -416,12 +423,25 @@ fun dispatcherRegistryInputs(
     )
 }
 
+private fun earlyCheckerConditions(canEvaluate: (RequiredSelectionSet) -> Boolean): (RequiredSelectionSet) -> FromEnvironment? =
+    { required ->
+        if (canEvaluate(required)) {
+            val condition = required.executionCondition
+            FromEnvironment {
+                handleTenantErrors("QueryPlanExecutionCondition.shouldExecute") { condition.shouldExecute(null) }
+            }
+        } else {
+            null
+        }
+    }
+
 private fun fieldCheckerResolver(
     schemas: ViaductAndGJSchema,
     field: ViaductSchema.ObjectField,
     queryType: ViaductSchema.Object,
     dispatcher: CheckerDispatcher,
     contextForInvocation: (ResolutionExecutionContext) -> EngineExecutionContext,
+    earlyCheckerCondition: ((RequiredSelectionSet) -> FromEnvironment?)?,
 ): FieldCheckerResolver {
     val inputs =
         checkerInputs(
@@ -429,6 +449,7 @@ private fun fieldCheckerResolver(
             ResolverTarget.FieldCheckerTarget(field),
             dispatcher,
             contextForInvocation,
+            earlyCheckerCondition,
         )
     return FieldCheckerResolver.of(
         field = field,
@@ -509,6 +530,7 @@ private fun checkerInputs(
     target: ResolverTarget,
     dispatcher: CheckerDispatcher,
     contextForInvocation: (ResolutionExecutionContext) -> EngineExecutionContext,
+    earlyCheckerCondition: ((RequiredSelectionSet) -> FromEnvironment?)? = null,
 ): CheckerInputs {
     val variableDefinitions = dispatcher.variableDefinitions
     val compiled =
@@ -520,6 +542,7 @@ private fun checkerInputs(
                 required = required,
                 variableDefinitions = variableDefinitions.getValue(name),
                 contextForInvocation = contextForInvocation,
+                earlyCheckerCondition = earlyCheckerCondition,
             )
         }
     return CheckerInputs(
@@ -540,6 +563,7 @@ private fun compileCheckerInput(
     required: RequiredSelectionSet?,
     variableDefinitions: ResolverVariableDefinitions,
     contextForInvocation: (ResolutionExecutionContext) -> EngineExecutionContext,
+    earlyCheckerCondition: ((RequiredSelectionSet) -> FromEnvironment?)?,
 ): CompiledCheckerInput {
     if (required == null) {
         return CompiledCheckerInput(
@@ -558,6 +582,7 @@ private fun compileCheckerInput(
             inputName = name,
             variableDefinitions = variableDefinitions,
             contextForInvocation = contextForInvocation,
+            earlyCheckerCondition = earlyCheckerCondition,
         )
     val outerRoot = compiler.add(required)
     return CompiledCheckerInput(compiler.templates(), outerRoot)
@@ -568,6 +593,7 @@ private fun compileCheckerInput(
  *
  * Opaque RSS execution conditions become private provider-backed Boolean guards. This preserves
  * runtime2's frozen resolver API while preventing excluded RSS fields from activating.
+ * Runtime2 can evaluate eligible request-only conditions during fetch planning.
  */
 private class CheckerInputCompiler(
     private val schemas: ViaductAndGJSchema,
@@ -575,6 +601,7 @@ private class CheckerInputCompiler(
     private val inputName: String,
     private val variableDefinitions: ResolverVariableDefinitions,
     private val contextForInvocation: (ResolutionExecutionContext) -> EngineExecutionContext,
+    private val earlyCheckerCondition: ((RequiredSelectionSet) -> FromEnvironment?)?,
 ) {
     private var objectSelections: MaterializeSelectionForest = materializeSelectionForestOf()
     private var querySelections: MaterializeSelectionForest = materializeSelectionForestOf()
@@ -617,7 +644,8 @@ private class CheckerInputCompiler(
         // Statically excluded selections stay in the template so materialization reads them as null.
         val selections = fragment.normalizeRoot(rootType, "Checker fragment")
         if (selections.isEmpty()) return
-        val condition = enclosingCondition.and(conditionFor(required.executionCondition, enclosingCondition))
+        val earlyCondition = earlyCheckerCondition?.invoke(required)
+        val condition = enclosingCondition.and(earlyCondition ?: conditionFor(required.executionCondition, enclosingCondition))
         val referencedNames = selections.withoutStaticallyExcludedSelections().usedVariables().mapTo(linkedSetOf()) { it.variableName }
         referencedNames.forEach { name ->
             variableConditions[name] = variableConditions[name]?.or(condition) ?: condition

@@ -69,6 +69,19 @@ sealed interface InclusionCondition {
     }
 }
 
+/** A condition that reads only request context, so fetch planning can evaluate it before field inputs exist. */
+internal class FromEnvironment(private val predicate: () -> Boolean) : InclusionCondition {
+    override fun include(variableBindings: Map<Arguments.Variable, Boolean>) = predicate()
+
+    override fun includeWith(variableBinding: (Arguments.Variable) -> Boolean) = predicate()
+
+    override suspend fun include(variableBinding: suspend (Arguments.Variable) -> Boolean) = predicate()
+
+    override fun usedVariables(): Set<Arguments.Variable> = emptySet()
+
+    override fun mapVariables(transform: (Arguments.Variable) -> Arguments.Variable) = this
+}
+
 /** A conjunction node deliberately retains its operands instead of distributing them. */
 internal class Conjunction(val left: InclusionCondition, val right: InclusionCondition) : InclusionCondition {
     private val hashCode = 31 * left.hashCode() + right.hashCode()
@@ -191,7 +204,7 @@ internal fun InclusionCondition.pruneContradictions(): InclusionCondition {
         val condition = pending.removeLast()
         if (!visited.add(condition)) continue
         when (condition) {
-            InclusionCondition.Always, InclusionCondition.Never -> Unit
+            InclusionCondition.Always, InclusionCondition.Never, is FromEnvironment -> Unit
             is InclusionCondition.Requires -> condition.values.forEach { (variable, value) ->
                 polarities[variable] = (polarities[variable] ?: 0) or if (value) 1 else 2
                 occurrences[variable] = (occurrences[variable] ?: 0) + 1
@@ -372,7 +385,7 @@ internal fun InclusionCondition.pruneContradictions(): InclusionCondition {
                 }
             }
             rewritten[condition] = when (condition) {
-                InclusionCondition.Always, InclusionCondition.Never -> condition
+                InclusionCondition.Always, InclusionCondition.Never, is FromEnvironment -> condition
                 is InclusionCondition.Requires ->
                     if (guard != null && condition.conflictsDirectlyWith(guard)) InclusionCondition.Never else condition
                 is Conjunction -> {
@@ -405,7 +418,7 @@ private fun collectUsedVariables(root: InclusionCondition): Set<Arguments.Variab
     pending += root
     while (pending.isNotEmpty()) {
         when (val condition = pending.removeLast()) {
-            InclusionCondition.Always, InclusionCondition.Never -> Unit
+            InclusionCondition.Always, InclusionCondition.Never, is FromEnvironment -> Unit
             is InclusionCondition.Requires -> variables += condition.values.keys
             is Conjunction -> {
                 if (!visited.add(condition)) continue
@@ -468,6 +481,10 @@ private class ConditionEvaluation(root: InclusionCondition) {
                     pending.removeLast()
                 }
                 is InclusionCondition.Requires -> return condition
+                is FromEnvironment -> {
+                    completeLeaf(condition.include(emptyMap()))
+                    continue
+                }
                 is Conjunction ->
                     when (frame.state) {
                         0 -> {
@@ -524,7 +541,7 @@ private class ConditionEvaluation(root: InclusionCondition) {
         return null
     }
 
-    fun completeRequirement(included: Boolean) {
+    fun completeLeaf(included: Boolean) {
         val condition = pending.removeLast().condition
         result = included
         evaluated[condition] = included
@@ -539,7 +556,7 @@ private fun evaluateCondition(
     val evaluation = ConditionEvaluation(root.pruneContradictions())
     while (true) {
         val pending = evaluation.nextRequirement() ?: return evaluation.result
-        evaluation.completeRequirement(requirement(pending))
+        evaluation.completeLeaf(requirement(pending))
     }
 }
 
@@ -550,8 +567,36 @@ private suspend fun evaluateConditionSuspending(
     val evaluation = ConditionEvaluation(root.pruneContradictions())
     while (true) {
         val pending = evaluation.nextRequirement() ?: return evaluation.result
-        evaluation.completeRequirement(requirement(pending))
+        evaluation.completeLeaf(requirement(pending))
     }
+}
+
+/** Evaluates request-context leaves and assumes every variable requirement can still be met. */
+internal fun InclusionCondition.mayInclude(): Boolean = evaluateCondition(this) { true }
+
+internal fun SelectionForest.hasEnvironmentConditions(): Boolean = !all { !it.inclusionCondition.hasEnvironmentCondition() && !it.subselections.hasEnvironmentConditions() }
+
+internal fun InclusionCondition.hasEnvironmentCondition(): Boolean {
+    val visited = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<InclusionCondition, Boolean>())
+    val pending = ArrayDeque<InclusionCondition>()
+    pending += this
+    while (pending.isNotEmpty()) {
+        val condition = pending.removeLast()
+        if (!visited.add(condition)) continue
+        when (condition) {
+            is FromEnvironment -> return true
+            is Conjunction -> {
+                pending += condition.left
+                pending += condition.right
+            }
+            is Disjunction -> {
+                pending += condition.left
+                pending += condition.right
+            }
+            else -> Unit
+        }
+    }
+    return false
 }
 
 private fun mapConditionVariables(
@@ -578,7 +623,7 @@ private fun mapConditionVariables(
             else ->
                 mapped[condition] =
                     when (condition) {
-                        InclusionCondition.Always, InclusionCondition.Never -> condition
+                        InclusionCondition.Always, InclusionCondition.Never, is FromEnvironment -> condition
                         is InclusionCondition.Requires -> condition.mapVariables(transform)
                         is Conjunction -> conjunction(mapped.getValue(condition.left), mapped.getValue(condition.right))
                         is Disjunction -> disjunction(mapped.getValue(condition.left), mapped.getValue(condition.right))

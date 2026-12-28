@@ -23,6 +23,7 @@ import viaduct.engine.runtime2.model.VariableBinding
 import viaduct.engine.runtime2.model.claimReport
 import viaduct.engine.runtime2.model.engineObjectDataOf
 import viaduct.engine.runtime2.model.guardedBy
+import viaduct.engine.runtime2.model.includeAnyReadyAlternative
 import viaduct.engine.runtime2.model.materializeSelectionForestOf
 import viaduct.engine.runtime2.model.merge
 import viaduct.engine.runtime2.model.nodeReferenceIdentityOrNull
@@ -122,6 +123,7 @@ internal class FieldResolutionLogic(
         val sourceOccurrence = publication.sourceOccurrence
         val selection = sourceOccurrence.selection
         val constructionDemand = sourceOccurrence.publicationConstructionDemand
+        if (!activatePublication()) return
         // Successor demand includes passive resolver/checker inputs even when the client did not select them.
         val invocationDemand: SelectionForest =
             when (sourceOccurrence) {
@@ -133,9 +135,6 @@ internal class FieldResolutionLogic(
                     publication.operation.demandCache,
                 )
             }
-
-        val activated = activatePublication()
-        if (!activated) return
 
         var fieldValue: ResolverOutputData? =
             when (sourceOccurrence) {

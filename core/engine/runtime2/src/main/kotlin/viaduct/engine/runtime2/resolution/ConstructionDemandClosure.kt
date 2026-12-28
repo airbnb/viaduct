@@ -507,9 +507,22 @@ private fun List<Pair<ObjectEngineResult.ObjectKey, InclusionCondition>>.checker
     var objectFragment: SelectionForest = selectionForestOf()
     var queryFragment: SelectionForest = selectionForestOf()
     forEach { (key, inclusion) ->
-        val fragments = checkerContexts.getValue(key).fragments
-        objectFragment += fragments.objectFragment.constructionSelections.merge(objectType).guardedBy(inclusion)
-        queryFragment += fragments.queryFragment.constructionSelections.merge(queryType).guardedBy(inclusion)
+        val context = checkerContexts.getValue(key)
+        val fragments = context.fragments
+        val objectSelections = fragments.objectFragment.constructionSelections
+        val querySelections = fragments.queryFragment.constructionSelections
+        val objectDemand = if (context.checker.hasObjectEnvironmentConditions) {
+            objectSelections.retainEnvironmentIncludedSelections()
+        } else {
+            objectSelections
+        }
+        val queryDemand = if (context.checker.hasQueryEnvironmentConditions) {
+            querySelections.retainEnvironmentIncludedSelections()
+        } else {
+            querySelections
+        }
+        objectFragment += objectDemand.merge(objectType).guardedBy(inclusion)
+        queryFragment += queryDemand.merge(queryType).guardedBy(inclusion)
     }
     return ResolverInputConstructionDemand(objectFragment, queryFragment)
 }
