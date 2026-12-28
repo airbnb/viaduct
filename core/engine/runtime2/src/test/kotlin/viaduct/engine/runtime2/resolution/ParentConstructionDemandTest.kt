@@ -218,6 +218,58 @@ class ParentConstructionDemandTest : ResolutionDispatcherResource {
     }
 
     @Test
+    fun `request matching visits a shared child forest once per walk`() {
+        val fixture = TestWorld.fromDSL(
+            """
+            extend type Query { item: Item @resolver(script: "{:}") }
+            interface Item { child: Leaf }
+            type A implements Item { child: LeafA seed: Int checkSeed: Int }
+            type B implements Item { child: LeafB salt: Int }
+            interface Leaf { derived: Int }
+            type LeafA implements Leaf @checker(inputs: [{ name: "input", of: "probe" }], script: "allow") {
+              parent: A @parent
+              derived: Int @resolver(of: "parent { seed }", script: "1")
+              probe: Int @resolver(of: "parent { checkSeed }", script: "1")
+            }
+            type LeafB implements Leaf {
+              parent: B @parent
+              derived: Int @resolver(of: "parent { salt }", script: "2")
+            }
+            """.trimIndent(),
+        )
+        val registry = fixture.resolverRegistry
+        val visits = mutableListOf<String>()
+        val recording = object : ResolverRegistry by registry {
+            override fun parentSelectionDemand(type: ViaductSchema.Object) = registry.parentSelectionDemand(type).also { visits += type.name }
+        }
+        val input = fixture.schemas.fragmentFrom("fragment F on Query { item { child @include(if: ${'$'}enabled) { derived } } }").subselections
+        val query = fixture.schema.requireQueryTypeDef()
+        val typeA = fixture.schema.requireObjectField("A", "child").containingDef
+        val typeB = fixture.schema.requireObjectField("B", "child").containingDef
+        val world = Assumptions.of(fixture.schema, recording)
+        // The repeated forest reaches one child forest through several types and several selections.
+        for (forest in listOf(input, input + input)) {
+            for (checked in listOf(false, true)) {
+                visits.clear()
+                val demand = if (checked) Demand.checked(forest) else Demand.unchecked(forest)
+                val actual = demand.liftPrecomputedParentConstructionDemand(world, engineExecutionContext = null)
+                assertSameDemand(demand.liftDynamicParentDemand(fixture.assumptions, engineExecutionContext = null), actual)
+                val item = actual.values.merge(query).single().subselections
+                assertEquals(if (checked) setOf("seed", "checkSeed") else setOf("seed"), item.merge(typeA).fieldNames())
+                assertEquals(setOf("salt"), item.merge(typeB).fieldNames())
+                assertEquals(mapOf("LeafA" to 1, "LeafB" to 1), visits.filter { it.startsWith("Leaf") }.groupingBy { it }.eachCount(), "checked=$checked")
+            }
+        }
+
+        // One lift walks the same forest instance for both, and only the checked walk may add checker inputs.
+        val both = Demand(input, input, typeCheckDemanded = false)
+        assertSameDemand(
+            both.liftDynamicParentDemand(fixture.assumptions, engineExecutionContext = null),
+            both.liftPrecomputedParentConstructionDemand(world, engineExecutionContext = null),
+        )
+    }
+
+    @Test
     fun `eager registry summaries compose parent demand without reading fixed resolver fragments`() {
         val fixture = parentSummaryFixture()
         val registry = fixture.resolverRegistry

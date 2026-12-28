@@ -1,5 +1,6 @@
 package viaduct.engine.runtime2.resolution
 
+import java.util.IdentityHashMap
 import viaduct.engine.api.EngineExecutionContext
 import viaduct.engine.runtime2.model.InclusionCondition
 import viaduct.engine.runtime2.model.Selection
@@ -172,11 +173,15 @@ private class ParentDemandMatcher(
     operationDemandCache: OperationDemandCache?,
 ) {
     val application = ParentDemandApplication(world, engineExecutionContext, operationDemandCache = operationDemandCache)
+    private val checkedMemo = IdentityHashMap<SelectionForest, PreparedParentDemand>()
+    private val uncheckedMemo = IdentityHashMap<SelectionForest, PreparedParentDemand>()
 
     fun demand(
         forest: SelectionForest,
         checked: Boolean,
     ): PreparedParentDemand {
+        val memo = if (checked) checkedMemo else uncheckedMemo
+        memo[forest]?.let { return it }
         var result = PreparedParentDemand.EMPTY
         forest.forEach { selection ->
             selection.possibleTypes.forEach { type ->
@@ -192,6 +197,7 @@ private class ParentDemandMatcher(
                 }
             }
         }
+        memo[forest] = result
         return result
     }
 }
