@@ -302,7 +302,6 @@ data class EngineSelectionSetImpl(
         outputType: GraphQLCompositeType,
     ): EngineSelectionSetImpl = childSelectionSet(listOf(selection), outputType)
 
-    /** The merged subselections of [selections], which are occurrences of one result key. */
     internal fun childSelectionSet(
         selections: List<FieldSelection>,
         outputType: GraphQLCompositeType,

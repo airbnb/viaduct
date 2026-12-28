@@ -2,7 +2,6 @@ package viaduct.engine.runtime.execution
 
 import graphql.GraphQLContext
 import graphql.execution.CoercedVariables
-import graphql.language.Field as GJField
 import graphql.language.InlineFragment as GJInlineFragment
 import graphql.language.TypeName as GJTypeName
 import graphql.schema.GraphQLCompositeType
@@ -16,6 +15,7 @@ import viaduct.engine.runtime.EngineExecutionContextExtensions.incrementalExecut
 import viaduct.engine.runtime.execution.constraints.Constraints
 import viaduct.engine.runtime.mat.KeyTree
 import viaduct.engine.runtime.result.ObjectEngineResult
+import viaduct.engine.runtime.typenamePlaceholder
 import viaduct.graphql.utils.collectVariableReferences
 import viaduct.utils.memoize.IdentityTriple
 import viaduct.utils.memoize.memoize
@@ -243,20 +243,13 @@ private class QueryPlanFilter(
         type: GraphQLCompositeType,
         ownedKeys: Set<ObjectEngineResult.Key>,
     ): QueryPlan.SelectionSet {
-        // Another occurrence can alias an owned field as `__typename`, so the placeholder takes an unused result key.
-        val ownedResponseKeys = ownedKeys.mapTo(HashSet()) { it.responseKey }
-        val resultKey = generateSequence(0) { it + 1 }
-            .map { if (it == 0) "__typename" else "typename$it" }
-            .first { it !in ownedResponseKeys }
-        val field = GJField.newField("__typename")
-            .alias(resultKey.takeUnless { it == "__typename" })
-            .build()
+        val field = typenamePlaceholder(ownedKeys.mapTo(HashSet()) { it.responseKey })
         return QueryPlan.SelectionSet(
             parentType = type,
             selections =
                 listOf(
                     QueryPlan.Field(
-                        resultKey = resultKey,
+                        resultKey = field.resultKey,
                         constraints = Constraints.Unconstrained,
                         field = field,
                         selectionSet = null,

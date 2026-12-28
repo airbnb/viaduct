@@ -34,20 +34,22 @@ internal class ResolverSelectionProjector(
                 project(selectionSet.asImpl(), resolverType, topLevel = true)
         }
 
+    /** [merged] holds every occurrence of [selectionSet]'s field in the parent, so placeholders avoid their result keys. */
     private fun project(
         selectionSet: EngineSelectionSetImpl,
         resolverType: ResolverType,
         topLevel: Boolean,
+        merged: EngineSelectionSetImpl = selectionSet,
     ): EngineSelectionSetImpl =
         when (val type = selectionSet.def) {
             is GraphQLObjectType -> {
                 if (isNodeBoundary(type, resolverType, topLevel)) {
                     selectionSet.withProjectedSelections(emptyList())
                 } else {
-                    project(selectionSet, type, resolverType, topLevel)
+                    project(selectionSet, type, resolverType, topLevel, merged)
                 }
             }
-            else -> projectAbstract(selectionSet, resolverType, topLevel)
+            else -> projectAbstract(selectionSet, resolverType, topLevel, merged)
         }
 
     private fun project(
@@ -55,24 +57,15 @@ internal class ResolverSelectionProjector(
         parentType: GraphQLObjectType,
         resolverType: ResolverType,
         topLevel: Boolean,
+        merged: EngineSelectionSetImpl,
     ): EngineSelectionSetImpl {
-        val typedSelections = selectionSet.typedSelections()
-        val occurrencesByResultKey = typedSelections.groupBy({ it.selection.field.resultKey }, { it.selection })
-        // One selection per composite result key carries its occurrences' merged children, so a placeholder
-        // `__typename` is added only when none of them owns a field.
-        val compositeResultKeys = HashSet<String>()
+        val mergedOccurrences = merged.typedSelections()
+            .filter { it.hasSubselections }
+            .groupBy({ it.selection.field.resultKey }, { it.selection })
         return selectionSet.withProjectedSelections(
-            typedSelections
-                .filter { !it.hasSubselections || compositeResultKeys.add(it.selection.field.resultKey) }
-                .mapNotNull { selected ->
-                    project(selected, parentType, resolverType, topLevel) { outputType ->
-                        project(
-                            selectionSet.childSelectionSet(occurrencesByResultKey.getValue(selected.selection.field.resultKey), outputType),
-                            resolverType,
-                            topLevel = false,
-                        )
-                    }
-                }
+            selectionSet.typedSelections().mapNotNull {
+                project(it, parentType, resolverType, topLevel, merged, mergedOccurrences)
+            }
         )
     }
 
@@ -80,10 +73,12 @@ internal class ResolverSelectionProjector(
         selectionSet: EngineSelectionSetImpl,
         resolverType: ResolverType,
         topLevel: Boolean,
+        merged: EngineSelectionSetImpl,
     ): EngineSelectionSetImpl {
         val branches = nonBoundaryObjectTypes(selectionSet.def, resolverType, topLevel)
             .mapNotNull { objectType ->
                 val concreteSelectionSet = selectionSet.selectionSetForType(objectType.name).asImpl()
+                val mergedConcreteSelectionSet = merged.selectionSetForType(objectType.name).asImpl()
                 if (
                     concreteSelectionSet.isEmpty() &&
                     concreteSelectionSet.conditionallyExcludedResultKeys().isEmpty()
@@ -99,7 +94,10 @@ internal class ResolverSelectionProjector(
                             objectType,
                             resolverType,
                             topLevel,
-                        ).validSelectionSet()
+                            mergedConcreteSelectionSet,
+                        ).validSelectionSet {
+                            project(mergedConcreteSelectionSet, objectType, resolverType, topLevel, mergedConcreteSelectionSet)
+                        }
                     )
                     .build()
             }
@@ -112,7 +110,8 @@ internal class ResolverSelectionProjector(
         parentType: GraphQLObjectType,
         resolverType: ResolverType,
         topLevel: Boolean,
-        projectChild: (GraphQLCompositeType) -> EngineSelectionSetImpl,
+        merged: EngineSelectionSetImpl,
+        mergedOccurrences: Map<String, List<FieldSelection>>,
     ): FieldSelection? {
         if (selected.fieldName.startsWith("__")) return null
         if (isBoundary(parentType.name to selected.fieldName)) return null
@@ -128,11 +127,16 @@ internal class ResolverSelectionProjector(
         val outputType = selected.outputType(parentType)
         if (outputType is GraphQLObjectType && isBoundary(outputType.name)) return null
 
-        val projectedChild = projectChild(outputType)
+        val child = selected.childSelectionSet(outputType)
+        val occurrences = mergedOccurrences.getValue(selected.selection.field.resultKey)
+        val mergedChild = if (occurrences.singleOrNull() === selected.selection) child else merged.childSelectionSet(occurrences, outputType)
+        val projectedChild = project(child, resolverType, topLevel = false, mergedChild)
         return if (outputType !is GraphQLObjectType && projectedChild.isEmpty()) {
             null
         } else {
-            selected.selection.withChildren(projectedChild.validSelectionSet())
+            selected.selection.withChildren(
+                projectedChild.validSelectionSet { project(mergedChild, resolverType, topLevel = false) }
+            )
         }
     }
 
@@ -166,9 +170,9 @@ internal class ResolverSelectionProjector(
 
     private fun isBoundary(typeName: String): Boolean = dispatcherRegistry.getNodeResolverDispatcher(typeName) != null
 
-    private fun EngineSelectionSetImpl.validSelectionSet(): SelectionSet =
+    private fun EngineSelectionSetImpl.validSelectionSet(projectMerged: () -> EngineSelectionSetImpl): SelectionSet =
         if (selections.isEmpty()) {
-            SelectionSet(listOf(Field.newField("__typename").build()))
+            SelectionSet(listOf(typenamePlaceholder(projectMerged().selections.mapTo(HashSet()) { it.field.resultKey })))
         } else if (def is GraphQLObjectType) {
             SelectionSet(selections.map { it.field })
         } else {
@@ -183,6 +187,14 @@ internal class ResolverSelectionProjector(
             is ProjectedEngineSelectionSet -> sourceImpl
             else -> error("Cannot project ${this::class.qualifiedName}")
         }
+}
+
+/** A `__typename` field whose result key is not in [usedResultKeys], which can include an owned field aliased as `__typename`. */
+internal fun typenamePlaceholder(usedResultKeys: Set<String>): Field {
+    val resultKey = generateSequence(0) { it + 1 }
+        .map { if (it == 0) "__typename" else "typename$it" }
+        .first { it !in usedResultKeys }
+    return Field.newField("__typename").alias(resultKey.takeUnless { it == "__typename" }).build()
 }
 
 /** Runtime selection representations that can preserve their native projection metadata. */
