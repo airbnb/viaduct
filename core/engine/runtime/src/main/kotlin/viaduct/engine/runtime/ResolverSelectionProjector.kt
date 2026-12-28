@@ -7,6 +7,7 @@ import graphql.language.TypeName
 import graphql.schema.GraphQLCompositeType
 import graphql.schema.GraphQLObjectType
 import java.util.concurrent.ConcurrentHashMap
+import viaduct.apiannotations.InternalApi
 import viaduct.engine.api.Coordinate
 import viaduct.engine.api.EngineSchema
 import viaduct.engine.api.EngineSelectionSet
@@ -191,7 +192,8 @@ internal class ResolverSelectionProjector(
 }
 
 /** A `__typename` field whose result key is not in [usedResultKeys], which can include an owned field aliased as `__typename`. */
-internal fun typenamePlaceholder(usedResultKeys: Set<String>): Field {
+@InternalApi
+fun typenamePlaceholder(usedResultKeys: Set<String>): Field {
     val resultKey = generateSequence(0) { it + 1 }
         .map { if (it == 0) "__typename" else "typename$it" }
         .first { it !in usedResultKeys }

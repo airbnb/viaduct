@@ -15,6 +15,7 @@ import viaduct.engine.api.EngineSelectionSet
 import viaduct.engine.api.ResolverType
 import viaduct.engine.runtime.DispatcherRegistry
 import viaduct.engine.runtime.select.EngineSelectionSetImpl
+import viaduct.engine.runtime.typenamePlaceholder
 import viaduct.graphql.utils.ParsedSelections
 
 /** Projects selections to fields owned by the current resolver, stopping at dispatcher boundaries. */
@@ -48,11 +49,16 @@ internal class Runtime2ResolverSelectionProjector(
         parentType: GraphQLObjectType,
         resolverType: ResolverType,
         topLevel: Boolean,
+        merged: EngineSelectionSet = selectionSet,
     ): EngineSelectionSet {
         val concrete = selectionSet.selectionSetForType(parentType.name)
+        val concreteFields = concrete.toSelectionSet().applicableFields(parentType)
+        val mergedFields =
+            if (merged === selectionSet) concreteFields else merged.selectionSetForType(parentType.name).toSelectionSet().applicableFields(parentType)
+        val mergedOccurrences = mergedFields.filter { it.selectionSet != null }.groupBy { it.resultKey }
         val fields =
-            concrete.toSelectionSet().applicableFields(parentType).mapNotNull { field ->
-                project(field, parentType, resolverType, topLevel, concrete.variables)
+            concreteFields.mapNotNull { field ->
+                project(field, parentType, resolverType, topLevel, concrete.variables, mergedOccurrences)
             }
         return selectionSet(parentType, SelectionSet(fields), concrete.variables)
     }
@@ -62,6 +68,7 @@ internal class Runtime2ResolverSelectionProjector(
         type: GraphQLCompositeType,
         resolverType: ResolverType,
         topLevel: Boolean,
+        merged: EngineSelectionSet = selectionSet,
     ): EngineSelectionSet {
         val branches =
             nonBoundaryObjectTypes(type, resolverType, topLevel).mapNotNull { objectType ->
@@ -69,10 +76,11 @@ internal class Runtime2ResolverSelectionProjector(
                 if (concrete.isEmpty() && concrete.conditionallyExcludedResultKeys().isEmpty()) {
                     return@mapNotNull null
                 }
-                val projected = projectConcrete(concrete, objectType, resolverType, topLevel)
+                val mergedConcrete = if (merged === selectionSet) concrete else merged.selectionSetForType(objectType.name)
+                val projected = projectConcrete(concrete, objectType, resolverType, topLevel, mergedConcrete)
                 InlineFragment.newInlineFragment()
                     .typeCondition(TypeName(objectType.name))
-                    .selectionSet(projected.validSelectionSet())
+                    .selectionSet(projected.validSelectionSet { projectConcrete(mergedConcrete, objectType, resolverType, topLevel) })
                     .build()
             }
         return selectionSet(type, SelectionSet(branches), selectionSet.variables)
@@ -84,6 +92,7 @@ internal class Runtime2ResolverSelectionProjector(
         resolverType: ResolverType,
         topLevel: Boolean,
         variableBindings: Map<String, Any?>,
+        mergedOccurrences: Map<String, List<Field>>,
     ): Field? {
         if (field.name.startsWith("__")) return null
         if (isBoundary(parentType.name to field.name)) return null
@@ -96,19 +105,34 @@ internal class Runtime2ResolverSelectionProjector(
         if (outputType is GraphQLObjectType && isBoundary(outputType.name)) return null
 
         val childSelectionSet = selectionSet(outputType, children, variableBindings)
-        val projectedChild =
+        val occurrences = mergedOccurrences.getValue(field.resultKey)
+        val mergedChild =
+            if (occurrences.size == 1) {
+                childSelectionSet
+            } else {
+                selectionSet(outputType, SelectionSet(occurrences.flatMap { it.selectionSet.selections }), variableBindings)
+            }
+
+        fun projectChild(
+            child: EngineSelectionSet,
+            merged: EngineSelectionSet,
+        ): EngineSelectionSet =
             when (outputType) {
                 is GraphQLObjectType -> {
                     if (isNodeBoundary(outputType, resolverType, topLevel = false)) {
                         emptySelectionSet(outputType, variableBindings)
                     } else {
-                        projectConcrete(childSelectionSet, outputType, resolverType, topLevel = false)
+                        projectConcrete(child, outputType, resolverType, topLevel = false, merged)
                     }
                 }
-                else -> projectAbstract(childSelectionSet, outputType, resolverType, topLevel = false)
+                else -> projectAbstract(child, outputType, resolverType, topLevel = false, merged)
             }
+
+        val projectedChild = projectChild(childSelectionSet, mergedChild)
         if (outputType !is GraphQLObjectType && projectedChild.isEmpty()) return null
-        return field.transform { builder -> builder.selectionSet(projectedChild.validSelectionSet()) }
+        return field.transform { builder ->
+            builder.selectionSet(projectedChild.validSelectionSet { projectChild(mergedChild, mergedChild) })
+        }
     }
 
     private fun nonBoundaryObjectTypes(
@@ -141,9 +165,10 @@ internal class Runtime2ResolverSelectionProjector(
             }
         }
 
-    private fun EngineSelectionSet.validSelectionSet(): SelectionSet =
+    private fun EngineSelectionSet.validSelectionSet(projectMerged: () -> EngineSelectionSet): SelectionSet =
         if (isEmpty()) {
-            SelectionSet(listOf(Field.newField("__typename").build()))
+            val usedResultKeys = projectMerged().selections().mapTo(HashSet()) { it.selectionName }
+            SelectionSet(listOf(typenamePlaceholder(usedResultKeys)))
         } else {
             toSelectionSet()
         }
