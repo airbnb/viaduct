@@ -111,7 +111,6 @@ private class QueryPlanFilter(
     ): FilteredSelectionSet {
         val selections = mutableListOf<QueryPlan.Selection>()
         val fieldsByType = shape.keysByType()
-        var ownsNoFields = true
 
         val concreteSourceType = projectionType ?: (source.parentType as? GraphQLObjectType)
         if (concreteSourceType != null) {
@@ -122,12 +121,10 @@ private class QueryPlanFilter(
             if (fields != null) {
                 val branch = projectForType(source, concreteSourceType, fields)
                 selections += branch.selectionSet.selections
-                ownsNoFields = branch.ownsNoFields
             }
         } else {
             for ((concreteType, fields) in fieldsByType) {
                 val branch = projectForType(source, concreteType, fields)
-                ownsNoFields = ownsNoFields && branch.ownsNoFields
 
                 val inlineAst = GJInlineFragment.newInlineFragment()
                     .typeCondition(GJTypeName(concreteType.name))
@@ -147,7 +144,6 @@ private class QueryPlanFilter(
                 enclosingVariableReferences = source.enclosingVariableReferences,
                 conditionallyExcludedCoordinates = source.conditionallyExcludedCoordinates,
             ),
-            ownsNoFields = ownsNoFields,
         )
     }
 
@@ -192,9 +188,8 @@ private class QueryPlanFilter(
         }
         // Every retained type branch must remain valid GraphQL, including branches whose
         // selections were removed by runtime directives or resolver-boundary projection.
-        val ownsNoFields = selections.isEmpty()
-        if (ownsNoFields) {
-            selections += emptyCompositeSelectionSet(concreteType).selections
+        if (selections.isEmpty()) {
+            selections += emptyCompositeSelectionSet(concreteType, fields.keys).selections
         }
 
         return FilteredSelectionSet(
@@ -204,7 +199,6 @@ private class QueryPlanFilter(
                 enclosingVariableReferences = selectionSet.enclosingVariableReferences,
                 conditionallyExcludedCoordinates = selectionSet.conditionallyExcludedCoordinates,
             ),
-            ownsNoFields = ownsNoFields,
         )
     }
 
@@ -214,26 +208,20 @@ private class QueryPlanFilter(
         childShape: KeyTree,
         childType: GraphQLCompositeType?,
     ): FilteredSelectionSet {
-        val projectedOccurrences = field.occurrences.mapNotNull { details ->
+        val selections = mutableListOf<QueryPlan.Selection>()
+
+        for (details in field.occurrences) {
+            val sourceField = details.field
             val childProjection = if (childType == null) {
                 null
             } else {
-                details.field.selectionSet
+                sourceField.selectionSet
                     ?.let { projectSelectionSet(it, childShape, null) }
                     ?.takeUnless {
                         !childShape.isEmpty() && it.selectionSet.selections.isEmpty()
                     }
-                    ?: return@mapNotNull null
+                    ?: continue
             }
-            details.field to childProjection
-        }
-        // A placeholder occurrence would share the `__typename` result key with any owned selection aliased to it.
-        val retainedOccurrences = projectedOccurrences
-            .filterNot { (_, child) -> child?.ownsNoFields == true }
-            .ifEmpty { projectedOccurrences }
-
-        val selections = mutableListOf<QueryPlan.Selection>()
-        for ((sourceField, childProjection) in retainedOccurrences) {
             selections += sourceField.copy(
                 constraints = Constraints.Unconstrained.withDirectives(sourceField.field.directives),
                 field = sourceField.field.transform {
@@ -251,14 +239,24 @@ private class QueryPlanFilter(
         )
     }
 
-    private fun emptyCompositeSelectionSet(type: GraphQLCompositeType): QueryPlan.SelectionSet {
-        val field = GJField.newField("__typename").build()
+    private fun emptyCompositeSelectionSet(
+        type: GraphQLCompositeType,
+        ownedKeys: Set<ObjectEngineResult.Key>,
+    ): QueryPlan.SelectionSet {
+        // Another occurrence can alias an owned field as `__typename`, so the placeholder takes an unused result key.
+        val ownedResponseKeys = ownedKeys.mapTo(HashSet()) { it.responseKey }
+        val resultKey = generateSequence(0) { it + 1 }
+            .map { if (it == 0) "__typename" else "typename$it" }
+            .first { it !in ownedResponseKeys }
+        val field = GJField.newField("__typename")
+            .alias(resultKey.takeUnless { it == "__typename" })
+            .build()
         return QueryPlan.SelectionSet(
             parentType = type,
             selections =
                 listOf(
                     QueryPlan.Field(
-                        resultKey = "__typename",
+                        resultKey = resultKey,
                         constraints = Constraints.Unconstrained,
                         field = field,
                         selectionSet = null,
@@ -304,5 +302,4 @@ private data class FilteredQueryPlan(
 
 private class FilteredSelectionSet(
     val selectionSet: QueryPlan.SelectionSet,
-    val ownsNoFields: Boolean = false,
 )

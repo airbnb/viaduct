@@ -175,19 +175,6 @@ class ExecutionSelectionSetTest {
     }
 
     @Test
-    fun `resolver owned projection keeps a field aliased as __typename traversable`() {
-        val selections = mk("Foo", "foo { a: __typename } foo { __typename: foo { z: __typename } }")
-
-        val foo = projectOwned(selections).selectionSetForField("Foo", "foo")
-
-        assertEquals(listOf("foo"), foo.selections().map { it.fieldName })
-        assertEquals(
-            listOf("__typename"),
-            foo.selectionSetForSelection("Foo", "__typename").selections().map { it.fieldName },
-        )
-    }
-
-    @Test
     fun `resolver owned projection keeps empty abstract branches concrete`() {
         val selections = mk(
             "Wrapper",

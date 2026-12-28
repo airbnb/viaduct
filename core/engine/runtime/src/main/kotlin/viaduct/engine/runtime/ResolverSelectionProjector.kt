@@ -56,15 +56,23 @@ internal class ResolverSelectionProjector(
         resolverType: ResolverType,
         topLevel: Boolean,
     ): EngineSelectionSetImpl {
-        val projected = selectionSet.typedSelections().mapNotNull {
-            project(it, parentType, resolverType, topLevel)
-        }
-        // A placeholder occurrence would share the `__typename` result key with any owned selection aliased to it.
-        val ownedResultKeys = projected.filterNot { it.ownsNoFields }.mapTo(HashSet()) { it.selection.field.resultKey }
+        val typedSelections = selectionSet.typedSelections()
+        val occurrencesByResultKey = typedSelections.groupBy({ it.selection.field.resultKey }, { it.selection })
+        // One selection per composite result key carries its occurrences' merged children, so a placeholder
+        // `__typename` is added only when none of them owns a field.
+        val compositeResultKeys = HashSet<String>()
         return selectionSet.withProjectedSelections(
-            projected
-                .filterNot { it.ownsNoFields && it.selection.field.resultKey in ownedResultKeys }
-                .map { it.selection }
+            typedSelections
+                .filter { !it.hasSubselections || compositeResultKeys.add(it.selection.field.resultKey) }
+                .mapNotNull { selected ->
+                    project(selected, parentType, resolverType, topLevel) { outputType ->
+                        project(
+                            selectionSet.childSelectionSet(occurrencesByResultKey.getValue(selected.selection.field.resultKey), outputType),
+                            resolverType,
+                            topLevel = false,
+                        )
+                    }
+                }
         )
     }
 
@@ -104,7 +112,8 @@ internal class ResolverSelectionProjector(
         parentType: GraphQLObjectType,
         resolverType: ResolverType,
         topLevel: Boolean,
-    ): ProjectedSelection? {
+        projectChild: (GraphQLCompositeType) -> EngineSelectionSetImpl,
+    ): FieldSelection? {
         if (selected.fieldName.startsWith("__")) return null
         if (isBoundary(parentType.name to selected.fieldName)) return null
         if (
@@ -114,30 +123,18 @@ internal class ResolverSelectionProjector(
         ) {
             return null
         }
-        if (!selected.hasSubselections) return ProjectedSelection(selected.selection)
+        if (!selected.hasSubselections) return selected.selection
 
         val outputType = selected.outputType(parentType)
         if (outputType is GraphQLObjectType && isBoundary(outputType.name)) return null
 
-        val projectedChild = project(
-            selected.childSelectionSet(outputType),
-            resolverType,
-            topLevel = false,
-        )
+        val projectedChild = projectChild(outputType)
         return if (outputType !is GraphQLObjectType && projectedChild.isEmpty()) {
             null
         } else {
-            ProjectedSelection(
-                selected.selection.withChildren(projectedChild.validSelectionSet()),
-                ownsNoFields = projectedChild.isEmpty(),
-            )
+            selected.selection.withChildren(projectedChild.validSelectionSet())
         }
     }
-
-    private class ProjectedSelection(
-        val selection: FieldSelection,
-        val ownsNoFields: Boolean = false,
-    )
 
     private fun nonBoundaryObjectTypes(
         type: GraphQLCompositeType,

@@ -300,10 +300,13 @@ data class EngineSelectionSetImpl(
     internal fun childSelectionSet(
         selection: FieldSelection,
         outputType: GraphQLCompositeType,
+    ): EngineSelectionSetImpl = childSelectionSet(listOf(selection), outputType)
+
+    /** The merged subselections of [selections], which are occurrences of one result key. */
+    internal fun childSelectionSet(
+        selections: List<FieldSelection>,
+        outputType: GraphQLCompositeType,
     ): EngineSelectionSetImpl {
-        val fieldSelectionSet = requireNotNull(selection.field.selectionSet) {
-            "Field ${selection.typeCondition.name}.${selection.field.name} does not have subselections"
-        }
         val base = EngineSelectionSetImpl(
             def = outputType,
             selections = emptyList(),
@@ -311,7 +314,11 @@ data class EngineSelectionSetImpl(
             constraints = Constraints.Unconstrained.narrowToImpls(outputType, ctx.schema),
             ctx = ctx,
         )
-        return base + fieldSelectionSet
+        return selections.fold(base) { acc, selection ->
+            acc + requireNotNull(selection.field.selectionSet) {
+                "Field ${selection.typeCondition.name}.${selection.field.name} does not have subselections"
+            }
+        }
     }
 
     internal fun outputType(
