@@ -55,12 +55,18 @@ internal class ResolverSelectionProjector(
         parentType: GraphQLObjectType,
         resolverType: ResolverType,
         topLevel: Boolean,
-    ): EngineSelectionSetImpl =
-        selectionSet.withProjectedSelections(
-            selectionSet.typedSelections().mapNotNull {
-                project(it, parentType, resolverType, topLevel)
-            }
+    ): EngineSelectionSetImpl {
+        val projected = selectionSet.typedSelections().mapNotNull {
+            project(it, parentType, resolverType, topLevel)
+        }
+        // A placeholder occurrence would share the `__typename` result key with any owned selection aliased to it.
+        val ownedResultKeys = projected.filterNot { it.ownsNoFields }.mapTo(HashSet()) { it.selection.field.resultKey }
+        return selectionSet.withProjectedSelections(
+            projected
+                .filterNot { it.ownsNoFields && it.selection.field.resultKey in ownedResultKeys }
+                .map { it.selection }
         )
+    }
 
     private fun projectAbstract(
         selectionSet: EngineSelectionSetImpl,
@@ -98,7 +104,7 @@ internal class ResolverSelectionProjector(
         parentType: GraphQLObjectType,
         resolverType: ResolverType,
         topLevel: Boolean,
-    ): FieldSelection? {
+    ): ProjectedSelection? {
         if (selected.fieldName.startsWith("__")) return null
         if (isBoundary(parentType.name to selected.fieldName)) return null
         if (
@@ -108,7 +114,7 @@ internal class ResolverSelectionProjector(
         ) {
             return null
         }
-        if (!selected.hasSubselections) return selected.selection
+        if (!selected.hasSubselections) return ProjectedSelection(selected.selection)
 
         val outputType = selected.outputType(parentType)
         if (outputType is GraphQLObjectType && isBoundary(outputType.name)) return null
@@ -121,9 +127,17 @@ internal class ResolverSelectionProjector(
         return if (outputType !is GraphQLObjectType && projectedChild.isEmpty()) {
             null
         } else {
-            selected.selection.withChildren(projectedChild.validSelectionSet())
+            ProjectedSelection(
+                selected.selection.withChildren(projectedChild.validSelectionSet()),
+                ownsNoFields = projectedChild.isEmpty(),
+            )
         }
     }
+
+    private class ProjectedSelection(
+        val selection: FieldSelection,
+        val ownsNoFields: Boolean = false,
+    )
 
     private fun nonBoundaryObjectTypes(
         type: GraphQLCompositeType,

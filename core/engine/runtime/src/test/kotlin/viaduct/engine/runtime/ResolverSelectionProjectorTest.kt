@@ -156,6 +156,26 @@ class ResolverSelectionProjectorTest {
     }
 
     @Test
+    fun `projection keeps a field aliased as __typename traversable`() {
+        val schema = MockSchema.mk("type Foo { foo: Foo } extend type Query { foo: Foo }")
+        val selections = EngineSelectionSetImpl.create(
+            SelectionsParser.parse("Foo", "foo { a: __typename } foo { __typename: foo { z: __typename } }"),
+            emptyMap(),
+            schema,
+        )
+
+        val foo = ResolverSelectionProjector(schema, DispatcherRegistry.Empty)
+            .project(selections, ResolverType.FIELD)
+            .selectionSetForField("Foo", "foo")
+
+        assertEquals(listOf("foo"), foo.selections().map { it.fieldName })
+        assertEquals(
+            listOf("__typename"),
+            foo.selectionSetForSelection("Foo", "__typename").selections().map { it.fieldName },
+        )
+    }
+
+    @Test
     fun `abstract field retains typename when runtime directives remove every child`() {
         val projected = project(
             "contact { label @skip(if: \$skipLabel) }",
