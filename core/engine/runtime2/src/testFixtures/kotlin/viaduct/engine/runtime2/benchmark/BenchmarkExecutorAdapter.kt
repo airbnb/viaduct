@@ -19,17 +19,22 @@ import graphql.language.Value
 import graphql.language.VariableReference
 import graphql.schema.GraphQLCompositeType
 import graphql.schema.GraphQLEnumType
+import graphql.schema.GraphQLFieldsContainer
 import graphql.schema.GraphQLInputObjectType
 import graphql.schema.GraphQLInputType
+import graphql.schema.GraphQLInterfaceType
 import graphql.schema.GraphQLList
 import graphql.schema.GraphQLNonNull
 import graphql.schema.GraphQLObjectType
 import graphql.schema.GraphQLOutputType
 import graphql.schema.GraphQLScalarType
 import graphql.schema.GraphQLTypeUtil
+import graphql.schema.GraphQLUnionType
 import graphql.schema.InputValueWithState
+import java.time.Duration
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import viaduct.engine.api.EngineExecutionContext
 import viaduct.engine.api.EngineObjectData
@@ -79,6 +84,10 @@ class BenchmarkExecutorAdapter(
     private val world: TestWorld,
     private val registry: ArbitraryRegistry,
     private val resolverWork: BenchmarkResolverWork = BenchmarkResolverWork.NONE,
+    private val checkerDenies: (typeName: String, fieldName: String?) -> Boolean = { _, _ -> false },
+    private val throwGeneratedErrors: Boolean = false,
+    private val resolverLatency: Duration = Duration.ZERO,
+    private val onResolverCall: ((key: String, arguments: Map<String, Any?>, objectValue: EngineObjectData.Sync?, queryValue: EngineObjectData.Sync?) -> Unit)? = null,
 ) {
     private val schema = createSchemaWithWiring(graphql.schema.idl.SchemaPrinter().print(world.schemas.graphQLSchema), allowExistingDefaultSchemaComponents = true)
     private val occurrence = ResolverOccurrenceId.at(world.schema.testRoot(), emptyList())
@@ -112,20 +121,23 @@ class BenchmarkExecutorAdapter(
                         objectSource = registry.objectFragmentSources[coordinate],
                         querySource = registry.queryFragmentSources[coordinate],
                     )
-                    val output = runBlocking {
-                        sourceOutput(
-                            resolver.invoke(
-                                world.schema.objectOf(type.name),
-                                world.schema.objectOf("Query"),
-                                argumentsOfGround(emptyMap()),
-                                selections = viaduct.engine.runtime2.model.selectionForestOf(),
-                                executionContext = ResolutionExecutionContext.Unsupported,
-                            ),
-                            definition.type,
+                    val generated = runBlocking {
+                        resolver.invoke(
+                            world.schema.objectOf(type.name),
+                            world.schema.objectOf("Query"),
+                            argumentsOfGround(emptyMap()),
+                            selections = viaduct.engine.runtime2.model.selectionForestOf(),
+                            executionContext = ResolutionExecutionContext.Unsupported,
                         )
                     }
-                    val outputTemplate = outputTemplate(output)
-                    val work = resolverWork.forResolver("field:${type.name}.${definition.name}", output)
+                    val key = "${type.name}.${definition.name}"
+                    val outputTemplate =
+                        if (throwGeneratedErrors && generated is EngineErrorData) {
+                            OutputTemplate(null) { throw IllegalStateException("Generated resolver error at $key") }
+                        } else {
+                            outputTemplate(sourceOutput(generated, definition.type))
+                        }
+                    val work = resolverWork.forResolver("field:$key", outputTemplate.value)
                     (type.name to definition.name) to MockFieldUnbatchedResolverExecutor(
                         resolverId = "benchmark:${type.name}.${definition.name}",
                         objectSelectionSet = required.first,
@@ -150,8 +162,10 @@ class BenchmarkExecutorAdapter(
                                 ): Map<String, Any?> = function(Arguments.Resolved.of(field, arguments))
                             }
                         },
-                    ) { arguments, _, _, _, context ->
+                    ) { arguments, objectValue, queryValue, _, context ->
+                        onResolverCall?.invoke(key, arguments, objectValue, queryValue)
                         if (frozen && resolverWork.enabled) work(arguments)
+                        simulateLatency()
                         outputTemplate.instantiate(context)
                     }
                 }
@@ -160,6 +174,8 @@ class BenchmarkExecutorAdapter(
             val prepared = ConcurrentHashMap<String, OutputTemplate>()
             val work = resolverWork.forResolver("node:${type.name}")
             type.name to MockNodeUnbatchedResolverExecutor(typeName = type.name) { id, _, context ->
+                onResolverCall?.invoke("node:${type.name}", mapOf("id" to id), null, null)
+                simulateLatency()
                 val template = prepared[id] ?: run {
                     check(!frozen) { "Unprepared benchmark node: ${type.name}:$id" }
                     val output =
@@ -174,12 +190,12 @@ class BenchmarkExecutorAdapter(
             type.fieldDefinitions.mapNotNull { definition ->
                 val field = world.schema.requireObjectField(type.name, definition.name)
                 world.resolverRegistry.fieldChecker(field)?.let { checker ->
-                    (type.name to definition.name) to checker(type.name, checker.fragmentTemplates)
+                    (type.name to definition.name) to checker(type.name, checker.fragmentTemplates, checkerDenies(type.name, definition.name))
                 }
             }
         }.toMap()
         val typeCheckers = world.schema.types.values.filterIsInstance<viaduct.graphql.schema.ViaductSchema.Object>().mapNotNull { type ->
-            world.resolverRegistry.typeChecker(type)?.let { checker -> type.name to checker(type.name, checker.fragmentTemplates) }
+            world.resolverRegistry.typeChecker(type)?.let { checker -> type.name to checker(type.name, checker.fragmentTemplates, checkerDenies(type.name, null)) }
         }.toMap()
         return EngineTestModule(schema, fields, nodes, fieldCheckers, typeCheckers)
     }
@@ -196,17 +212,20 @@ class BenchmarkExecutorAdapter(
 
     private fun checker(
         typeName: String,
-        templates: Map<String, ResolverFragmentTemplates>
+        templates: Map<String, ResolverFragmentTemplates>,
+        denies: Boolean,
     ): CheckerExecutor =
         MockCheckerExecutor(
-            templates.flatMap { (name, pair) ->
-                val (objectSelections, querySelections) = requiredSelections(typeName, pair, forChecker = true)
-                if (objectSelections == null && querySelections == null) {
-                    listOf(name to null)
-                } else {
-                    listOfNotNull(objectSelections?.let { "$name:object" to it }, querySelections?.let { "$name:query" to it })
-                }
-            }.toMap(),
+            executeFn = { _, _ -> if (denies) throw IllegalStateException("Generated checker denied access to $typeName") },
+            requiredSelectionSets =
+                templates.flatMap { (name, pair) ->
+                    val (objectSelections, querySelections) = requiredSelections(typeName, pair, forChecker = true)
+                    if (objectSelections == null && querySelections == null) {
+                        listOf(name to null)
+                    } else {
+                        listOfNotNull(objectSelections?.let { "$name:object" to it }, querySelections?.let { "$name:query" to it })
+                    }
+                }.toMap(),
         )
 
     private fun requiredSelections(
@@ -256,7 +275,7 @@ class BenchmarkExecutorAdapter(
         forEach { selection ->
             val name = if (selection.key.field.name == LOWERED_TYPENAME_FIELD) "__typename" else selection.key.field.name
             val field = Field.newField(name).alias(selection.responseKey.takeUnless { it == name || it == LOWERED_TYPENAME_FIELD })
-            val sourceField = schema.schema.getObjectType(selection.key.field.containingDef.name)?.getFieldDefinition(name)
+            val sourceField = (schema.schema.getType(selection.key.field.containingDef.name) as? GraphQLFieldsContainer)?.getFieldDefinition(name)
             field.arguments(
                 selection.key.arguments.fieldExpressions().map { (arg, value) ->
                     Argument.newArgument(arg, literal(value, requireNotNull(sourceField).getArgument(arg).type)).build()
@@ -306,7 +325,9 @@ class BenchmarkExecutorAdapter(
                 }
             } ?: object : RootFieldReference {
                 override val rootFieldPath = value.path.map { it.name }
-                override val type = schema.schema.getType(value.type.name) as GraphQLCompositeType
+                override val type =
+                    schema.schema.getType(value.type.name) as? GraphQLCompositeType
+                        ?: throw UnsupportedOperationException("Engine API root-field references cannot target ${value.type.name}, which is not a composite type")
                 override val args = value.arguments.fieldValues
             }
             is EngineObjectData.Sync -> {
@@ -325,6 +346,10 @@ class BenchmarkExecutorAdapter(
             }
             else -> value
         }
+
+    private suspend fun simulateLatency() {
+        if (!resolverLatency.isZero) delay(resolverLatency.toMillis())
+    }
 
     private fun fallbackOutput(
         type: GraphQLOutputType,
@@ -350,6 +375,8 @@ class BenchmarkExecutorAdapter(
                     }.associate { it.name to fallbackOutput(it.type, ancestors + unwrapped.name) }
                 )
             }
+            is GraphQLInterfaceType -> fallbackOutput(GraphQLNonNull(schema.schema.getImplementations(unwrapped).minBy { it.name }), ancestors)
+            is GraphQLUnionType -> fallbackOutput(GraphQLNonNull(unwrapped.types.filterIsInstance<GraphQLObjectType>().minBy { it.name }), ancestors)
             else -> error("Unsupported benchmark error type: $unwrapped")
         }
     }

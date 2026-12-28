@@ -1350,3 +1350,23 @@ fun org.gradle.api.tasks.testing.Test.checkerStressSuites(
     systemProperty("kotest.proptest.default.seed", seed)
     systemProperty("resolver.property.size", size.orElse("250:10").get())
 }
+
+tasks.register<JavaExec>("compareEnginesOnStoredSuites") {
+    group = "verification"
+    description = "Runs stored resolver suites on both engines and reports where their responses, resolver calls and timings differ."
+    dependsOn("testFixturesClasses")
+    classpath = sourceSets["testFixtures"].runtimeClasspath
+    mainClass.set("viaduct.engine.runtime2.benchmark.StoredSuiteEngineComparison")
+    maxHeapSize = "4g"
+    val output = providers.gradleProperty("engineComparisonOutput").orElse(layout.buildDirectory.dir("engine-comparison").map { it.asFile.absolutePath })
+    val repeats = providers.gradleProperty("engineComparisonRepeats").orElse("5")
+    val suites = providers.gradleProperty("engineComparisonSuites").orElse("")
+    val skipValidation = providers.gradleProperty("engineComparisonSkipValidation").map(String::toBoolean).orElse(false)
+    outputs.upToDateWhen { false }
+
+    doFirst {
+        val selected = suites.get().split(',').map(String::trim).filter(String::isNotEmpty)
+        val validation = listOfNotNull("--skip-validation".takeIf { skipValidation.get() })
+        args = listOf(output.get(), "--repeats", repeats.get()) + validation + selected
+    }
+}
