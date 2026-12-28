@@ -969,6 +969,36 @@ class QueryPlanFilterTest {
         }
     }
 
+    @Test
+    fun `filterTo keeps the typename placeholder unaliased when the shape selects __typename`() {
+        Fixture(
+            """
+                type Query { foo: Foo }
+                type Foo { x: ID }
+            """.trimIndent()
+        ) {
+            val plan = buildPlan("{ foo { x } foo { __typename } }")
+
+            val filtered = plan.filterTo(
+                shape =
+                    KeyTree(
+                        mapOf(
+                            query to
+                                mapOf(
+                                    ObjectEngineResult.Key("foo") to
+                                        KeyTree(mapOf(foo to mapOf(ObjectEngineResult.Key("__typename") to KeyTree(emptyMap()))))
+                                )
+                        )
+                    ),
+            )
+
+            filtered.selectionSet.selections
+                .filterIsInstance<QueryPlan.Field>()
+                .flatMap { it.selectionSet!!.fieldResultKeys() }
+                .shouldContainExactly("__typename", "__typename")
+        }
+    }
+
     private class Fixture(
         sdl: String,
         private val registry: RequiredSelectionSetRegistry = RequiredSelectionSetRegistry.Empty,

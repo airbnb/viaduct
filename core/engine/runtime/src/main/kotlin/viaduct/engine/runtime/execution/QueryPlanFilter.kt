@@ -243,7 +243,7 @@ private class QueryPlanFilter(
         type: GraphQLCompositeType,
         ownedKeys: Set<ObjectEngineResult.Key>,
     ): QueryPlan.SelectionSet {
-        val field = typenamePlaceholder(ownedKeys.mapTo(HashSet()) { it.responseKey })
+        val field = typenamePlaceholder(ownedKeys.filter { it.name != "__typename" }.mapTo(HashSet()) { it.responseKey })
         return QueryPlan.SelectionSet(
             parentType = type,
             selections =

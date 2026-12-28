@@ -34,7 +34,7 @@ internal class ResolverSelectionProjector(
                 project(selectionSet.asImpl(), resolverType, topLevel = true)
         }
 
-    /** [merged] holds every occurrence of [selectionSet]'s field in the parent, so placeholders avoid their result keys. */
+    /** [merged] unions the subselections of every occurrence of this response path; placeholders avoid its owned result keys. */
     private fun project(
         selectionSet: EngineSelectionSetImpl,
         resolverType: ResolverType,
@@ -78,13 +78,14 @@ internal class ResolverSelectionProjector(
         val branches = nonBoundaryObjectTypes(selectionSet.def, resolverType, topLevel)
             .mapNotNull { objectType ->
                 val concreteSelectionSet = selectionSet.selectionSetForType(objectType.name).asImpl()
-                val mergedConcreteSelectionSet = merged.selectionSetForType(objectType.name).asImpl()
                 if (
                     concreteSelectionSet.isEmpty() &&
                     concreteSelectionSet.conditionallyExcludedResultKeys().isEmpty()
                 ) {
                     return@mapNotNull null
                 }
+                val mergedConcreteSelectionSet =
+                    if (merged === selectionSet) concreteSelectionSet else merged.selectionSetForType(objectType.name).asImpl()
 
                 InlineFragment.newInlineFragment()
                     .typeCondition(TypeName(objectType.name))
@@ -129,7 +130,7 @@ internal class ResolverSelectionProjector(
 
         val child = selected.childSelectionSet(outputType)
         val occurrences = mergedOccurrences.getValue(selected.selection.field.resultKey)
-        val mergedChild = if (occurrences.singleOrNull() === selected.selection) child else merged.childSelectionSet(occurrences, outputType)
+        val mergedChild = if (occurrences.size == 1) child else merged.childSelectionSet(occurrences, outputType)
         val projectedChild = project(child, resolverType, topLevel = false, mergedChild)
         return if (outputType !is GraphQLObjectType && projectedChild.isEmpty()) {
             null
