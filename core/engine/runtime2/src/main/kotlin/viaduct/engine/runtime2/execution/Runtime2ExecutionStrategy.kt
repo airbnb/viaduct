@@ -233,9 +233,11 @@ class Runtime2ExecutionStrategy(
                 executionContext.graphQLContext.delete(lifetimeKey)
                 resultFuture.complete(result.withRequestLifetime(requestJob))
             } else {
+                val requestCompleted = !executionContext.incrementalCallState.incrementalCallsDetected
+                // Delete the lifetime first, or RequestLifetimeInstrumentation cancels requestJob before cancelWith can defer it.
+                if (requestCompleted) executionContext.graphQLContext.delete(lifetimeKey)
                 resultFuture.complete(result)
-                if (!executionContext.incrementalCallState.incrementalCallsDetected) {
-                    executionContext.graphQLContext.delete(lifetimeKey)
+                if (requestCompleted) {
                     // Drop the failure callbacks, which hold this execution's results, in case requestJob stays active.
                     requestFailure.cancel(false)
                     requestJob.cancelWith(outermostJob)
