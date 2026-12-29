@@ -72,6 +72,7 @@ import viaduct.engine.runtime2.execution.instrumentForRuntime2
 import viaduct.engine.runtime2.execution.legacyRequestContext
 import viaduct.engine.runtime2.execution.runtime2NodeReferenceOf
 import viaduct.engine.runtime2.execution.runtime2RootFieldReferenceOf
+import viaduct.engine.runtime2.model.SelectionForestFactory
 import viaduct.engine.runtime2.model.registry.Assumptions
 import viaduct.engine.runtime2.model.registry.ResolutionExecutionContext
 import viaduct.engine.runtime2.schema.ViaductAndGJSchema
@@ -101,7 +102,13 @@ class Engine2(
     private val engineSelectionSetFactory = EngineSelectionSetFactoryImpl(fullSchema)
     private val runtime2DispatcherRegistry =
         dispatcherRegistry.instrumentForRuntime2(resolverInstrumentation)
-    private val resolverRegistry = resolverRegistryFactory.create(fullSchema, schemas, runtime2DispatcherRegistry, fieldSelectivityProvider)
+
+    // Engines can share loweredSchemas, so each engine owns the factory for its own world.
+    private val selectionForestFactory = SelectionForestFactory()
+    private val resolverRegistry =
+        resolverRegistryFactory.create(fullSchema, schemas, runtime2DispatcherRegistry, fieldSelectivityProvider, selectionForestFactory).also {
+            require(it.selectionForestFactory === selectionForestFactory) { "The resolver registry must use this engine's selection forest factory" }
+        }
     private val world = Assumptions.of(
         schemas.loweredSchema,
         resolverRegistry,

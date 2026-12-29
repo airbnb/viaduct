@@ -31,6 +31,7 @@ import viaduct.engine.runtime2.model.InclusionCondition
 import viaduct.engine.runtime2.model.MaterializeSelectionForest
 import viaduct.engine.runtime2.model.OperationSelections
 import viaduct.engine.runtime2.model.SelectionForest
+import viaduct.engine.runtime2.model.SelectionForestFactory
 import viaduct.engine.runtime2.model.requireQueryTypeDef
 import viaduct.engine.runtime2.model.requireType
 import viaduct.engine.runtime2.model.spec.SpecSelection
@@ -50,12 +51,13 @@ internal class GJSelectionParser(
     private val sourceSchema: GraphQLSchema,
     private val schema: ViaductSchema,
     private val variableBindings: Map<String, BoundInputData?>,
+    private val selectionForestFactory: SelectionForestFactory,
     private val unboundVariables: UnboundVariables = UnboundVariables.Rejected,
     private val preserveSourceResponseKeys: Boolean = false,
 ) {
     fun selectionsFrom(fragment: String): Pair<ViaductSchema.CompositeTypeDef, SelectionForest> {
         val parsed = specSelectionsFrom(fragment)
-        val selections = flatten(schema, parsed.nominalType, parsed.selections)
+        val selections = flatten(schema, parsed.nominalType, parsed.selections, selectionForestFactory)
         return parsed.nominalType to selections
     }
 
@@ -88,10 +90,10 @@ internal class GJSelectionParser(
             )
         return if (mutation) {
             val type = requireNotNull(schema.mutationTypeDef)
-            flattenForMaterialization(schema, type, selections).mutationSelections(schema, type)
+            flattenForMaterialization(schema, type, selections).mutationSelections(schema, type, selectionForestFactory)
         } else {
             val root = if (subscription) requireNotNull(schema.subscriptionTypeDef) else schema.requireQueryTypeDef()
-            flatten(schema, root, selections)
+            flatten(schema, root, selections, selectionForestFactory)
         }
     }
 
@@ -132,7 +134,7 @@ internal class GJSelectionParser(
                 mode = TranslationMode.INTERNAL_FRAGMENT,
                 fragmentsByName = fragmentsByName,
             )
-        return ParsedSpecFragment(typeCondition, specSelections, schema)
+        return ParsedSpecFragment(typeCondition, specSelections, schema, selectionForestFactory)
     }
 
     private fun validateFragment(document: Document) {
@@ -481,9 +483,10 @@ internal data class ParsedSpecFragment(
     val nominalType: ViaductSchema.CompositeTypeDef,
     val selections: List<SpecSelection>,
     private val schema: ViaductSchema,
+    private val selectionForestFactory: SelectionForestFactory,
 ) {
     val fragment: Fragment by lazy {
-        Fragment.of(nominalType, flattenForMaterialization(schema, nominalType, selections))
+        Fragment.of(nominalType, flattenForMaterialization(schema, nominalType, selections), selectionForestFactory)
     }
 }
 

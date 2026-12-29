@@ -13,6 +13,7 @@ import viaduct.engine.runtime2.correctresolution.conformsToResolvers
 import viaduct.engine.runtime2.correctresolution.isClosedUnderResolverDemand
 import viaduct.engine.runtime2.model.ListEngineResult
 import viaduct.engine.runtime2.model.ObjectEngineResult
+import viaduct.engine.runtime2.model.SelectionForestFactory
 import viaduct.engine.runtime2.model.materializeSelectionForestOf
 import viaduct.engine.runtime2.model.registry.Assumptions
 import viaduct.engine.runtime2.model.registry.FieldValueResolver
@@ -46,6 +47,7 @@ interface EmptyObjectFragmentResolverContract :
             field = users,
             queryType = schema.requireQueryTypeDef(),
             fragmentTemplates = ResolverFragmentTemplates(materializeSelectionForestOf(), materializeSelectionForestOf()),
+            selectionForestFactory = SelectionForestFactory(),
         ) { _, _, _, _, _, _ -> listOf(source, null, delegated) }
         val base = fixture.resolverRegistry
         val registry = object : ResolverRegistry by base {

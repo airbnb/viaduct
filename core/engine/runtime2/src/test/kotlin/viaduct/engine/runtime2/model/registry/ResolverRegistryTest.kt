@@ -25,6 +25,7 @@ import viaduct.engine.runtime2.model.ResolverOccurrenceId
 import viaduct.engine.runtime2.model.RootFieldReferenceData
 import viaduct.engine.runtime2.model.Selection
 import viaduct.engine.runtime2.model.SelectionForest
+import viaduct.engine.runtime2.model.SelectionForestFactory
 import viaduct.engine.runtime2.model.additionalContextForResolver
 import viaduct.engine.runtime2.model.emptyFragmentOf
 import viaduct.engine.runtime2.model.engineObjectDataOf
@@ -235,7 +236,7 @@ class ResolverRegistryTest {
                         assertSame(ResolutionExecutionContext.Unsupported, context)
                         engineObjectDataOf(user, mapOf("name" to "replacement", "age" to 37))
                     }
-                }.mapDemand { projectedDemand }
+                }.mapDemand { projectedDemand },
             )
 
             assertSame(field, replacement.field)
@@ -444,7 +445,7 @@ class ResolverRegistryTest {
             )
 
         val item = world.schema.requireType("Item") as ViaductSchema.Object
-        assertSame(suppliedChecker, world.resolverRegistry.typeChecker(item))
+        assertSame(suppliedChecker.target, world.resolverRegistry.typeChecker(item)?.target)
         assertEquals(null, world.resolverRegistry.typeChecker(world.schema.requireQueryTypeDef()))
     }
 
@@ -518,6 +519,7 @@ class ResolverRegistryTest {
                             "age" setTo 37
                         }
                     },
+                    selectionForestFactory = SelectionForestFactory(),
                 )
 
             val output =
@@ -573,6 +575,7 @@ class ResolverRegistryTest {
                             "age" setTo 37
                         }
                     },
+                    selectionForestFactory = SelectionForestFactory(),
                 )
 
             val output =
@@ -635,6 +638,7 @@ class ResolverRegistryTest {
                             "age" setTo 37
                         }
                     },
+                    selectionForestFactory = SelectionForestFactory(),
                 )
 
             val output =

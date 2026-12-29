@@ -28,6 +28,7 @@ import viaduct.engine.runtime2.model.MaterializeSelectionForest
 import viaduct.engine.runtime2.model.ObjectEngineResult
 import viaduct.engine.runtime2.model.ResolverTarget
 import viaduct.engine.runtime2.model.RootFieldReferenceData
+import viaduct.engine.runtime2.model.SelectionForestFactory
 import viaduct.engine.runtime2.model.additionalContextForResolver
 import viaduct.engine.runtime2.model.emptyFragmentOf
 import viaduct.engine.runtime2.model.engineObjectDataOf
@@ -110,7 +111,7 @@ class RegistryConstructionTest {
         val empty = schema.emptyFragmentOf("Query")
         for (root in ProviderFragment.entries) {
             for (nested in listOf(false, true)) {
-                val invalid = Fragment.of(query, symbolic + erroneousSelections(schema, nested))
+                val invalid = Fragment.of(query, symbolic + erroneousSelections(schema, nested), SelectionForestFactory())
                 val resolvers =
                     query.fields.filter { it.name != LOWERED_TYPENAME_FIELD }
                         .associateTo(mutableMapOf<ViaductSchema.Field, FieldResolverDefinition>()) { field ->
@@ -383,6 +384,7 @@ class RegistryConstructionTest {
                         enabled
                     }
                 ),
+                selectionForestFactory = SelectionForestFactory(),
             )
             assertEquals(0, selectionCalls)
             val staticRegistry = resolverRegistryOf(schemas, emptyMap(), fields, variableProviders = emptyMap())
@@ -461,6 +463,7 @@ class RegistryConstructionTest {
                 ),
                 variableProviders = emptyMap(),
                 fieldDependenciesEnabled = mapOf(field to { enabled }),
+                selectionForestFactory = SelectionForestFactory(),
             )
             val resolver = registry.resolver(field)
             val demand = schemas.selectionsFrom("fragment Demand on Item { selected }").second
@@ -495,6 +498,7 @@ class RegistryConstructionTest {
                 mapOf(schema.requireObjectField("Query", "item") to fieldResolverOf(schema.emptyFragmentOf("Query")) { _, _ -> null }),
                 variableProviders = emptyMap(),
                 fieldDependenciesEnabled = mapOf(missing to { false }),
+                selectionForestFactory = SelectionForestFactory(),
             )
         }
 
@@ -512,6 +516,7 @@ class RegistryConstructionTest {
             mapOf(field to fieldResolverOf(schema.emptyFragmentOf("Query")) { _, _ -> 1 }),
             variableProviders = emptyMap(),
             fieldDependenciesEnabled = mapOf(field to { error("Empty inputs need no execution decision") }),
+            selectionForestFactory = SelectionForestFactory(),
         )
         val resolver = registry.resolver(field)
 
@@ -576,27 +581,71 @@ class RegistryConstructionTest {
     }
 
     @Test
-    fun `preserves field and type checker registrations`() {
-        val schemas = schemas("type Query { value: String } type Item { value: String }")
+    fun `prepares field and type checker registrations with the world factory`() {
+        val schemas = schemas(
+            """
+            directive @parent on FIELD_DEFINITION
+            type Query { item: Item }
+            type Item { value: String box: Box }
+            type Box { child: Child fieldInput: Int typeInput: Int }
+            type Child { parent: Box @parent forField: Int forType: Int }
+            """.trimIndent(),
+        )
         val schema = schemas.loweredSchema
         val query = schema.requireQueryTypeDef()
-        val field = schema.requireObjectField("Query", "value")
-        val fieldChecker = FieldCheckerResolver.of(field, query) { _, _, _ -> CheckerResult.Success }
+        val itemField = schema.requireObjectField("Query", "item")
         val item = schema.requireType("Item") as ViaductSchema.Object
-        val typeChecker = TypeCheckerResolver.of(item, query) { _, _ -> CheckerResult.Success }
+        val field = schema.requireObjectField("Item", "value")
+        val forField = schema.requireObjectField("Child", "forField")
+        val forType = schema.requireObjectField("Child", "forType")
 
-        val registry =
+        fun inputs(source: String) = mapOf("input" to ResolverFragmentTemplates(fragment(schemas, source, field).materializeSelections, materializeSelectionForestOf()))
+        val fieldChecker = FieldCheckerResolver.of(field, query, inputs("fragment Input on Item { box { child { forField } } }")) { _, _, _ -> CheckerResult.Success }
+        val typeChecker = TypeCheckerResolver.of(item, query, inputs("fragment Input on Item { box { child { forType } } }")) { _, _ -> CheckerResult.Success }
+
+        fun registry(
+            fieldChecker: FieldCheckerResolver,
+            typeChecker: TypeCheckerResolver,
+            selectionForestFactory: SelectionForestFactory,
+        ): ResolverRegistry =
             resolverRegistryOf(
                 schema = schemas,
                 nodeResolvers = emptyMap(),
-                fieldResolvers = mapOf(field to fieldResolverOf(schema.emptyFragmentOf("Query")) { _, _ -> "value" }),
+                fieldResolvers = mapOf(
+                    itemField to fieldResolverOf(schema.emptyFragmentOf("Query")) { _, _ -> null },
+                    forField to fieldResolverOf(fragment(schemas, "fragment Input on Child { parent { fieldInput } }", forField)) { _, _ -> 1 },
+                    forType to fieldResolverOf(fragment(schemas, "fragment Input on Child { parent { typeInput } }", forType)) { _, _ -> 1 },
+                ),
                 fieldCheckers = mapOf(field to fieldChecker),
                 typeCheckers = mapOf(item to typeChecker),
                 variableProviders = emptyMap(),
+                selectionForestFactory = selectionForestFactory,
             )
 
-        assertSame(fieldChecker, registry.fieldChecker(field))
-        assertSame(typeChecker, registry.typeChecker(item))
+        val worldFactory = SelectionForestFactory()
+        val adopted = registry(fieldChecker, typeChecker, worldFactory)
+        val worldFieldChecker = requireNotNull(adopted.fieldChecker(field))
+        val worldTypeChecker = requireNotNull(adopted.typeChecker(item))
+        assertSame(worldFactory, Assumptions.of(schema, adopted).selectionForestFactory)
+        assertSame(worldFactory, worldFieldChecker.selectionForestFactory)
+        assertSame(worldFactory, worldTypeChecker.selectionForestFactory)
+
+        // Each checker reaches a resolver that reads a different field of the Box through its parent.
+        for ((checker, expected) in listOf(worldFieldChecker to "fieldInput", worldTypeChecker to "typeInput")) {
+            val demand = adopted.checkerParentDemand(checker).objectParentDemand.summary
+            val boxDemand = demand.uncheckedDemand.single()
+            assertEquals("box", boxDemand.key.field.name)
+            assertEquals(expected, boxDemand.subselections.single().key.field.name)
+            assertTrue(demand.checkedDemand.isEmpty())
+        }
+        for (supplied in listOf(fieldChecker, typeChecker)) {
+            val failure = assertFailsWith<IllegalArgumentException> { adopted.checkerParentDemand(supplied) }
+            assertTrue(failure.message.orEmpty().contains("returned by this registry"))
+        }
+
+        val preserved = registry(worldFieldChecker, worldTypeChecker, worldFactory)
+        assertSame(worldFieldChecker, preserved.fieldChecker(field))
+        assertSame(worldTypeChecker, preserved.typeChecker(item))
     }
 
     @Test
@@ -748,9 +797,11 @@ class RegistryConstructionTest {
         val schema = schemas.loweredSchema
         val node = schema.requireObjectField("Query", "node")
         val item = schema.requireType("Item") as ViaductSchema.Object
+        val selectionForestFactory = SelectionForestFactory()
         val checker = TypeCheckerResolver.of(
             item,
             schema.requireQueryTypeDef(),
+            selectionForestFactory = selectionForestFactory,
             fragmentTemplates = mapOf(
                 "input" to ResolverFragmentTemplates(
                     objectFragmentTemplate = fragment(schemas, "fragment Input on Item { next { value } }", node).materializeSelections,
@@ -764,6 +815,7 @@ class RegistryConstructionTest {
             fieldResolvers = mapOf(node to fieldResolverOf(schema.emptyFragmentOf("Query")) { _, _ -> null }),
             typeCheckers = mapOf(item to checker),
             variableProviders = emptyMap(),
+            selectionForestFactory = selectionForestFactory,
         )
         assertSame(checker, registry.typeChecker(item))
     }
@@ -811,6 +863,6 @@ class RegistryConstructionTest {
                 variableField = owner,
                 preserveSourceResponseKeys = true,
             )
-        return Fragment.of(type, selections)
+        return Fragment.of(type, selections, SelectionForestFactory())
     }
 }

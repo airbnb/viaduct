@@ -3,6 +3,7 @@ package viaduct.engine.runtime2.model.registry
 import viaduct.engine.api.CheckerResult
 import viaduct.engine.runtime2.model.Arguments
 import viaduct.engine.runtime2.model.ResolverTarget
+import viaduct.engine.runtime2.model.SelectionForestFactory
 import viaduct.engine.runtime2.model.isParentField
 import viaduct.graphql.schema.ViaductSchema
 
@@ -24,9 +25,10 @@ typealias FieldCheckerFunction =
 class FieldCheckerResolver private constructor(
     target: ResolverTarget.FieldCheckerTarget,
     fragmentTemplates: Map<String, ResolverFragmentTemplates>,
-    queryType: ViaductSchema.Object,
+    private val queryType: ViaductSchema.Object,
+    selectionForestFactory: SelectionForestFactory,
     private val function: FieldCheckerFunction,
-) : CheckerResolverBase<ResolverTarget.FieldCheckerTarget>(target, fragmentTemplates, queryType) {
+) : CheckerResolverBase<ResolverTarget.FieldCheckerTarget>(target, fragmentTemplates, queryType, selectionForestFactory) {
     init {
         require(!target.field.isParentField()) {
             "@parent field ${target.field.containingDef.name}/${target.field.name} cannot have a field checker"
@@ -42,17 +44,31 @@ class FieldCheckerResolver private constructor(
         executionContext: ResolutionExecutionContext,
     ): CheckerResult = function(arguments, inputs, executionContext)
 
+    /** Returns this checker with every prepared selection created by its world's [selectionForestFactory]. */
+    internal fun preparedWith(selectionForestFactory: SelectionForestFactory): FieldCheckerResolver =
+        if (this.selectionForestFactory === selectionForestFactory) {
+            this
+        } else {
+            FieldCheckerResolver(target, fragmentTemplates, queryType, selectionForestFactory, function)
+        }
+
     companion object {
+        /**
+         * Prepares a checker with [selectionForestFactory]. World preparation supplies the world's factory;
+         * a checker built before its world uses an isolated one until its registry adopts it.
+         */
         fun of(
             field: ViaductSchema.ObjectField,
             queryType: ViaductSchema.Object,
             fragmentTemplates: Map<String, ResolverFragmentTemplates> = emptyMap(),
+            selectionForestFactory: SelectionForestFactory = SelectionForestFactory(),
             function: FieldCheckerFunction,
         ): FieldCheckerResolver =
             FieldCheckerResolver(
                 target = ResolverTarget.FieldCheckerTarget(field),
                 fragmentTemplates = fragmentTemplates,
                 queryType = queryType,
+                selectionForestFactory = selectionForestFactory,
                 function = function,
             )
     }

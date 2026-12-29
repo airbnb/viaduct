@@ -10,7 +10,9 @@ import viaduct.engine.runtime2.model.ObjectSelectionForest
 import viaduct.engine.runtime2.model.PathComponent
 import viaduct.engine.runtime2.model.ResolverOccurrenceId
 import viaduct.engine.runtime2.model.ResolverTarget
+import viaduct.engine.runtime2.model.SelectionForestFactory
 import viaduct.engine.runtime2.model.arg
+import viaduct.engine.runtime2.model.concatenatedWith
 import viaduct.engine.runtime2.model.containsVariables
 import viaduct.engine.runtime2.model.hasEnvironmentConditions
 import viaduct.engine.runtime2.model.mapVariableTemplates
@@ -39,6 +41,7 @@ abstract class CheckerResolverBase<out T : ResolverTarget> internal constructor(
     val target: T,
     fragmentTemplates: Map<String, ResolverFragmentTemplates>,
     queryType: ViaductSchema.Object,
+    internal val selectionForestFactory: SelectionForestFactory,
 ) {
     val fragmentTemplates: Map<String, ResolverFragmentTemplates> = fragmentTemplates.toMap()
 
@@ -91,14 +94,14 @@ abstract class CheckerResolverBase<out T : ResolverTarget> internal constructor(
         }
 
     private val loweredObjectFragment =
-        loweredNamedTemplates.combineForResolution(ProviderFragment.OBJECT, target.checkerObjectType)
+        loweredNamedTemplates.combineForResolution(ProviderFragment.OBJECT, target.checkerObjectType, selectionForestFactory)
 
     private val loweredQueryFragment =
-        loweredNamedTemplates.combineForResolution(ProviderFragment.QUERY, queryType)
+        loweredNamedTemplates.combineForResolution(ProviderFragment.QUERY, queryType, selectionForestFactory)
 
     internal val constructionDemandTemplate: CheckerConstructionDemandTemplate = run {
-        val (staticObject, dynamicObject) = objectFragment.partitionVariableDemand()
-        val (staticQuery, dynamicQuery) = queryFragment.partitionVariableDemand()
+        val (staticObject, dynamicObject) = objectFragment.partitionVariableDemand(selectionForestFactory)
+        val (staticQuery, dynamicQuery) = queryFragment.partitionVariableDemand(selectionForestFactory)
         CheckerConstructionDemandTemplate(staticObject, dynamicObject, staticQuery, dynamicQuery)
     }
 
@@ -182,6 +185,7 @@ private class LoweredCheckerFragment(
 private fun Map<String, ResolverFragmentTemplates>.combineForResolution(
     fragmentRoot: ProviderFragment,
     type: ViaductSchema.Object,
+    selectionForestFactory: SelectionForestFactory,
 ): LoweredCheckerFragment {
     var constructionSelections = selectionForestOf()
     val variables = linkedMapOf<Arguments.Variable, VariableDefinition>()
@@ -193,7 +197,11 @@ private fun Map<String, ResolverFragmentTemplates>.combineForResolution(
                 ProviderFragment.OBJECT -> lowered.objectFragmentTemplate
                 ProviderFragment.QUERY -> lowered.queryFragmentTemplate
             }
-        constructionSelections += materializeSelections.constructionSelections()
+        constructionSelections =
+            constructionSelections.concatenatedWith(
+                selectionForestFactory.constructionSelections(materializeSelections),
+                selectionForestFactory,
+            )
         val loweredFieldPathInclusionConditions =
             lowered.variables.fieldPathInclusionConditions(
                 fragmentRoot,
@@ -207,7 +215,7 @@ private fun Map<String, ResolverFragmentTemplates>.combineForResolution(
         fieldPathInclusionConditions.putAll(loweredFieldPathInclusionConditions)
     }
     return LoweredCheckerFragment(
-        constructionSelections = constructionSelections.merge(type),
+        constructionSelections = constructionSelections.merge(type, selectionForestFactory),
         usedVariableTemplates = constructionSelections.usedVariables(),
         variables = variables,
         fieldPathInclusionConditions = fieldPathInclusionConditions,
@@ -347,9 +355,7 @@ private fun ResolverTarget.requireArgumentOwner(
 
 /** Checker path variable bindings must be computable without depending on their own unresolved value. */
 private fun ResolverFragmentTemplates.requireCheckerVariableDependencies() {
-    val used =
-        objectFragmentTemplate.constructionSelections().usedVariables() +
-            queryFragmentTemplate.constructionSelections().usedVariables()
+    val used = objectFragmentTemplate.usedVariables() + queryFragmentTemplate.usedVariables()
     require(used == variables.keys) {
         "Checker variable definitions must match the variables used by its named pair: used=$used, declared=${variables.keys}"
     }

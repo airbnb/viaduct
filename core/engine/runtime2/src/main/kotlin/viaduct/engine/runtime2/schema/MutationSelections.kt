@@ -5,6 +5,7 @@ import viaduct.engine.runtime2.model.MaterializeSelectionForest
 import viaduct.engine.runtime2.model.MutationSelection
 import viaduct.engine.runtime2.model.MutationSelectionForest
 import viaduct.engine.runtime2.model.ObjectEngineResult
+import viaduct.engine.runtime2.model.SelectionForestFactory
 import viaduct.engine.runtime2.model.isMutationNamespaceField
 import viaduct.graphql.schema.ViaductSchema
 
@@ -12,6 +13,7 @@ import viaduct.graphql.schema.ViaductSchema
 internal fun MaterializeSelectionForest.mutationSelections(
     schema: ViaductSchema,
     type: ViaductSchema.Object,
+    selectionForestFactory: SelectionForestFactory,
 ): MutationSelectionForest {
     val included = filter { selection ->
         require(selection.inclusionCondition === InclusionCondition.Always || selection.inclusionCondition === InclusionCondition.Never) {
@@ -27,9 +29,13 @@ internal fun MaterializeSelectionForest.mutationSelections(
                 ?: error("Mutation operation arguments must be grounded")
             if (groundKey.field.isMutationNamespaceField()) {
                 val namespaceType = groundKey.field.type.baseTypeDef as ViaductSchema.Object
-                MutationSelection.Namespace.of(selection.responseKey, groundKey, selection.subselections.mutationSelections(schema, namespaceType))
+                MutationSelection.Namespace.of(
+                    selection.responseKey,
+                    groundKey,
+                    selection.subselections.mutationSelections(schema, namespaceType, selectionForestFactory),
+                )
             } else {
-                MutationSelection.Field.of(selection.responseKey, groundKey, selection.subselections.constructionSelections())
+                MutationSelection.Field.of(selection.responseKey, groundKey, selectionForestFactory.constructionSelections(selection.subselections))
             }
         },
     )

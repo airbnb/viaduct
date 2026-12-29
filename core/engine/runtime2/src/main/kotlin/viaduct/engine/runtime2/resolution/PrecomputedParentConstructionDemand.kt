@@ -5,6 +5,8 @@ import viaduct.engine.api.EngineExecutionContext
 import viaduct.engine.runtime2.model.InclusionCondition
 import viaduct.engine.runtime2.model.Selection
 import viaduct.engine.runtime2.model.SelectionForest
+import viaduct.engine.runtime2.model.SelectionForestFactory
+import viaduct.engine.runtime2.model.adopt
 import viaduct.engine.runtime2.model.containsVariables
 import viaduct.engine.runtime2.model.objectKey
 import viaduct.engine.runtime2.model.registry.Assumptions
@@ -14,6 +16,7 @@ import viaduct.engine.runtime2.model.registry.ParentSelectionDemand
 import viaduct.engine.runtime2.model.registry.PreparedParentDemand
 import viaduct.engine.runtime2.model.registry.PreparedParentRequest
 import viaduct.engine.runtime2.model.registry.PreparedParentSelection
+import viaduct.engine.runtime2.model.select
 import viaduct.engine.runtime2.model.selectionForestOf
 import viaduct.engine.runtime2.resolution.framework.Demand
 import viaduct.engine.runtime2.resolution.framework.guardedBy
@@ -43,8 +46,10 @@ internal class ParentDemandApplication(
     private val engineExecutionContext: EngineExecutionContext?,
     private val useExecutionSelection: Boolean = true,
     private val operationDemandCache: OperationDemandCache? = null,
+    /** The world's factory while preparing a registry; execution omits it. */
+    private val selectionForestFactory: SelectionForestFactory? = null,
 ) {
-    private val normalizer by lazy(LazyThreadSafetyMode.NONE) { ParentDemandNormalizer() }
+    private val normalizer by lazy(LazyThreadSafetyMode.NONE) { ParentDemandNormalizer(selectionForestFactory) }
 
     private val evaluated by lazy(LazyThreadSafetyMode.NONE) {
         operationDemandCache?.parentDemands ?: mutableMapOf<ParentConstructionDemandTemplate, PreparedParentDemand>()
@@ -81,10 +86,10 @@ internal class ParentDemandApplication(
         val selection = prepared.selection
         val condition = selection.inclusionCondition
         if (prepared.parentProducer != null) {
-            val demand = if (prepared.checked) Demand.checked(selection.subselections).guardedBy(condition) else Demand.unchecked(selection.subselections).guardedBy(condition)
+            val demand = if (prepared.checked) Demand.checked(selection.subselections) else Demand.unchecked(selection.subselections)
             return parentDemandOf(
                 requests = mapOf(
-                    selection.key.field to PreparedParentRequest(parentDemandOf(demand), listOf(ParentDemandContinuation(prepared.children, condition))),
+                    selection.key.field to PreparedParentRequest(parentDemandOf(demand.guardedBy(condition, selectionForestFactory)), listOf(ParentDemandContinuation(prepared.children, condition))),
                 )
             )
         }
@@ -124,25 +129,35 @@ internal class ParentDemandApplication(
     ): PreparedParentDemand {
         val condition = selection.inclusionCondition
 
-        fun carry(forest: SelectionForest): SelectionForest = if (forest.isEmpty()) selectionForestOf() else selectionForestOf(Selection.of(selection.key, selection.possibleTypes, forest, condition))
+        fun carry(forest: SelectionForest): SelectionForest =
+            if (forest.isEmpty()) {
+                selectionForestOf()
+            } else {
+                selectionForestFactory.adopt(listOf(selectionForestFactory.select(selection.key, selection.possibleTypes, forest, condition)))
+            }
 
         var result = parentDemandOf(
             localDemand = if (checked) {
-                Demand(carry(nested.localDemand.checked), carry(nested.localDemand.unchecked), typeCheckDemanded = false)
+                Demand(
+                    carry(nested.checkedDemand),
+                    carry(nested.uncheckedDemand),
+                    typeCheckDemanded = false,
+                    selectionForestFactory = selectionForestFactory,
+                )
             } else {
-                Demand.unchecked(carry(nested.localDemand.values))
+                Demand.unchecked(carry(nested.localDemand(selectionForestFactory).values))
             },
         )
         nested.requests.forEach { (parent, request) ->
             if (world.parentFieldRelations[parent] == selection.key.field) {
-                val guardedRequest = request.guardedBy(condition)
+                val guardedRequest = request.guardedBy(condition, selectionForestFactory)
                 val ancestor = guardedRequest.continuations.fold(parentDemandOf()) { accumulated, continuation ->
-                    combine(accumulated, evaluate(continuation.program).guardedBy(continuation.condition))
+                    combine(accumulated, evaluate(continuation.program).guardedBy(continuation.condition, selectionForestFactory))
                 }
-                result = combine(result, parentDemandOf(normalizer.combine(guardedRequest.demand.localDemand, ancestor.localDemand), ancestor.requests))
+                result = combine(result, parentDemandOf(combineLocalDemand(guardedRequest.demand, ancestor), ancestor.requests))
             }
         }
-        return combine(result, fixed.reusableInputs().guardedBy(condition))
+        return combine(result, fixed.reusableInputs(selectionForestFactory).guardedBy(condition, selectionForestFactory))
     }
 
     fun combine(
@@ -158,13 +173,18 @@ internal class ParentDemandApplication(
                 request
             } else {
                 PreparedParentRequest(
-                    parentDemandOf(normalizer.combine(previous.demand.localDemand, request.demand.localDemand)),
+                    parentDemandOf(combineLocalDemand(previous.demand, request.demand)),
                     (previous.continuations + request.continuations).distinct(),
                 )
             }
         }
-        return parentDemandOf(normalizer.combine(first.localDemand, second.localDemand), requests)
+        return parentDemandOf(combineLocalDemand(first, second), requests)
     }
+
+    private fun combineLocalDemand(
+        first: PreparedParentDemand,
+        second: PreparedParentDemand,
+    ): Demand<SelectionForest> = normalizer.combine(first.localDemand(selectionForestFactory), second.localDemand(selectionForestFactory))
 }
 
 private class ParentDemandMatcher(
@@ -202,23 +222,29 @@ private class ParentDemandMatcher(
     }
 }
 
-private fun PreparedParentRequest.guardedBy(condition: InclusionCondition): PreparedParentRequest =
+private fun PreparedParentRequest.guardedBy(
+    condition: InclusionCondition,
+    selectionForestFactory: SelectionForestFactory?,
+): PreparedParentRequest =
     if (condition === InclusionCondition.Always) {
         this
     } else {
         PreparedParentRequest(
-            demand.guardedBy(condition),
+            demand.guardedBy(condition, selectionForestFactory),
             continuations.map { it.copy(condition = condition.and(it.condition)) },
         )
     }
 
-private fun PreparedParentDemand.guardedBy(condition: InclusionCondition): PreparedParentDemand =
+private fun PreparedParentDemand.guardedBy(
+    condition: InclusionCondition,
+    selectionForestFactory: SelectionForestFactory?,
+): PreparedParentDemand =
     if (condition === InclusionCondition.Always) {
         this
     } else {
         parentDemandOf(
-            localDemand.guardedBy(condition),
-            requests.mapValues { (_, request) -> request.guardedBy(condition) },
+            localDemand(selectionForestFactory).guardedBy(condition, selectionForestFactory),
+            requests.mapValues { (_, request) -> request.guardedBy(condition, selectionForestFactory) },
         )
     }
 
@@ -239,7 +265,18 @@ internal fun parentDemandOf(
     }
 
 internal val PreparedParentDemand.localDemand: Demand<SelectionForest>
-    get() = if (this === PreparedParentDemand.EMPTY) Demand.EMPTY else Demand(checkedDemand, uncheckedDemand, typeCheckDemanded, typeCheckCondition)
+    get() = localDemand(selectionForestFactory = null)
 
-private fun PreparedParentDemand.reusableInputs(): PreparedParentDemand =
-    if (!checkedDemand.containsVariables() && !uncheckedDemand.containsVariables()) this else parentDemandOf(localDemand.reusableParentDemand(), requests)
+private fun PreparedParentDemand.localDemand(selectionForestFactory: SelectionForestFactory?): Demand<SelectionForest> =
+    if (this === PreparedParentDemand.EMPTY) {
+        Demand.EMPTY
+    } else {
+        Demand(checkedDemand, uncheckedDemand, typeCheckDemanded, typeCheckCondition, selectionForestFactory)
+    }
+
+private fun PreparedParentDemand.reusableInputs(selectionForestFactory: SelectionForestFactory?): PreparedParentDemand =
+    if (!checkedDemand.containsVariables() && !uncheckedDemand.containsVariables()) {
+        this
+    } else {
+        parentDemandOf(localDemand(selectionForestFactory).reusableParentDemand(selectionForestFactory), requests)
+    }

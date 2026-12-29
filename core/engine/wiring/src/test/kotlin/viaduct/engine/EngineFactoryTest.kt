@@ -73,9 +73,9 @@ class EngineFactoryTest {
         val lowered = mutableListOf<ViaductAndGJSchema>()
         val config = EngineConfiguration.default.copy(
             flagManager = MockFlagManager.forEngine(true),
-            engine2ResolverRegistryFactory = Engine2ResolverRegistryFactory { fullSchema, schemas, dispatchers, selectivity ->
+            engine2ResolverRegistryFactory = Engine2ResolverRegistryFactory { fullSchema, schemas, dispatchers, selectivity, selectionForestFactory ->
                 lowered += schemas
-                DispatcherResolverRegistryFactory.create(fullSchema, schemas, dispatchers, selectivity)
+                DispatcherResolverRegistryFactory.create(fullSchema, schemas, dispatchers, selectivity, selectionForestFactory)
             },
         )
         val registry = DispatcherRegistry.Impl(
@@ -345,7 +345,7 @@ class EngineFactoryTest {
             engine2ResolverRegistryFactory = if (engine2Enabled) {
                 DispatcherResolverRegistryFactory
             } else {
-                Engine2ResolverRegistryFactory { _, _, _, _ -> error("Engine1 must ignore the Engine2 registry setting") }
+                Engine2ResolverRegistryFactory { _, _, _, _, _ -> error("Engine1 must ignore the Engine2 registry setting") }
             },
             flagManager = object : FlagManager {
                 override fun isEnabled(flag: FlagManager.Flag): Boolean = flag == FlagManager.Flags.ENGINE2_ENABLED && engine2Enabled

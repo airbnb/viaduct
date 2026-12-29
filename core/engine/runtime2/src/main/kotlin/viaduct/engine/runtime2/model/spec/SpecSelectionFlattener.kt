@@ -7,6 +7,7 @@ import viaduct.engine.runtime2.model.MaterializeSelectionForest
 import viaduct.engine.runtime2.model.ObjectEngineResult
 import viaduct.engine.runtime2.model.Selection
 import viaduct.engine.runtime2.model.SelectionForest
+import viaduct.engine.runtime2.model.SelectionForestFactory
 import viaduct.engine.runtime2.model.flatMapToMaterializeSelectionForest
 import viaduct.engine.runtime2.model.materializeSelectionForestOf
 import viaduct.graphql.schema.ViaductSchema
@@ -25,12 +26,15 @@ fun flatten(
     schema: ViaductSchema,
     typeInScope: ViaductSchema.CompositeTypeDef,
     selectionSet: List<SpecSelection>,
+    selectionForestFactory: SelectionForestFactory,
 ): SelectionForest =
-    flattenForMaterialization(
-        schema = schema,
-        typeInScope = typeInScope,
-        selectionSet = selectionSet,
-    ).constructionSelections()
+    selectionForestFactory.constructionSelections(
+        flattenForMaterialization(
+            schema = schema,
+            typeInScope = typeInScope,
+            selectionSet = selectionSet,
+        ),
+    )
 
 /**
  * Flattens a spec selection set while retaining each field occurrence's GraphQL response key.

@@ -14,6 +14,7 @@ import viaduct.engine.runtime2.bootstrap.compileFromField
 import viaduct.engine.runtime2.model.Arguments
 import viaduct.engine.runtime2.model.Fragment
 import viaduct.engine.runtime2.model.ResolverTarget
+import viaduct.engine.runtime2.model.SelectionForestFactory
 import viaduct.engine.runtime2.model.emptyFragmentOf
 import viaduct.engine.runtime2.model.materializeSelectionForestOf
 import viaduct.engine.runtime2.model.outputType
@@ -356,6 +357,7 @@ private class Compiler(
             Fragment.of(
                 nominalType = parsed.nominalType,
                 materializeSelections = flattenForMaterialization(schema, parsed.nominalType, parsed.selections),
+                selectionForestFactory = SelectionForestFactory(),
             )
         }
 
@@ -373,6 +375,7 @@ private class Compiler(
             schema = schema,
             variableBindings = emptyMap(),
             unboundVariables = UnboundVariables.of(target),
+            selectionForestFactory = SelectionForestFactory(),
         ).specSelectionsFrom(fragment)
     }
 

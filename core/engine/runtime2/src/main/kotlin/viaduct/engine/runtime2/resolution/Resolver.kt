@@ -169,7 +169,7 @@ private fun OperationContext.mutationCheckerExecutionContext(
                 // Mutation checkers run inline, so their Query work must be owned by the orchestration coroutine.
                 val operation = this@mutationCheckerExecutionContext.forChildScope(this)
                 val reader = if (key == null) occurrence.typeCheckerCycleTask() else occurrence.fieldCheckerCycleTask(key)
-                val result = operation.startResolve(Demand.unchecked(selections.constructionSelections()), creator = creator)
+                val result = operation.startResolve(Demand.unchecked(operation.world.selectionForestFactory.constructionSelections(selections)), creator = creator)
                 result.materializeResult(operation, selections, reader, operation.cycleChecker, checked = false)
             }
     }

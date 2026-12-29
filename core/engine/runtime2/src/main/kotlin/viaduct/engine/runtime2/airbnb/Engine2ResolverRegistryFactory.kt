@@ -9,6 +9,7 @@ import viaduct.engine.runtime.DispatcherRegistry
 import viaduct.engine.runtime2.bootstrap.dispatcherRegistryInputs
 import viaduct.engine.runtime2.bootstrap.resolverRegistryOf
 import viaduct.engine.runtime2.model.Arguments
+import viaduct.engine.runtime2.model.SelectionForestFactory
 import viaduct.engine.runtime2.model.registry.FieldCheckerResolver
 import viaduct.engine.runtime2.model.registry.FieldResolverDefinition
 import viaduct.engine.runtime2.model.registry.NodeResolverFunction
@@ -27,6 +28,7 @@ fun resolverRegistryWithRequestDependencies(
     fieldCheckers: Map<ViaductSchema.ObjectField, FieldCheckerResolver> = emptyMap(),
     typeCheckers: Map<ViaductSchema.Object, TypeCheckerResolver> = emptyMap(),
     variableProviders: Map<Arguments.Variable, VariableDeclaration>,
+    selectionForestFactory: SelectionForestFactory,
     fieldDependenciesEnabled: Map<ViaductSchema.ObjectField, (EngineExecutionContext?) -> Boolean>,
     argumentSelectionsPreserved: Map<ViaductSchema.ObjectField, (EngineExecutionContext?) -> Boolean> = emptyMap(),
 ): ResolverRegistry =
@@ -37,6 +39,7 @@ fun resolverRegistryWithRequestDependencies(
         fieldCheckers,
         typeCheckers,
         variableProviders,
+        selectionForestFactory,
         fieldDependenciesEnabled,
         argumentSelectionsPreserved,
     )
@@ -47,12 +50,18 @@ fun resolverRegistryWithRequestDependencies(
  */
 @Deprecated("Airbnb use only")
 fun interface Engine2ResolverRegistryFactory {
-    /** Creates one shared registry after the full schema, its lowered representation, and instrumented dispatchers are available. */
+    /**
+     * Creates one shared registry after the full schema, its lowered representation, and instrumented dispatchers are available.
+     *
+     * The implementation creates every prepared selection with [selectionForestFactory] and returns a registry
+     * that exposes it, so registry preparation and execution share one factory.
+     */
     fun create(
         fullSchema: EngineSchema,
         schemas: ViaductAndGJSchema,
         dispatcherRegistry: DispatcherRegistry,
         fieldSelectivityProvider: FieldSelectivityProvider,
+        selectionForestFactory: SelectionForestFactory,
     ): ResolverRegistry
 }
 
@@ -64,8 +73,9 @@ object DispatcherResolverRegistryFactory : Engine2ResolverRegistryFactory {
         schemas: ViaductAndGJSchema,
         dispatcherRegistry: DispatcherRegistry,
         fieldSelectivityProvider: FieldSelectivityProvider,
+        selectionForestFactory: SelectionForestFactory,
     ): ResolverRegistry {
-        val inputs = dispatcherRegistryInputs(fullSchema, schemas, dispatcherRegistry, fieldSelectivityProvider)
+        val inputs = dispatcherRegistryInputs(fullSchema, schemas, dispatcherRegistry, selectionForestFactory, fieldSelectivityProvider)
         return resolverRegistryOf(
             schema = schemas,
             fieldResolvers = inputs.fieldResolvers,
@@ -73,6 +83,7 @@ object DispatcherResolverRegistryFactory : Engine2ResolverRegistryFactory {
             fieldCheckers = inputs.fieldCheckers,
             typeCheckers = inputs.typeCheckers,
             variableProviders = inputs.variableProviders,
+            selectionForestFactory = selectionForestFactory,
         )
     }
 }

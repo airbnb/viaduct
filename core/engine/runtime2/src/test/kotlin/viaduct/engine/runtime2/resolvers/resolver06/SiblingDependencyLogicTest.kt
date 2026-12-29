@@ -9,6 +9,7 @@ import kotlin.test.assertTrue
 import viaduct.engine.runtime2.model.Fragment
 import viaduct.engine.runtime2.model.ObjectEngineResult
 import viaduct.engine.runtime2.model.Selection
+import viaduct.engine.runtime2.model.SelectionForestFactory
 import viaduct.engine.runtime2.model.emptyFragmentOf
 import viaduct.engine.runtime2.model.registry.Assumptions
 import viaduct.engine.runtime2.model.registry.FieldValueResolver
@@ -260,6 +261,7 @@ class SiblingDependencyLogicTest {
                     ),
                 queryType = schema.requireQueryTypeDef(),
                 function = { _, _, _, _, _ -> 2 },
+                selectionForestFactory = SelectionForestFactory(),
             )
         val overriddenRegistry =
             object : ResolverRegistry by resolverRegistry {

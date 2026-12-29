@@ -20,6 +20,7 @@ import viaduct.engine.runtime2.model.PathComponent
 import viaduct.engine.runtime2.model.Promise
 import viaduct.engine.runtime2.model.ResolverOccurrenceId
 import viaduct.engine.runtime2.model.ResolverTarget
+import viaduct.engine.runtime2.model.SelectionForestFactory
 import viaduct.engine.runtime2.model.decodeNodeReferenceId
 import viaduct.engine.runtime2.model.fieldExpressions
 import viaduct.engine.runtime2.model.registry.CheckerResolverBase
@@ -431,11 +432,11 @@ private class ResolverCoverageExtractor(
         val registry = operation.world.resolverRegistry
         val objectProfiles =
             checker.instantiateObjectMaterializationSelections(ownerId).values.map { selections ->
-                ObjectFragmentProfile.of(selections.constructionSelections(), registry)
+                ObjectFragmentProfile.of(SelectionForestFactory().constructionSelections(selections), registry)
             }
         val queryProfiles =
             checker.instantiateQueryMaterializationSelections(ownerId).values.map { selections ->
-                ObjectFragmentProfile.of(selections.constructionSelections(), registry)
+                ObjectFragmentProfile.of(SelectionForestFactory().constructionSelections(selections), registry)
             }
         val queryRoots = if (invoked) queryObserver.queryFragmentResults(checker.target, ownerId) else emptyList()
         val objectFailedReads = measureFailedResolverReads(objectProfiles, listOf(owner), invoked)

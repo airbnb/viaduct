@@ -48,6 +48,7 @@ import viaduct.engine.runtime2.model.ErrorEngineResult
 import viaduct.engine.runtime2.model.ObjectEngineResult
 import viaduct.engine.runtime2.model.Promise
 import viaduct.engine.runtime2.model.ResolverOccurrenceId
+import viaduct.engine.runtime2.model.SelectionForestFactory
 import viaduct.engine.runtime2.model.emptyFragmentOf
 import viaduct.engine.runtime2.model.registry.FieldCheckerResolver
 import viaduct.engine.runtime2.model.registry.TypeCheckerResolver
@@ -508,7 +509,7 @@ class ResolverStartTest : ResolutionDispatcherResource {
                 val selections = world.schemas.fragmentFrom("fragment Nested on Mutation { $field }").materializeSelections
                 return owner.await().resolveMutationSelectionSet(
                     selections,
-                    selections.mutationSelections(world.schemas.loweredSchema, requireNotNull(world.schemas.loweredSchema.mutationTypeDef)),
+                    selections.mutationSelections(world.schemas.loweredSchema, requireNotNull(world.schemas.loweredSchema.mutationTypeDef), selectionForestFactory = SelectionForestFactory()),
                 )
             }
             val requestJob = Job()
@@ -555,7 +556,7 @@ class ResolverStartTest : ResolutionDispatcherResource {
                 val selections = world.schemas.fragmentFrom("fragment Nested on Mutation { $field }").materializeSelections
                 return resolveMutationSelectionSet(
                     selections,
-                    selections.mutationSelections(world.schemas.loweredSchema, requireNotNull(world.schemas.loweredSchema.mutationTypeDef)),
+                    selections.mutationSelections(world.schemas.loweredSchema, requireNotNull(world.schemas.loweredSchema.mutationTypeDef), selectionForestFactory = SelectionForestFactory()),
                 )
             }
             world = TestWorld.fromSDL(
@@ -657,6 +658,7 @@ class ResolverStartTest : ResolutionDispatcherResource {
                 val mutations = selections.mutationSelections(
                     world.schemas.loweredSchema,
                     requireNotNull(world.schemas.loweredSchema.mutationTypeDef),
+                    selectionForestFactory = SelectionForestFactory(),
                 )
 
                 // Shared work catches the returned failure, so only the nested task can fail its owner.
@@ -722,6 +724,7 @@ class ResolverStartTest : ResolutionDispatcherResource {
                 val mutations = selections.mutationSelections(
                     world.schemas.loweredSchema,
                     requireNotNull(world.schemas.loweredSchema.mutationTypeDef),
+                    selectionForestFactory = SelectionForestFactory(),
                 )
                 val sharedCall = requestScope.async {
                     task.resolveMutationSelectionSet(selections, mutations)

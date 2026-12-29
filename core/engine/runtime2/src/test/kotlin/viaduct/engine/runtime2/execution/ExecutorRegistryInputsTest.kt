@@ -92,6 +92,7 @@ import viaduct.engine.runtime2.model.ObjectEngineResult
 import viaduct.engine.runtime2.model.RootFieldReferenceData
 import viaduct.engine.runtime2.model.RootFieldReferenceDataCarrier
 import viaduct.engine.runtime2.model.SelectionForest
+import viaduct.engine.runtime2.model.SelectionForestFactory
 import viaduct.engine.runtime2.model.additionalContextForResolver
 import viaduct.engine.runtime2.model.emptyFragmentOf
 import viaduct.engine.runtime2.model.engineObjectDataOf
@@ -269,7 +270,7 @@ class ExecutorRegistryInputsTest {
             )
             val inputs = listOf(
                 fixture.adapt(executors),
-                dispatcherRegistryInputs(fixture.engineSchema, fixture.schemas, dispatchers),
+                dispatcherRegistryInputs(fixture.engineSchema, fixture.schemas, dispatchers, fixture.selectionForestFactory),
             )
 
             inputs.forEach { adapted ->
@@ -283,8 +284,8 @@ class ExecutorRegistryInputsTest {
     @Test
     fun `Runtime2 batch contexts retain request state loaders and each invocation`() {
         val fixture = Fixture("type Query { value: Int }")
-        val first = Runtime2EngineExecutionContext(fixture.dispatcherContext, fixture.schemas, fixture.resolutionContext)
-        val second = Runtime2EngineExecutionContext(fixture.dispatcherContext, fixture.schemas, fixture.resolutionContext)
+        val first = Runtime2EngineExecutionContext(fixture.dispatcherContext, fixture.schemas, fixture.resolutionContext, fixture.selectionForestFactory)
+        val second = Runtime2EngineExecutionContext(fixture.dispatcherContext, fixture.schemas, fixture.resolutionContext, fixture.selectionForestFactory)
 
         val batch = first.withInvocationContexts(mapOf("a" to first, "b" to second))
 
@@ -320,7 +321,7 @@ class ExecutorRegistryInputsTest {
             val delegate = object : Runtime2NodeLoaderContext by fixture.dispatcherContext {
                 override val fieldScope = fieldScope
             }
-            val first = Runtime2EngineExecutionContext(delegate, fixture.schemas, fixture.resolutionContext)
+            val first = Runtime2EngineExecutionContext(delegate, fixture.schemas, fixture.resolutionContext, fixture.selectionForestFactory)
 
             val batch = first.withInvocationContexts(mapOf("a" to first))
 
@@ -358,6 +359,7 @@ class ExecutorRegistryInputsTest {
                 object : ResolutionExecutionContext by fixture.resolutionContext {
                     override val producingResolvers = producers
                 },
+                selectionForestFactory = fixture.selectionForestFactory,
             ).findCaller(registry)
 
         val producers = sequence {
@@ -375,7 +377,7 @@ class ExecutorRegistryInputsTest {
     fun `node references carry canonical identity at creation and expose only their id`() =
         runTest {
             val fixture = Fixture(NODE_SCHEMA)
-            val context = Runtime2EngineExecutionContext(fixture.context, fixture.schemas, fixture.resolutionContext)
+            val context = Runtime2EngineExecutionContext(fixture.context, fixture.schemas, fixture.resolutionContext, fixture.selectionForestFactory)
             val userType = fixture.engineSchema.schema.getObjectType("User")
 
             val reference = context.createNodeReference("original-id", userType)
@@ -402,7 +404,7 @@ class ExecutorRegistryInputsTest {
             val fixture = Fixture(
                 "type Query { factory: Factory } type Factory { get(id: ID!, limit: Int = 3, ids: [ID!]): Product } type Product { name: String }",
             )
-            val context = Runtime2EngineExecutionContext(fixture.context, fixture.schemas, fixture.resolutionContext)
+            val context = Runtime2EngineExecutionContext(fixture.context, fixture.schemas, fixture.resolutionContext, fixture.selectionForestFactory)
             val type = fixture.engineSchema.schema.getObjectType("Product")
             val path = mutableListOf("factory", "get")
             val ids = mutableListOf("first")
@@ -432,7 +434,7 @@ class ExecutorRegistryInputsTest {
         val fixture = Fixture(
             "type Query { node(id: ID!): Node factory: Factory } interface Node { id: ID! } type Product implements Node { id: ID! } type Factory { get(id: ID!): Product list: [Product] }",
         )
-        val context = Runtime2EngineExecutionContext(fixture.context, fixture.schemas, fixture.resolutionContext)
+        val context = Runtime2EngineExecutionContext(fixture.context, fixture.schemas, fixture.resolutionContext, fixture.selectionForestFactory)
         val product = fixture.engineSchema.schema.getObjectType("Product")
         assertThrows<IllegalArgumentException> { context.createNodeReference("id", fixture.engineSchema.schema.queryType) }
         assertThrows<IllegalArgumentException> { context.createRootFieldReference(listOf("missing"), product, emptyMap()) }
@@ -501,7 +503,7 @@ class ExecutorRegistryInputsTest {
             )
             val inputs = listOf(
                 fixture.adapt(listOf(("Query" to "boxes") to executor)),
-                dispatcherRegistryInputs(fixture.engineSchema, fixture.schemas, dispatchers),
+                dispatcherRegistryInputs(fixture.engineSchema, fixture.schemas, dispatchers, fixture.selectionForestFactory),
             )
 
             inputs.forEach { adapted ->
@@ -535,7 +537,7 @@ class ExecutorRegistryInputsTest {
             )
             val inputs = listOf(
                 fixture.adapt(listOf(("Query" to "box") to executor)),
-                dispatcherRegistryInputs(fixture.engineSchema, fixture.schemas, dispatchers),
+                dispatcherRegistryInputs(fixture.engineSchema, fixture.schemas, dispatchers, fixture.selectionForestFactory),
             )
 
             inputs.forEach { adapted ->
@@ -594,6 +596,7 @@ class ExecutorRegistryInputsTest {
                     fullSchema = fixture.engineSchema,
                     schemas = fixture.schemas,
                     dispatcherRegistry = dispatcherRegistry,
+                    selectionForestFactory = fixture.selectionForestFactory,
                 )
 
             assertEquals(7, fixture.invoke(fixture.registry(inputs), "value"))
@@ -623,6 +626,7 @@ class ExecutorRegistryInputsTest {
                         additionalContextForResolver = tenantValue,
                     )
                 },
+                selectionForestFactory = fixture.selectionForestFactory,
             )
 
             val result = assertInstanceOf(EngineObjectData.Sync::class.java, fixture.invoke(fixture.registry(inputs), "item"))
@@ -658,6 +662,7 @@ class ExecutorRegistryInputsTest {
                     fullSchema = fixture.engineSchema,
                     schemas = fixture.schemas,
                     dispatcherRegistry = dispatcherRegistry,
+                    selectionForestFactory = fixture.selectionForestFactory,
                 )
 
             assertEquals(7, fixture.invoke(fixture.registry(inputs), "value"))
@@ -703,6 +708,7 @@ class ExecutorRegistryInputsTest {
                     fullSchema = fixture.engineSchema,
                     schemas = fixture.schemas,
                     dispatcherRegistry = dispatcherRegistry,
+                    selectionForestFactory = fixture.selectionForestFactory,
                 )
             val field = fixture.schemas.loweredSchema.requireObjectField("Query", "value")
             val type = fixture.schemas.loweredSchema.requireType("Item") as ViaductSchema.Object
@@ -760,6 +766,7 @@ class ExecutorRegistryInputsTest {
                             fieldCheckerDispatchers = mapOf(("Item" to "checked") to dispatcher),
                             typeCheckerDispatchers = emptyMap(),
                         ),
+                    selectionForestFactory = fixture.selectionForestFactory,
                 )
             val field = fixture.schemas.loweredSchema.requireObjectField("Item", "checked")
             val checker = inputs.fieldCheckers.getValue(field)
@@ -824,6 +831,7 @@ class ExecutorRegistryInputsTest {
                 fullSchema = fixture.engineSchema,
                 schemas = fixture.schemas,
                 dispatcherRegistry = dispatcherRegistry,
+                selectionForestFactory = fixture.selectionForestFactory,
             )
         val checked = fixture.schemas.loweredSchema.requireObjectField("Item", "checked")
         val templates = inputs.fieldCheckers.getValue(checked).fragmentTemplates.getValue("input")
@@ -866,7 +874,7 @@ class ExecutorRegistryInputsTest {
             typeCheckerDispatchers = emptyMap(),
         )
 
-        val inputs = dispatcherRegistryInputs(fixture.engineSchema, fixture.schemas, dispatchers)
+        val inputs = dispatcherRegistryInputs(fixture.engineSchema, fixture.schemas, dispatchers, fixture.selectionForestFactory)
         val checked = fixture.schemas.loweredSchema.requireObjectField("Item", "checked")
         val templates = inputs.fieldCheckers.getValue(checked).fragmentTemplates.getValue("input")
 
@@ -902,7 +910,7 @@ class ExecutorRegistryInputsTest {
                 typeCheckerDispatchers = emptyMap(),
             )
 
-            val inputs = dispatcherRegistryInputs(fixture.engineSchema, fixture.schemas, dispatchers)
+            val inputs = dispatcherRegistryInputs(fixture.engineSchema, fixture.schemas, dispatchers, fixture.selectionForestFactory)
             val checked = fixture.schemas.loweredSchema.requireObjectField("Item", "checked")
             val templates = inputs.fieldCheckers.getValue(checked).fragmentTemplates.getValue("input")
 
@@ -941,7 +949,7 @@ class ExecutorRegistryInputsTest {
             )
 
             val failure = assertThrows<IllegalArgumentException> {
-                dispatcherRegistryInputs(fixture.engineSchema, fixture.schemas, dispatchers)
+                dispatcherRegistryInputs(fixture.engineSchema, fixture.schemas, dispatchers, fixture.selectionForestFactory)
             }
 
             assertEquals("Checker input for Root/checked must not select @parent field Child/parent", failure.message, "root=$root")
@@ -1045,6 +1053,7 @@ class ExecutorRegistryInputsTest {
                         fullSchema = fixture.engineSchema,
                         schemas = fixture.schemas,
                         dispatcherRegistry = dispatcherRegistry,
+                        selectionForestFactory = fixture.selectionForestFactory,
                     ),
                     "{ item { checked(arg: 7) } }",
                 )
@@ -1134,6 +1143,7 @@ class ExecutorRegistryInputsTest {
                 schemas = fixture.schemas,
                 dispatcherRegistry = dispatchers,
                 canEvaluateCheckerConditionEarly = { it.executionCondition === chinaCondition },
+                selectionForestFactory = fixture.selectionForestFactory,
             )
             val registry = fixture.registry(inputs)
             assertEquals(0, chinaCalls)
@@ -1243,6 +1253,7 @@ class ExecutorRegistryInputsTest {
                         fullSchema = fixture.engineSchema,
                         schemas = fixture.schemas,
                         dispatcherRegistry = dispatcherRegistry,
+                        selectionForestFactory = fixture.selectionForestFactory,
                     ),
                     "{ value }",
                 )
@@ -1294,6 +1305,7 @@ class ExecutorRegistryInputsTest {
                     fullSchema = fixture.engineSchema,
                     schemas = fixture.schemas,
                     dispatcherRegistry = dispatcherRegistry,
+                    selectionForestFactory = fixture.selectionForestFactory,
                 )
             }
 
@@ -1333,6 +1345,7 @@ class ExecutorRegistryInputsTest {
                         fullSchema = fixture.engineSchema,
                         schemas = fixture.schemas,
                         dispatcherRegistry = dispatcherRegistry,
+                        selectionForestFactory = fixture.selectionForestFactory,
                     ),
                     "{ value }",
                 )
@@ -1388,6 +1401,7 @@ class ExecutorRegistryInputsTest {
                         fullSchema = fixture.engineSchema,
                         schemas = fixture.schemas,
                         dispatcherRegistry = dispatcherRegistry,
+                        selectionForestFactory = fixture.selectionForestFactory,
                     ),
                     "{ item { value } }",
                 )
@@ -1524,6 +1538,7 @@ class ExecutorRegistryInputsTest {
                 fieldCheckerDispatchers = mapOf(coordinate to CheckerDispatcherImpl(MockCheckerExecutor())),
                 typeCheckerDispatchers = mapOf("MutationNamespace" to CheckerDispatcherImpl(MockCheckerExecutor())),
             ),
+            selectionForestFactory = fixture.selectionForestFactory,
         )
 
         assertTrue(inputs.fieldResolvers.isEmpty())
@@ -1916,6 +1931,7 @@ class ExecutorRegistryInputsTest {
                         mapOf("value" to "provided"),
                     )
                 },
+                selectionForestFactory = fixture.selectionForestFactory,
             )
 
             val demand = fixture.schemas.selectionsFrom("fragment Demand on Item { value }").second
@@ -1950,6 +1966,7 @@ class ExecutorRegistryInputsTest {
                         mapOf("id" to "item-id", "value" to "provided"),
                     )
                 },
+                selectionForestFactory = fixture.selectionForestFactory,
             )
 
             val result = fixture.execute(inputs, "{ item { id value } }")
@@ -1972,6 +1989,7 @@ class ExecutorRegistryInputsTest {
                     emptyMap(),
                 ),
                 outputAdapter = ResolverOutputAdapter { _, _, _, _ -> null },
+                selectionForestFactory = fixture.selectionForestFactory,
             )
 
             assertEquals(null, fixture.invoke(fixture.registry(inputs), "value"))
@@ -2040,6 +2058,7 @@ class ExecutorRegistryInputsTest {
                     adaptedDemands += selections
                     value
                 },
+                selectionForestFactory = fixture.selectionForestFactory,
             )
 
             inputs.nodeResolvers.getValue(type)("id", demand, fixture.resolutionContext)
@@ -2071,6 +2090,7 @@ class ExecutorRegistryInputsTest {
                 schemas = fixture.schemas,
                 dispatcherRegistry = DispatcherRegistry.Impl(emptyMap(), emptyMap(), emptyMap(), emptyMap()),
                 selectionSetConverter = { _, _, _ -> fixture.context.engineSelectionSetFactory.engineSelectionSet("User", "__typename", emptyMap()) },
+                selectionForestFactory = fixture.selectionForestFactory,
             )
         }
     }
@@ -2102,6 +2122,7 @@ class ExecutorRegistryInputsTest {
                     nodeSelectionSetConverter = { _, _, _ ->
                         typenameSelections.withNodeDemand(graphql.language.SelectionSet.newSelectionSet().build(), emptyMap())
                     },
+                    selectionForestFactory = fixture.selectionForestFactory,
                 )
                 val node = inputs.nodeResolvers.getValue(userType)
                 for (value in listOf(null, error, reference)) {
@@ -2389,12 +2410,13 @@ class ExecutorRegistryInputsTest {
                     selectionConversions += SelectionConversion(SelectionConverter.SHARED_NODE, demand, type, context)
                     sharedNodeConverterReturns
                 },
+                selectionForestFactory = fixture.selectionForestFactory,
             )
             val result = if (invocation == DispatcherInvocation.FIELD) {
                 val query = schema.requireQueryTypeDef()
                 val field = schema.requireObjectField("Query", "item")
                 val root = engineObjectDataOf(query)
-                val resolver = inputs.fieldResolvers.getValue(field).assemble(field, query, emptyMap(), {})
+                val resolver = inputs.fieldResolvers.getValue(field).assemble(field, query, emptyMap(), fixture.selectionForestFactory, {})
                 resolver(root, root, Arguments.Resolved.of(field, emptyMap()), requestedDemand, fixture.resolutionContext)
             } else {
                 inputs.nodeResolvers.getValue(itemType)("item", requestedDemand, fixture.resolutionContext)
@@ -2404,6 +2426,7 @@ class ExecutorRegistryInputsTest {
     }
 
     private class Fixture(val sdl: String) {
+        val selectionForestFactory = SelectionForestFactory()
         val engineSchema = EngineSchema(UnExecutableSchemaGenerator.makeUnExecutableSchema(SchemaParser().parse(sdl)))
         val schemas = ViaductAndGJSchema.fromGraphQLSchema(engineSchema.schema)
         val context = ContextMocks(myFullSchema = engineSchema, myRequestContext = Any()).engineExecutionContextImpl
@@ -2454,6 +2477,7 @@ class ExecutorRegistryInputsTest {
                 nodeExecutors = nodes,
                 context = context,
                 includeDefaultQueryNodeResolvers = includeBuiltIns,
+                selectionForestFactory = selectionForestFactory,
             )
 
         fun dispatch(
@@ -2469,6 +2493,7 @@ class ExecutorRegistryInputsTest {
                     emptyMap(),
                     emptyMap(),
                 ),
+                selectionForestFactory = selectionForestFactory,
             )
 
         fun registry(inputs: ExecutorRegistryInputs): ResolverRegistry =
@@ -2479,6 +2504,7 @@ class ExecutorRegistryInputsTest {
                 fieldCheckers = inputs.fieldCheckers,
                 typeCheckers = inputs.typeCheckers,
                 variableProviders = inputs.variableProviders,
+                selectionForestFactory = selectionForestFactory,
             )
 
         suspend fun execute(

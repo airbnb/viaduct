@@ -250,8 +250,8 @@ class Engine2CoroutineContextTest : CoroutineContextContract() {
                 ) {
                     if (customFactory) {
                         withEngine2ResolverRegistryFactory(
-                            Engine2ResolverRegistryFactory { fullSchema, schemas, dispatchers, selectivity ->
-                                DispatcherResolverRegistryFactory.create(fullSchema, schemas, dispatchers, selectivity)
+                            Engine2ResolverRegistryFactory { fullSchema, schemas, dispatchers, selectivity, selectionForestFactory ->
+                                DispatcherResolverRegistryFactory.create(fullSchema, schemas, dispatchers, selectivity, selectionForestFactory)
                             }
                         )
                     }
@@ -285,8 +285,8 @@ class Engine2CoroutineContextTest : CoroutineContextContract() {
                 ) {
                     if (customFactory) {
                         withEngine2ResolverRegistryFactory(
-                            Engine2ResolverRegistryFactory { fullSchema, schemas, dispatchers, selectivity ->
-                                DispatcherResolverRegistryFactory.create(fullSchema, schemas, dispatchers, selectivity)
+                            Engine2ResolverRegistryFactory { fullSchema, schemas, dispatchers, selectivity, selectionForestFactory ->
+                                DispatcherResolverRegistryFactory.create(fullSchema, schemas, dispatchers, selectivity, selectionForestFactory)
                             }
                         )
                     }

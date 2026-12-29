@@ -24,6 +24,7 @@ import viaduct.engine.runtime2.model.Arguments
 import viaduct.engine.runtime2.model.ErrorEngineResult
 import viaduct.engine.runtime2.model.ObjectEngineResult
 import viaduct.engine.runtime2.model.RootFieldReferenceData
+import viaduct.engine.runtime2.model.SelectionForestFactory
 import viaduct.engine.runtime2.model.emptyFragmentOf
 import viaduct.engine.runtime2.model.engineObjectDataOf
 import viaduct.engine.runtime2.model.materializeCheckedValue
@@ -170,6 +171,7 @@ class EngineExecutionContextPropagationTest : ResolutionDispatcherResource {
                     context === optedIn
                 },
             ),
+            selectionForestFactory = SelectionForestFactory(),
         )
     }
 
@@ -223,6 +225,7 @@ class EngineExecutionContextPropagationTest : ResolutionDispatcherResource {
                     ),
                     variableProviders = emptyMap(),
                     fieldDependenciesEnabled = emptyMap(),
+                    selectionForestFactory = SelectionForestFactory(),
                 )
                 val world = Assumptions.of(schema, registry, usePrecomputedConstructionDemand = precomputed)
                 val demand = fixture.schemas.fragmentFrom("fragment F on Query { item { value } }").subselections
@@ -298,6 +301,7 @@ class EngineExecutionContextPropagationTest : ResolutionDispatcherResource {
                     context === modern
                 },
             ),
+            selectionForestFactory = SelectionForestFactory(),
         )
         val demand = fixture.schemas.fragmentFrom("fragment F on Query { item { value } }").subselections
         for (precomputed in listOf(false, true)) {
@@ -345,6 +349,7 @@ class EngineExecutionContextPropagationTest : ResolutionDispatcherResource {
                             enabled
                         }
                     ),
+                    selectionForestFactory = SelectionForestFactory(),
                 )
                 val shared = SharedOperationContext.create(Assumptions.of(schema, registry), engineExecutionContext = engineExecutionContextStub())
                 val operation = OperationContext.create(shared, this)
@@ -399,6 +404,7 @@ class EngineExecutionContextPropagationTest : ResolutionDispatcherResource {
                     context === modern
                 }
             ),
+            selectionForestFactory = SelectionForestFactory(),
         )
         val world = Assumptions.of(schema, registry)
         val program = registry.resolver(combined).declaredDependencies.objectParentDemand
@@ -456,6 +462,7 @@ class EngineExecutionContextPropagationTest : ResolutionDispatcherResource {
                     context === modern
                 }
             ),
+            selectionForestFactory = SelectionForestFactory(),
         )
         val world = Assumptions.of(schema, registry)
         val input = Demand.checked(fixture.schemas.fragmentFrom("fragment F on Query { first }").subselections)
@@ -506,6 +513,7 @@ class EngineExecutionContextPropagationTest : ResolutionDispatcherResource {
             ),
             variableProviders = emptyMap(),
             fieldDependenciesEnabled = mapOf(value to { it !== classic }),
+            selectionForestFactory = SelectionForestFactory(),
         )
         val declared = assertNotNull(registry.precomputedConstructionDemand(value, modern))
         val empty = assertNotNull(registry.precomputedConstructionDemand(value, classic))
@@ -600,6 +608,7 @@ class EngineExecutionContextPropagationTest : ResolutionDispatcherResource {
                     CheckerResult.Success
                 }
             ),
+            selectionForestFactory = SelectionForestFactory(),
         )
         val input = fixture.schemas.fragmentFrom("fragment F on Query { item { combined } }").subselections
         val cache = (registry as FixedSuccessorDemandCacheOwner).fixedSuccessorDemandCache
@@ -724,6 +733,7 @@ class EngineExecutionContextPropagationTest : ResolutionDispatcherResource {
                 ),
                 variableProviders = emptyMap(),
                 fieldDependenciesEnabled = mapOf(value to { context -> context == null || context === modernContext }),
+                selectionForestFactory = SelectionForestFactory(),
             )
             val input = fixture.schemas.fragmentFrom(if (parentInput) "fragment F on Query { item { child { value } } }" else "fragment F on Query { item { value } }").subselections
             val cache = (registry as FixedSuccessorDemandCacheOwner).fixedSuccessorDemandCache
@@ -800,6 +810,7 @@ class EngineExecutionContextPropagationTest : ResolutionDispatcherResource {
             ),
             variableProviders = emptyMap(),
             fieldDependenciesEnabled = mapOf(target to { context -> context !== classicContext }),
+            selectionForestFactory = SelectionForestFactory(),
         )
         val preparedResolver = registry.resolver(target)
         val selections = fixture.schemas.fragmentFrom("fragment F on Query { value }").subselections

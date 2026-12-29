@@ -12,7 +12,7 @@ import viaduct.engine.runtime2.model.registry.ResolutionExecutionContext
 import viaduct.engine.runtime2.model.registry.VariableDeclaration
 import viaduct.engine.runtime2.model.registry.VariablesProviderFunction
 import viaduct.engine.runtime2.model.registry.fromArgument
-import viaduct.engine.runtime2.model.usedVariables
+import viaduct.engine.runtime2.model.registry.usedVariables
 import viaduct.engine.runtime2.resolution.currentVariablesProviderResolutionContext
 import viaduct.engine.runtime2.schema.ParsedSpecFragment
 import viaduct.engine.runtime2.schema.ViaductAndGJSchema
@@ -37,7 +37,7 @@ internal fun FieldResolverExecutor.compileVariableDeclarations(
 ): ExecutorVariableDeclarations {
     val coordinate = "${field.containingDef.name}.${field.name}"
     val templates = listOfNotNull(objectFragment, queryFragment)
-        .flatMap { it.fragment.subselections.usedVariables() }.toSet()
+        .flatMap { it.fragment.materializeSelections.usedVariables() }.toSet()
         .groupBy { it.variableName }
     require(
         templates.values.all { variables ->

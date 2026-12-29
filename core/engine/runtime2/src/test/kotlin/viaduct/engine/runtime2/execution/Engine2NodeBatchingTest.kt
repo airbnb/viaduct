@@ -231,11 +231,12 @@ class Engine2NodeBatchingTest {
             override val isBatching = resolverSupportsBatching
             override val metadata = ResolverMetadata.forModern("Product", ResolverType.NODE).copy(isRemote = isRemote)
         }
-        val factory = Engine2ResolverRegistryFactory { fullSchema, schemas, dispatchers, selectivity ->
+        val factory = Engine2ResolverRegistryFactory { fullSchema, schemas, dispatchers, selectivity, selectionForestFactory ->
             val inputs = dispatcherRegistryInputs(
                 fullSchema,
                 schemas,
                 dispatchers,
+                selectionForestFactory,
                 selectivity,
                 selectionSetConverter = { demand, type, _ ->
                     if (type.name == "Product") onOrdinaryProductConversion()
@@ -253,6 +254,7 @@ class Engine2NodeBatchingTest {
                 fieldCheckers = inputs.fieldCheckers,
                 typeCheckers = inputs.typeCheckers,
                 variableProviders = inputs.variableProviders,
+                selectionForestFactory = selectionForestFactory,
             )
         }
 

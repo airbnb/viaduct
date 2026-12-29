@@ -13,6 +13,7 @@ import viaduct.engine.runtime2.model.ResolverOccurrenceId
 import viaduct.engine.runtime2.model.ResolverOutputData
 import viaduct.engine.runtime2.model.ResolverTarget
 import viaduct.engine.runtime2.model.SelectionForest
+import viaduct.engine.runtime2.model.SelectionForestFactory
 import viaduct.engine.runtime2.model.arg
 import viaduct.engine.runtime2.model.engineObjectDataOf
 import viaduct.engine.runtime2.model.instantiateVariables
@@ -103,6 +104,7 @@ class FieldResolverDependencies internal constructor(
     private val fragmentTemplates: ResolverFragmentTemplates,
     field: ViaductSchema.ObjectField,
     queryType: ViaductSchema.Object,
+    selectionForestFactory: SelectionForestFactory,
 ) {
     internal val objectParentDemand = ParentConstructionDemandTemplate()
     internal val queryParentDemand = ParentConstructionDemandTemplate()
@@ -114,10 +116,10 @@ class FieldResolverDependencies internal constructor(
         get() = fragmentTemplates.variablesProvider
 
     val objectFragment: ObjectSelectionForest =
-        fragmentTemplates.objectFragmentTemplate.constructionSelections().merge(field.containingDef)
+        selectionForestFactory.constructionSelections(fragmentTemplates.objectFragmentTemplate).merge(field.containingDef, selectionForestFactory)
 
     val queryFragment: ObjectSelectionForest =
-        fragmentTemplates.queryFragmentTemplate.constructionSelections().merge(queryType)
+        selectionForestFactory.constructionSelections(fragmentTemplates.queryFragmentTemplate).merge(queryType, selectionForestFactory)
 
     private val objectFragmentVariableTemplates = fragmentTemplates.objectFragmentTemplate.usedVariables()
     private val queryFragmentVariableTemplates = fragmentTemplates.queryFragmentTemplate.usedVariables()
@@ -251,17 +253,23 @@ class FieldValueResolver private constructor(
     val target: ResolverTarget.FieldValueResolverTarget,
     private val fragmentTemplates: ResolverFragmentTemplates,
     private val queryType: ViaductSchema.Object,
+    private val selectionForestFactory: SelectionForestFactory,
     private val function: SelectiveFieldResolverFunction,
     private val useDeclaredDependencies: ((EngineExecutionContext?) -> Boolean)? = null,
 ) {
     val field: ViaductSchema.ObjectField get() = target.field
 
     /** Full bootstrap requirements; execution selects its inputs with [dependenciesFor]. */
-    val declaredDependencies = FieldResolverDependencies(fragmentTemplates, field, queryType)
+    val declaredDependencies = FieldResolverDependencies(fragmentTemplates, field, queryType, selectionForestFactory)
     private val emptyDependencies = if (useDeclaredDependencies != null &&
         (!declaredDependencies.objectFragment.isEmpty() || !declaredDependencies.queryFragment.isEmpty() || declaredDependencies.variables.isNotEmpty())
     ) {
-        FieldResolverDependencies(ResolverFragmentTemplates(materializeSelectionForestOf(), materializeSelectionForestOf()), field, queryType)
+        FieldResolverDependencies(
+            ResolverFragmentTemplates(materializeSelectionForestOf(), materializeSelectionForestOf()),
+            field,
+            queryType,
+            selectionForestFactory,
+        )
     } else {
         null
     }
@@ -271,7 +279,7 @@ class FieldValueResolver private constructor(
         if (emptyDependencies != null && useDeclaredDependencies?.invoke(context) == false) emptyDependencies else declaredDependencies
 
     internal fun withDependenciesEnabled(predicate: ((EngineExecutionContext?) -> Boolean)?): FieldValueResolver =
-        if (predicate == null) this else FieldValueResolver(target, fragmentTemplates, queryType, function, predicate)
+        if (predicate == null) this else FieldValueResolver(target, fragmentTemplates, queryType, selectionForestFactory, function, predicate)
 
     /** Applies this field resolver to the supplied output demand. */
     internal suspend operator fun invoke(
@@ -323,6 +331,7 @@ class FieldValueResolver private constructor(
             field: ViaductSchema.ObjectField,
             fragmentTemplates: ResolverFragmentTemplates,
             queryType: ViaductSchema.Object,
+            selectionForestFactory: SelectionForestFactory,
             function: NonselectiveFieldResolverFunction,
         ): FieldValueResolver {
             val target = ResolverTarget.FieldValueResolverTarget(field)
@@ -335,6 +344,7 @@ class FieldValueResolver private constructor(
                 target = target,
                 fragmentTemplates = fragmentTemplates,
                 queryType = queryType,
+                selectionForestFactory = selectionForestFactory,
                 function = { input, queryValue, arguments, _, additionalContextForResolver, executionContext ->
                     function(input, queryValue, arguments, additionalContextForResolver, executionContext)
                 },
@@ -350,6 +360,7 @@ class FieldValueResolver private constructor(
             field: ViaductSchema.ObjectField,
             fragmentTemplates: ResolverFragmentTemplates,
             queryType: ViaductSchema.Object,
+            selectionForestFactory: SelectionForestFactory,
             function: SelectiveFieldResolverFunction,
         ): FieldValueResolver {
             val target = ResolverTarget.FieldValueResolverTarget(field)
@@ -362,6 +373,7 @@ class FieldValueResolver private constructor(
                 target = target,
                 fragmentTemplates = fragmentTemplates,
                 queryType = queryType,
+                selectionForestFactory = selectionForestFactory,
                 function = function,
             )
         }
@@ -376,6 +388,7 @@ class FieldValueResolver private constructor(
             field: ViaductSchema.ObjectField,
             fragmentTemplates: ResolverFragmentTemplates,
             queryType: ViaductSchema.Object,
+            selectionForestFactory: SelectionForestFactory,
             function: SelectiveFieldResolverFunction,
         ): FieldValueResolver {
             val target = ResolverTarget.FieldValueResolverTarget(field)
@@ -388,6 +401,7 @@ class FieldValueResolver private constructor(
                 target = target,
                 fragmentTemplates = fragmentTemplates,
                 queryType = queryType,
+                selectionForestFactory = selectionForestFactory,
                 function = function,
             )
         }

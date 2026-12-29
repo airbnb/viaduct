@@ -15,6 +15,7 @@ import viaduct.engine.api.CheckerResult
 import viaduct.engine.api.CheckerResultContext
 import viaduct.engine.runtime2.model.OperationSelections
 import viaduct.engine.runtime2.model.RootFieldReferenceData
+import viaduct.engine.runtime2.model.SelectionForestFactory
 import viaduct.engine.runtime2.model.emptyFragmentOf
 import viaduct.engine.runtime2.model.engineObjectDataOf
 import viaduct.engine.runtime2.model.registry.ExecutionScope
@@ -278,7 +279,10 @@ class ExecutionScopeTest : ResolutionDispatcherResource {
                     schema.requireObjectField("Query", "mutate") to fieldResolverOf(query) { _, _, context ->
                         invocations["mutate"] = context
                         val selections = schemas.fragmentFrom("fragment Nested on Mutation { write }").materializeSelections
-                        context.resolveMutationSelectionSet(selections, selections.mutationSelections(schema, requireNotNull(schema.mutationTypeDef)))
+                        context.resolveMutationSelectionSet(
+                            selections,
+                            selections.mutationSelections(schema, requireNotNull(schema.mutationTypeDef), SelectionForestFactory()),
+                        )
                         1
                     },
                     schema.requireObjectField("Mutation", "write") to fieldResolverOf(schema.emptyFragmentOf("Mutation")) { _, _, context ->

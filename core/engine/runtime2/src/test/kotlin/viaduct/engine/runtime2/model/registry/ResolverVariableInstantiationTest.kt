@@ -9,6 +9,7 @@ import viaduct.engine.runtime2.model.InclusionCondition
 import viaduct.engine.runtime2.model.MaterializeSelection
 import viaduct.engine.runtime2.model.ObjectEngineResult
 import viaduct.engine.runtime2.model.ResolverOccurrenceId
+import viaduct.engine.runtime2.model.SelectionForestFactory
 import viaduct.engine.runtime2.model.fieldExpressions
 import viaduct.engine.runtime2.model.instantiatedVariables
 import viaduct.engine.runtime2.model.merge
@@ -77,6 +78,7 @@ class ResolverVariableInstantiationTest {
             ResolverFragmentTemplates(input("Item"), input("Query"), mapOf(variable to VariableDefinition.FromArgument.of(field.requireArg("flag")))),
             schemas.loweredSchema.requireQueryTypeDef(),
             function = { _, _, _, _, _ -> null },
+            selectionForestFactory = SelectionForestFactory(),
         )
         val occurrence = ResolverOccurrenceId.at(schemas.loweredSchema.testRoot(), listOf(ObjectEngineResult.GroundKey.of(field, mapOf("flag" to false))))
         val fragments = resolver.declaredDependencies.instantiateFragments(occurrence)

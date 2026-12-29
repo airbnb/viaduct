@@ -31,6 +31,7 @@ import viaduct.engine.runtime2.model.EngineErrorDataReadException
 import viaduct.engine.runtime2.model.ResolverOutputData
 import viaduct.engine.runtime2.model.RootFieldReferenceData
 import viaduct.engine.runtime2.model.Runtime2EngineObjectData
+import viaduct.engine.runtime2.model.SelectionForestFactory
 import viaduct.engine.runtime2.model.registry.CheckerInput
 import viaduct.engine.runtime2.model.registry.FieldCheckerFunction
 import viaduct.engine.runtime2.model.registry.NodeResolverFunction
@@ -324,13 +325,14 @@ private suspend fun executeSelections(
     val fragment = schemas.specFragmentFromDocument(
         document = Parser.parse(source),
         variableBindings = variableBindings,
+        selectionForestFactory = SelectionForestFactory(),
     ).fragment
     require(fragment.nominalType == root) {
         "Cannot execute selections with type ${fragment.nominalType.name} on schema root type ${root.name}"
     }
     val forest = fragment.materializeSelections
     return if (mutation) {
-        executionContext.resolveMutationSelectionSet(forest, forest.mutationSelections(schemas.loweredSchema, root))
+        executionContext.resolveMutationSelectionSet(forest, forest.mutationSelections(schemas.loweredSchema, root, selectionForestFactory = SelectionForestFactory()))
     } else {
         executionContext.resolveSelectionSet(forest)
     }

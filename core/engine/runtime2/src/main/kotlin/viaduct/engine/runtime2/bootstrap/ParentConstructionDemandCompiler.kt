@@ -26,14 +26,14 @@ internal class ParentConstructionDemandCompiler(private val world: Assumptions) 
     ) {
         resolvers.forEach { resolver ->
             resolver.dependencyAlternatives.forEach { inputs ->
-                prepare(inputs.objectParentDemand, inputs.objectFragment.withoutInclusionConditions(), checked = true)
-                prepare(inputs.queryParentDemand, inputs.queryFragment.withoutInclusionConditions(), checked = true)
+                prepare(inputs.objectParentDemand, inputs.objectFragment.withoutInclusionConditions(selectionForestFactory = world.selectionForestFactory), checked = true)
+                prepare(inputs.queryParentDemand, inputs.queryFragment.withoutInclusionConditions(selectionForestFactory = world.selectionForestFactory), checked = true)
             }
         }
         checkers.forEach { checker ->
             val parents = world.resolverRegistry.checkerParentDemand(checker)
-            prepare(parents.objectParentDemand, checker.objectFragment.withoutInclusionConditions(), checked = false)
-            prepare(parents.queryParentDemand, checker.queryFragment.withoutInclusionConditions(), checked = false)
+            prepare(parents.objectParentDemand, checker.objectFragment.withoutInclusionConditions(selectionForestFactory = world.selectionForestFactory), checked = false)
+            prepare(parents.queryParentDemand, checker.queryFragment.withoutInclusionConditions(selectionForestFactory = world.selectionForestFactory), checked = false)
             checker.constructionDemandTemplate.let { template ->
                 prepare(parents.staticObjectParentDemand, template.staticObjectDemand, checked = false)
                 prepare(parents.dynamicObjectParentDemand, template.dynamicObjectDemand, checked = false)
@@ -67,7 +67,12 @@ internal class ParentConstructionDemandCompiler(private val world: Assumptions) 
 
     fun finish(): Map<ViaductSchema.Object, Map<String, ParentSelectionDemand>> {
         val complete = mutableSetOf<ParentConstructionDemandTemplate>()
-        val application = ParentDemandApplication(world, engineExecutionContext = null, useExecutionSelection = false)
+        val application = ParentDemandApplication(
+            world,
+            engineExecutionContext = null,
+            useExecutionSelection = false,
+            selectionForestFactory = world.selectionForestFactory,
+        )
         do {
             var changed = false
             programs.forEach { program ->
@@ -133,7 +138,7 @@ private fun prepareSelection(
     compile: (SelectionForest, Boolean) -> ParentConstructionDemandTemplate,
 ): PreparedParentSelection {
     val key = selection.objectKey(type)
-    val concrete = Selection.of(key, setOf(type), selection.subselections, selection.inclusionCondition)
+    val concrete = world.selectionForestFactory.selectionOf(key, setOf(type), selection.subselections, selection.inclusionCondition)
     val parentProducer = (key as? ObjectEngineResult.ParentKey)?.let { world.parentFieldRelations.getValue(it.field) }
     val registry = world.resolverRegistry
     return PreparedParentSelection(

@@ -1,5 +1,6 @@
 package viaduct.engine.runtime2.model.registry
 
+import viaduct.engine.runtime2.model.SelectionForestFactory
 import viaduct.engine.runtime2.model.interfaceParentFields
 import viaduct.engine.runtime2.model.parentFieldRelations
 import viaduct.graphql.schema.ViaductSchema
@@ -14,6 +15,10 @@ import viaduct.graphql.schema.ViaductSchema
 sealed interface Assumptions {
     val schema: ViaductSchema
     val resolverRegistry: ResolverRegistry
+
+    /** This world's shared selection factory, owned by [resolverRegistry] so that the two cannot differ. */
+    val selectionForestFactory: SelectionForestFactory
+        get() = resolverRegistry.selectionForestFactory
 
     /** The validated parent-field-to-producer-field relation for [schema]. */
     val parentFieldRelations: Map<ViaductSchema.ObjectField, ViaductSchema.ObjectField>

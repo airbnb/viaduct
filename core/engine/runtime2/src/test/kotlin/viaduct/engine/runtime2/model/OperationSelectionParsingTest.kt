@@ -99,6 +99,7 @@ class OperationSelectionParsingTest {
                 schema = schema,
                 variableBindings = emptyMap(),
                 preserveSourceResponseKeys = true,
+                selectionForestFactory = SelectionForestFactory(),
             )
         val operation =
             Parser.parse("query(${'$'}term: String!) { result: search(term: ${'$'}term) __typename }")

@@ -137,16 +137,80 @@ fun selectionForestOf(selection: Selection): SelectionForest = SingletonSelectio
 /** Constructs a [SelectionForest] from these occurrences. */
 fun Iterable<Selection>.toSelectionForest(): SelectionForest = ordinarySelectionForest(toList())
 
-internal fun SelectionForest.mapSelections(transform: (Selection) -> Selection): SelectionForest = mapNotNullSelections(transform)
+internal fun SelectionForest.mapSelections(
+    selectionForestFactory: SelectionForestFactory? = null,
+    transform: (Selection) -> Selection,
+): SelectionForest = mapNotNullSelections(selectionForestFactory, transform)
 
-internal fun SelectionForest.mapNotNullSelections(transform: (Selection) -> Selection?): SelectionForest =
+internal fun SelectionForest.mapNotNullSelections(
+    selectionForestFactory: SelectionForestFactory? = null,
+    transform: (Selection) -> Selection?,
+): SelectionForest =
     when (this) {
         is EmptySelectionForest -> this
-        is SingletonSelectionForest -> transform(selection)?.let(::SingletonSelectionForest) ?: EmptySelectionForest
-        else -> ordinarySelectionForest(buildList(size) { this@mapNotNullSelections.forEach { selection -> transform(selection)?.let(::add) } })
+        is SingletonSelectionForest -> transform(selection)?.let { selectionForestFactory.adopt(listOf(it)) } ?: EmptySelectionForest
+        else -> selectionForestFactory.adopt(buildList(size) { this@mapNotNullSelections.forEach { selection -> transform(selection)?.let(::add) } })
     }
 
-private fun ordinarySelectionForest(selections: List<Selection>): SelectionForest =
+/** Creates a selection with the world's factory during preparation, or independently during execution. */
+internal fun SelectionForestFactory?.select(
+    key: ObjectEngineResult.Key,
+    possibleTypes: Set<ViaductSchema.Object>,
+    subselections: SelectionForest,
+    inclusionCondition: InclusionCondition = InclusionCondition.Always,
+): Selection =
+    if (this == null) {
+        Selection.of(key, possibleTypes, subselections, inclusionCondition)
+    } else {
+        selectionOf(key, possibleTypes, subselections, inclusionCondition)
+    }
+
+/** Creates an object selection with the world's factory during preparation, or independently during execution. */
+internal fun SelectionForestFactory?.select(
+    key: ObjectEngineResult.ObjectKey,
+    possibleTypes: Set<ViaductSchema.Object>,
+    subselections: SelectionForest,
+    inclusionCondition: InclusionCondition = InclusionCondition.Always,
+): ObjectSelection =
+    if (this == null) {
+        ObjectSelection.of(key, possibleTypes, subselections, inclusionCondition)
+    } else {
+        selectionOf(key, possibleTypes, subselections, inclusionCondition)
+    }
+
+/** Creates a forest from an owned list with the world's factory during preparation, or independently during execution. */
+internal fun SelectionForestFactory?.adopt(selections: List<Selection>): SelectionForest = if (this == null) ordinarySelectionForest(selections) else adoptSelections(selections)
+
+private fun SelectionForestFactory?.adoptMerged(
+    type: ViaductSchema.Object,
+    selectionsByKey: Map<ObjectEngineResult.ObjectKey, ObjectSelection>,
+): ObjectSelectionForest = if (this == null) mergedSelectionForest(type, selectionsByKey) else adoptMergedSelections(type, selectionsByKey)
+
+internal fun mergedSelectionForest(
+    type: ViaductSchema.Object,
+    selectionsByKey: Map<ObjectEngineResult.ObjectKey, ObjectSelection>,
+): ObjectSelectionForest = ObjectSelectionForestImpl(type, selectionsByKey)
+
+internal fun concatenatedSelectionForest(
+    left: SelectionForest,
+    right: SelectionForest,
+): SelectionForest = ConcatenatedSelectionForest(left, right)
+
+/** Implements [SelectionForest.plus], using the world's factory when preparation supplies one. */
+internal fun SelectionForest.concatenatedWith(
+    other: SelectionForest,
+    selectionForestFactory: SelectionForestFactory?,
+): SelectionForest {
+    if (other.isEmpty()) return this
+    if (isEmpty()) return other
+    // Forests are unordered; keep an added leaf on the left for chain traversal.
+    val addsLeaf = this is ConcatenatedSelectionForest && other !is ConcatenatedSelectionForest
+    val left = if (addsLeaf) other else this
+    val right = if (addsLeaf) this else other
+    return selectionForestFactory?.concatenate(left, right) ?: ConcatenatedSelectionForest(left, right)
+}
+
+internal fun ordinarySelectionForest(selections: List<Selection>): SelectionForest =
     when (selections.size) {
         0 -> EmptySelectionForest
         1 -> SingletonSelectionForest(selections[0])
@@ -154,8 +218,13 @@ private fun ordinarySelectionForest(selections: List<Selection>): SelectionFores
     }
 
 /** Maps each input to a forest and concatenates the results without comparing selections. */
-fun <T : Any> Iterable<T>.flatMapToSelectionForest(transform: (T) -> SelectionForest): SelectionForest =
-    ordinarySelectionForest(
+fun <T : Any> Iterable<T>.flatMapToSelectionForest(transform: (T) -> SelectionForest): SelectionForest = flatMapToSelectionForest(selectionForestFactory = null, transform)
+
+internal fun <T : Any> Iterable<T>.flatMapToSelectionForest(
+    selectionForestFactory: SelectionForestFactory?,
+    transform: (T) -> SelectionForest,
+): SelectionForest =
+    selectionForestFactory.adopt(
         buildList((this as? Collection<*>)?.size ?: 0) {
             this@flatMapToSelectionForest.forEach { element ->
                 val forest = transform(element)
@@ -165,9 +234,11 @@ fun <T : Any> Iterable<T>.flatMapToSelectionForest(transform: (T) -> SelectionFo
     )
 
 /** Concatenates these forests without comparing their selection occurrences. */
-fun Iterable<SelectionForest>.concatenateSelectionForests(): SelectionForest {
+fun Iterable<SelectionForest>.concatenateSelectionForests(): SelectionForest = concatenateSelectionForests(selectionForestFactory = null)
+
+internal fun Iterable<SelectionForest>.concatenateSelectionForests(selectionForestFactory: SelectionForestFactory?): SelectionForest {
     if (this is Collection<SelectionForest> && size == 1) return first()
-    return flatMapToSelectionForest { forest -> forest }
+    return flatMapToSelectionForest(selectionForestFactory) { forest -> forest }
 }
 
 /**
@@ -184,22 +255,40 @@ fun Iterable<SelectionForest>.concatenateSelectionForests(): SelectionForest {
  */
 fun SelectionForest.merge(type: ViaductSchema.Object): ObjectSelectionForest {
     (this as? CachedSelectionForest)?.merged?.let { if (it.type == type) return it }
-    return mergeUncached(type).also { (this as? CachedSelectionForest)?.merged = it }
+    return mergeUncached(type, selectionForestFactory = null).also { (this as? CachedSelectionForest)?.merged = it }
 }
 
-private fun SelectionForest.mergeUncached(type: ViaductSchema.Object): ObjectSelectionForest {
-    if (isEmpty()) return ObjectSelectionForestImpl(type, emptyMap())
+/**
+ * Applies [merge] during preparation, creating every resulting selection and forest with
+ * [selectionForestFactory].
+ *
+ * This always computes the merge because a result retained by [merge] may not come from
+ * [selectionForestFactory].
+ */
+fun SelectionForest.merge(
+    type: ViaductSchema.Object,
+    selectionForestFactory: SelectionForestFactory,
+): ObjectSelectionForest = mergeUncached(type, selectionForestFactory)
+
+private fun SelectionForest.mergeUncached(
+    type: ViaductSchema.Object,
+    selectionForestFactory: SelectionForestFactory?,
+): ObjectSelectionForest {
+    if (isEmpty()) return selectionForestFactory.adoptMerged(type, emptyMap())
     if (size == 1) {
         val occurrence = single()
-        if (type !in occurrence.possibleTypes) return ObjectSelectionForestImpl(type, emptyMap())
+        if (type !in occurrence.possibleTypes) return selectionForestFactory.adoptMerged(type, emptyMap())
         val key = occurrence.objectKey(type)
-        val selection = normalizedSingletonSelection(key, setOf(type), occurrence)
-        return ObjectSelectionForestImpl(type, mapOf(key to selection), listOf(selection))
+        val selection = normalizedSingletonSelection(key, setOf(type), occurrence, selectionForestFactory)
+        return selectionForestFactory.adoptMerged(type, mapOf(key to selection))
     }
-    return mergeSlowPath(type)
+    return mergeSlowPath(type, selectionForestFactory)
 }
 
-private fun SelectionForest.mergeSlowPath(type: ViaductSchema.Object): ObjectSelectionForest {
+private fun SelectionForest.mergeSlowPath(
+    type: ViaductSchema.Object,
+    selectionForestFactory: SelectionForestFactory?,
+): ObjectSelectionForest {
     val possibleTypes = setOf(type)
     val selectionsByKey =
         LinkedHashMap<ObjectEngineResult.ObjectKey, Any?>(size).apply {
@@ -214,7 +303,7 @@ private fun SelectionForest.mergeSlowPath(type: ViaductSchema.Object): ObjectSel
                         ) {
                             put(key, selection)
                         } else {
-                            put(key, ObjectSelectionBuilder(key, possibleTypes, selection, guardChildren = true))
+                            put(key, ObjectSelectionBuilder(key, possibleTypes, selection, guardChildren = true, selectionForestFactory))
                         }
                     } else {
                         val builder =
@@ -222,7 +311,7 @@ private fun SelectionForest.mergeSlowPath(type: ViaductSchema.Object): ObjectSel
                                 previous
                             } else {
                                 val previousSelection = previous as ObjectSelection
-                                ObjectSelectionBuilder(previousSelection.key, possibleTypes, previousSelection, guardChildren = false).also { put(key, it) }
+                                ObjectSelectionBuilder(previousSelection.key, possibleTypes, previousSelection, guardChildren = false, selectionForestFactory).also { put(key, it) }
                             }
                         builder.add(selection)
                     }
@@ -237,11 +326,16 @@ private fun SelectionForest.mergeSlowPath(type: ViaductSchema.Object): ObjectSel
         }
     @Suppress("UNCHECKED_CAST")
     val builtSelections = selectionsByKey as Map<ObjectEngineResult.ObjectKey, ObjectSelection>
-    return ObjectSelectionForestImpl(type, builtSelections)
+    return selectionForestFactory.adoptMerged(type, builtSelections)
 }
 
 /** Merges already-specialized forests by exact object key without repeating type selection. */
-fun Iterable<ObjectSelectionForest>.flatMerge(type: ViaductSchema.Object): ObjectSelectionForest {
+fun Iterable<ObjectSelectionForest>.flatMerge(type: ViaductSchema.Object): ObjectSelectionForest = flatMerge(type, selectionForestFactory = null)
+
+internal fun Iterable<ObjectSelectionForest>.flatMerge(
+    type: ViaductSchema.Object,
+    selectionForestFactory: SelectionForestFactory?,
+): ObjectSelectionForest {
     val possibleTypes = setOf(type)
     val selectionsByKey = linkedMapOf<ObjectEngineResult.ObjectKey, Any?>()
     forEach { forest ->
@@ -249,14 +343,14 @@ fun Iterable<ObjectSelectionForest>.flatMerge(type: ViaductSchema.Object): Objec
         forest.byKey().forEach { (key, selection) ->
             val previous = selectionsByKey[key]
             if (previous == null) {
-                selectionsByKey[key] = normalizedSingletonSelection(key, possibleTypes, selection)
+                selectionsByKey[key] = normalizedSingletonSelection(key, possibleTypes, selection, selectionForestFactory)
             } else {
                 val builder =
                     if (previous is ObjectSelectionBuilder) {
                         previous
                     } else {
                         val previousSelection = previous as ObjectSelection
-                        ObjectSelectionBuilder(previousSelection.key, possibleTypes, previousSelection, guardChildren = false)
+                        ObjectSelectionBuilder(previousSelection.key, possibleTypes, previousSelection, guardChildren = false, selectionForestFactory)
                             .also { selectionsByKey[key] = it }
                     }
                 builder.add(selection)
@@ -269,13 +363,14 @@ fun Iterable<ObjectSelectionForest>.flatMerge(type: ViaductSchema.Object): Objec
     }
     @Suppress("UNCHECKED_CAST")
     val builtSelections = selectionsByKey as Map<ObjectEngineResult.ObjectKey, ObjectSelection>
-    return ObjectSelectionForestImpl(type, builtSelections)
+    return selectionForestFactory.adoptMerged(type, builtSelections)
 }
 
 private fun normalizedSingletonSelection(
     key: ObjectEngineResult.ObjectKey,
     possibleTypes: Set<ViaductSchema.Object>,
     occurrence: Selection,
+    selectionForestFactory: SelectionForestFactory?,
 ): ObjectSelection =
     if (
         occurrence is ObjectSelection &&
@@ -283,11 +378,11 @@ private fun normalizedSingletonSelection(
     ) {
         occurrence
     } else {
-        ObjectSelectionImpl(
+        selectionForestFactory.select(
             key = key,
             possibleTypes = possibleTypes,
             inclusionCondition = occurrence.inclusionCondition,
-            subselections = occurrence.subselections.guardedBy(occurrence.inclusionCondition),
+            subselections = occurrence.subselections.guardedBy(occurrence.inclusionCondition, selectionForestFactory),
         )
     }
 
@@ -296,6 +391,7 @@ private class ObjectSelectionBuilder(
     private val possibleTypes: Set<ViaductSchema.Object>,
     first: Selection,
     guardChildren: Boolean,
+    private val selectionForestFactory: SelectionForestFactory?,
 ) {
     private var inclusionCondition: InclusionCondition = first.inclusionCondition
 
@@ -310,7 +406,13 @@ private class ObjectSelectionBuilder(
         appendChildren(selection, guardChildren = true)
     }
 
-    fun build(): ObjectSelectionImpl = ObjectSelectionImpl(key, possibleTypes, inclusionCondition, children?.let(::ordinarySelectionForest) ?: EmptySelectionForest)
+    fun build(): ObjectSelection =
+        selectionForestFactory.select(
+            key = key,
+            possibleTypes = possibleTypes,
+            inclusionCondition = inclusionCondition,
+            subselections = children?.let { selectionForestFactory.adopt(it) } ?: EmptySelectionForest,
+        )
 
     private fun appendChildren(
         selection: Selection,
@@ -324,7 +426,7 @@ private class ObjectSelectionBuilder(
         } else {
             selection.subselections.forEach { child ->
                 target.add(
-                    Selection.of(
+                    selectionForestFactory.select(
                         key = child.key,
                         possibleTypes = child.possibleTypes,
                         subselections = child.subselections,
@@ -568,12 +670,17 @@ private class ObjectSelectionImpl(
 ) : ObjectSelection
 
 /** Conjunctively guards each occurrence while retaining a compact condition graph. */
-fun SelectionForest.guardedBy(condition: InclusionCondition): SelectionForest =
+fun SelectionForest.guardedBy(condition: InclusionCondition): SelectionForest = guardedBy(condition, selectionForestFactory = null)
+
+internal fun SelectionForest.guardedBy(
+    condition: InclusionCondition,
+    selectionForestFactory: SelectionForestFactory?,
+): SelectionForest =
     if (condition === InclusionCondition.Always || isEmpty()) {
         this
     } else {
-        mapSelections { selection ->
-            Selection.of(
+        mapSelections(selectionForestFactory) { selection ->
+            selectionForestFactory.select(
                 key = selection.key,
                 possibleTypes = selection.possibleTypes,
                 subselections = selection.subselections,
@@ -597,7 +704,7 @@ private object EmptySelectionForest : SelectionForest {
 
     override fun single(): Selection = throw NoSuchElementException("List is empty.")
 
-    override fun plus(other: SelectionForest): SelectionForest = if (other.isEmpty()) this else other
+    override fun plus(other: SelectionForest): SelectionForest = concatenatedWith(other, selectionForestFactory = null)
 }
 
 internal fun SelectionForest.containsVariables(): Boolean {
@@ -656,7 +763,7 @@ private class SingletonSelectionForest(
 
     override fun single(): Selection = selection
 
-    override fun plus(other: SelectionForest): SelectionForest = if (other.isEmpty()) this else ConcatenatedSelectionForest(this, other)
+    override fun plus(other: SelectionForest): SelectionForest = concatenatedWith(other, selectionForestFactory = null)
 }
 
 private abstract class AbstractSelectionForest(
@@ -687,11 +794,7 @@ private abstract class AbstractSelectionForest(
 
     override fun single(): Selection = occurrences.single()
 
-    override fun plus(other: SelectionForest): SelectionForest {
-        if (other.isEmpty()) return this
-        if (isEmpty()) return other
-        return ConcatenatedSelectionForest(this, other)
-    }
+    override fun plus(other: SelectionForest): SelectionForest = concatenatedWith(other, selectionForestFactory = null)
 }
 
 private class ConcatenatedSelectionForest(
@@ -737,15 +840,7 @@ private class ConcatenatedSelectionForest(
         return requireNotNull(result)
     }
 
-    override fun plus(other: SelectionForest): SelectionForest {
-        if (other.isEmpty()) return this
-        // Forests are unordered; keep an added leaf on the left for chain traversal.
-        return if (other is ConcatenatedSelectionForest) {
-            ConcatenatedSelectionForest(this, other)
-        } else {
-            ConcatenatedSelectionForest(other, this)
-        }
-    }
+    override fun plus(other: SelectionForest): SelectionForest = concatenatedWith(other, selectionForestFactory = null)
 }
 
 private fun SelectionForest.flatMapSelections(transform: (Selection) -> SelectionForest): SelectionForest =

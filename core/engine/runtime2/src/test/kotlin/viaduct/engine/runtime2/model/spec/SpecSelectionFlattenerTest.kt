@@ -2,11 +2,13 @@ package viaduct.engine.runtime2.model.spec
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotSame
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import viaduct.engine.runtime2.model.EngineInputObjectData
 import viaduct.engine.runtime2.model.InclusionCondition
 import viaduct.engine.runtime2.model.SelectionForest
+import viaduct.engine.runtime2.model.SelectionForestFactory
 import viaduct.engine.runtime2.model.fieldExpressions
 import viaduct.engine.runtime2.model.requireField
 import viaduct.engine.runtime2.model.requireQueryTypeDef
@@ -32,7 +34,10 @@ class SpecSelectionFlattenerTest {
         assertEquals("animal", included.responseKey)
         assertEquals("animal", excluded.responseKey)
         assertSame(included.subselections, excluded.subselections)
-        assertSame(included.subselections.constructionSelections(), excluded.subselections.constructionSelections())
+        val selectionForestFactory = SelectionForestFactory()
+        val constructionView = selectionForestFactory.constructionSelections(included.subselections)
+        assertSame(constructionView, selectionForestFactory.constructionSelections(excluded.subselections))
+        assertNotSame(constructionView, SelectionForestFactory().constructionSelections(included.subselections))
         assertSame(InclusionCondition.Always, included.subselections.single().inclusionCondition)
         assertEquals(setOf(fixture.dog, fixture.cat), included.subselections.single().possibleTypes)
     }
@@ -244,7 +249,7 @@ class SpecSelectionFlattenerTest {
         fun flatten(
             typeInScope: ViaductSchema.CompositeTypeDef,
             selectionSet: List<SpecSelection>,
-        ): SelectionForest = flattenSpecSelections(schema, typeInScope, selectionSet)
+        ): SelectionForest = flattenSpecSelections(schema, typeInScope, selectionSet, SelectionForestFactory())
     }
 
     private companion object {

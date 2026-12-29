@@ -7,6 +7,7 @@ import graphql.parser.Parser
 import viaduct.engine.runtime2.model.EngineInputData
 import viaduct.engine.runtime2.model.Fragment
 import viaduct.engine.runtime2.model.ResolverTarget
+import viaduct.engine.runtime2.model.SelectionForestFactory
 import viaduct.engine.runtime2.model.emptyFragmentOf
 import viaduct.engine.runtime2.model.registry.Assumptions
 import viaduct.engine.runtime2.model.requireType
@@ -31,6 +32,7 @@ fun ViaductAndGJSchema.fragmentFrom(
                 variableTarget ?: variableField?.let(ResolverTarget::FieldValueResolverTarget) ?: fixtureVariableTarget(source, variableBindings),
             ),
         preserveSourceResponseKeys = preserveSourceResponseKeys,
+        selectionForestFactory = SelectionForestFactory(),
     ).specSelectionsFrom(Parser.parse(source)).fragment
 
 private fun ViaductAndGJSchema.fixtureVariableTarget(

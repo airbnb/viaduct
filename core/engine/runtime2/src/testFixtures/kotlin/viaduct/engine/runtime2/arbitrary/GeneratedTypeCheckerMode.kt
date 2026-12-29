@@ -6,6 +6,7 @@ import viaduct.engine.runtime2.model.Arguments
 import viaduct.engine.runtime2.model.MaterializeSelectionForest
 import viaduct.engine.runtime2.model.ResolverTarget
 import viaduct.engine.runtime2.model.SelectionForest
+import viaduct.engine.runtime2.model.SelectionForestFactory
 import viaduct.engine.runtime2.model.materializeSelectionForestOf
 import viaduct.engine.runtime2.model.objectKey
 import viaduct.engine.runtime2.model.registry.ProviderFragment
@@ -132,7 +133,7 @@ private fun ArbitraryRegistry.runtimeTypeCheckerPair(
     check(objectInput.selectsNoParentField() && queryInput.selectsNoParentField()) {
         "Generated type checker on ${type.name} reuses $coordinate, which selects a @parent field"
     }
-    val usedNames = (objectInput.constructionSelections().usedVariables() + queryInput.constructionSelections().usedVariables())
+    val usedNames = (SelectionForestFactory().constructionSelections(objectInput).usedVariables() + SelectionForestFactory().constructionSelections(queryInput).usedVariables())
         .mapTo(linkedSetOf(), Arguments.Variable::variableName)
     val providers = variableProviders.filter { it.owner == coordinate && it.variableName in usedNames }
     val variables = providers.associate { provider ->

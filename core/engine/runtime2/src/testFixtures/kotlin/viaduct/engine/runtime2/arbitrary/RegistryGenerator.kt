@@ -29,6 +29,7 @@ import viaduct.engine.runtime2.model.ResolverTarget
 import viaduct.engine.runtime2.model.RootFieldReferenceData
 import viaduct.engine.runtime2.model.Selection
 import viaduct.engine.runtime2.model.SelectionForest
+import viaduct.engine.runtime2.model.SelectionForestFactory
 import viaduct.engine.runtime2.model.arg
 import viaduct.engine.runtime2.model.engineObjectDataOf
 import viaduct.engine.runtime2.model.inputType
@@ -3206,6 +3207,7 @@ data class FragmentPlan(
                 nominalType = parsed.nominalType,
                 materializeSelections =
                     selections.materialize(schema.loweredSchema, parsed.materializeSelections),
+                selectionForestFactory = SelectionForestFactory(),
             )
         }
 

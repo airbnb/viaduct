@@ -3,6 +3,7 @@ package viaduct.engine.runtime2.bootstrap
 import graphql.parser.Parser
 import viaduct.engine.runtime2.model.EngineInputData
 import viaduct.engine.runtime2.model.ObjectEngineResult
+import viaduct.engine.runtime2.model.SelectionForestFactory
 import viaduct.engine.runtime2.model.isParentField
 import viaduct.engine.runtime2.model.registry.FromField
 import viaduct.engine.runtime2.model.registry.ProviderFragment
@@ -30,6 +31,8 @@ internal fun compileFromField(
         parsed =
             schema.specFragmentFromDocument(
                 document = Parser.parse(fragmentSource),
+                // Schema-only compilation has no world; registry assembly rebuilds the fragment with its own factory.
+                selectionForestFactory = SelectionForestFactory(),
                 variableBindings = variableBindings,
                 variableField = variableField,
             ),

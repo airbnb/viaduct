@@ -13,6 +13,7 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
 import viaduct.engine.runtime2.model.ErrorEngineResult
+import viaduct.engine.runtime2.model.SelectionForestFactory
 import viaduct.engine.runtime2.model.emptyFragmentOf
 import viaduct.engine.runtime2.model.registry.Assumptions
 import viaduct.engine.runtime2.model.registry.FieldValueResolver
@@ -120,6 +121,7 @@ class ResolverTimeoutTest {
             ),
             queryType = world.schema.requireQueryTypeDef(),
             function = { _, _, _, _, _ -> 2 },
+            selectionForestFactory = SelectionForestFactory(),
         )
         // Deliberately bypass assembly-time cycle rejection to exercise runtime deadlock diagnosis.
         val registry = object : ResolverRegistry by world.resolverRegistry {

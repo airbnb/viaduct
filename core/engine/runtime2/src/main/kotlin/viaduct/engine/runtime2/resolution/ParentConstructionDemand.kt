@@ -7,9 +7,11 @@ import viaduct.engine.runtime2.model.ObjectEngineResult
 import viaduct.engine.runtime2.model.ObjectSelection
 import viaduct.engine.runtime2.model.Selection
 import viaduct.engine.runtime2.model.SelectionForest
+import viaduct.engine.runtime2.model.SelectionForestFactory
+import viaduct.engine.runtime2.model.adopt
 import viaduct.engine.runtime2.model.concatenateSelectionForests
+import viaduct.engine.runtime2.model.concatenatedWith
 import viaduct.engine.runtime2.model.containsVariables
-import viaduct.engine.runtime2.model.flatMapToSelectionForest
 import viaduct.engine.runtime2.model.guardedBy
 import viaduct.engine.runtime2.model.hasEnvironmentCondition
 import viaduct.engine.runtime2.model.mapNotNullSelections
@@ -19,6 +21,7 @@ import viaduct.engine.runtime2.model.registry.Assumptions
 import viaduct.engine.runtime2.model.registry.FieldCheckerResolver
 import viaduct.engine.runtime2.model.registry.TypeCheckerResolver
 import viaduct.engine.runtime2.model.registry.partitionVariableDemand
+import viaduct.engine.runtime2.model.select
 import viaduct.engine.runtime2.model.selectionForestOf
 import viaduct.engine.runtime2.resolution.framework.Demand
 import viaduct.engine.runtime2.resolution.framework.guardedBy
@@ -114,7 +117,7 @@ internal class ParentRequest(
 )
 
 /** Exact keys, applicability and provenance bound additions, including nested requirements. */
-internal class ParentDemandNormalizer {
+internal class ParentDemandNormalizer(private val selectionForestFactory: SelectionForestFactory? = null) {
     // Forest identity only reuses immutable normalization within this lookahead computation.
     private val normalized = IdentityHashMap<SelectionForest, SelectionForest>()
     private val descendantGuardIds = IdentityHashMap<InclusionCondition, Int>()
@@ -145,6 +148,7 @@ internal class ParentDemandNormalizer {
             unchecked = combine(first.unchecked, second.unchecked),
             typeCheckDemanded = first.typeCheckDemanded || second.typeCheckDemanded,
             typeCheckCondition = first.typeCheckCondition.or(second.typeCheckCondition),
+            selectionForestFactory = selectionForestFactory,
         )
     }
 
@@ -155,7 +159,7 @@ internal class ParentDemandNormalizer {
         when {
             first === second || second.isEmpty() -> first
             first.isEmpty() -> second
-            else -> normalize(first + second)
+            else -> normalize(first.concatenatedWith(second, selectionForestFactory))
         }
 
     private data class RequirementId(
@@ -176,18 +180,20 @@ internal class ParentDemandNormalizer {
         }
         // Retain shared abstract selections; concrete specialization belongs to the later merge
         // against an occurrence's runtime type. Different applicability sets remain alternatives.
-        val result = occurrences.entries.flatMapToSelectionForest { (id, alternatives) ->
-            selectionForestOf(
-                Selection.of(
+        val result = selectionForestFactory.adopt(
+            occurrences.map { (id, alternatives) ->
+                selectionForestFactory.select(
                     key = id.key,
                     possibleTypes = id.possibleTypes,
                     inclusionCondition = InclusionCondition.anyOf(alternatives.map { it.inclusionCondition }),
                     subselections = normalize(
-                        alternatives.map { it.subselections.guardedBy(it.inclusionCondition) }.concatenateSelectionForests(),
+                        alternatives
+                            .map { it.subselections.guardedBy(it.inclusionCondition, selectionForestFactory) }
+                            .concatenateSelectionForests(selectionForestFactory),
                     ),
-                ),
-            )
-        }
+                )
+            },
+        )
         normalized[forest] = result
         normalized[result] = result
         return result
@@ -358,17 +364,20 @@ private fun ParentDemandAnalysis.guardedBy(condition: InclusionCondition): Paren
     }
 
 /** Fixed descendant demand is lifted before occurrence-local condition variable bindings can exist. */
-internal fun SelectionForest.withoutInclusionConditions(evaluateEnvironment: Boolean = false): SelectionForest =
-    mapNotNullSelections { selection ->
+internal fun SelectionForest.withoutInclusionConditions(
+    evaluateEnvironment: Boolean = false,
+    selectionForestFactory: SelectionForestFactory? = null,
+): SelectionForest =
+    mapNotNullSelections(selectionForestFactory) { selection ->
         val condition = selection.inclusionCondition
         if (condition === InclusionCondition.Never || (evaluateEnvironment && condition.excludedByEnvironment())) {
             null
         } else {
-            Selection.of(
+            selectionForestFactory.select(
                 key = selection.key,
                 possibleTypes = selection.possibleTypes,
                 inclusionCondition = InclusionCondition.Always,
-                subselections = selection.subselections.withoutInclusionConditions(evaluateEnvironment),
+                subselections = selection.subselections.withoutInclusionConditions(evaluateEnvironment, selectionForestFactory),
             )
         }
     }
@@ -413,14 +422,15 @@ private fun ViaductSchema.Object.findParentDemandInTypeFragment(
 }
 
 // Variable-bearing local inputs need their boundary's occurrence; closure will lift them after instantiation.
-internal fun Demand<SelectionForest>.reusableParentDemand(): Demand<SelectionForest> =
+internal fun Demand<SelectionForest>.reusableParentDemand(selectionForestFactory: SelectionForestFactory? = null): Demand<SelectionForest> =
     if (!checked.containsVariables() && !unchecked.containsVariables()) {
         this
     } else {
         Demand(
-            checked = checked.partitionVariableDemand().first,
-            unchecked = unchecked.partitionVariableDemand().first,
+            checked = checked.partitionVariableDemand(selectionForestFactory).first,
+            unchecked = unchecked.partitionVariableDemand(selectionForestFactory).first,
             typeCheckDemanded = typeCheckDemanded,
             typeCheckCondition = typeCheckCondition,
+            selectionForestFactory = selectionForestFactory,
         )
     }

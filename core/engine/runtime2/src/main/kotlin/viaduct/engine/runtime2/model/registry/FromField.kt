@@ -3,6 +3,7 @@ package viaduct.engine.runtime2.model.registry
 import viaduct.engine.runtime2.model.Arguments
 import viaduct.engine.runtime2.model.Fragment
 import viaduct.engine.runtime2.model.ObjectEngineResult
+import viaduct.engine.runtime2.model.SelectionForestFactory
 import viaduct.graphql.schema.ViaductSchema
 
 /** One external from-field declaration compiled for canonical registry construction. */
@@ -14,11 +15,14 @@ class FromField private constructor(
     internal val terminalType: ViaductSchema.TypeExpr<ViaductSchema.OutputTypeDef>,
     internal val nullableTraversal: Boolean,
 ) : VariableDeclaration {
-    internal fun mapVariables(transform: (Arguments.Variable) -> Arguments.Variable): FromField =
+    internal fun mapVariables(
+        selectionForestFactory: SelectionForestFactory,
+        transform: (Arguments.Variable) -> Arguments.Variable,
+    ): FromField =
         FromField(
             responsePath = responsePath,
             providerFragment = providerFragment,
-            fragment = fragment.mapVariables(transform),
+            fragment = fragment.mapVariables(selectionForestFactory, transform),
             keyPath = keyPath.mapVariables(transform),
             terminalType = terminalType,
             nullableTraversal = nullableTraversal,

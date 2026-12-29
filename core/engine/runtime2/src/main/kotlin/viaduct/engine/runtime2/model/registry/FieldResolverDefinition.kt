@@ -5,6 +5,7 @@ import viaduct.engine.runtime2.model.Arguments
 import viaduct.engine.runtime2.model.Fragment
 import viaduct.engine.runtime2.model.ResolverOutputData
 import viaduct.engine.runtime2.model.SelectionForest
+import viaduct.engine.runtime2.model.SelectionForestFactory
 import viaduct.engine.runtime2.model.materializeSelectionForestOf
 import viaduct.graphql.schema.ViaductSchema
 
@@ -115,6 +116,7 @@ class FieldResolverDefinition private constructor(
         field: ViaductSchema.ObjectField,
         queryType: ViaductSchema.Object,
         variables: Map<Arguments.Variable, VariableDefinition>,
+        selectionForestFactory: SelectionForestFactory,
         validateObjectFragment: (Fragment) -> Unit,
     ): FieldValueResolver {
         val objectType = field.containingDef
@@ -135,6 +137,7 @@ class FieldResolverDefinition private constructor(
             field = field,
             fragmentTemplates = fragmentTemplates,
             queryType = queryType,
+            selectionForestFactory = selectionForestFactory,
             function = function,
         )
     }

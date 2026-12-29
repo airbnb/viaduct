@@ -4,6 +4,7 @@ import viaduct.engine.api.EngineExecutionContext
 import viaduct.engine.api.EngineObjectData
 import viaduct.engine.runtime2.model.ObjectEngineResult
 import viaduct.engine.runtime2.model.ObjectSelectionForest
+import viaduct.engine.runtime2.model.SelectionForestFactory
 import viaduct.graphql.schema.ViaductSchema
 
 /**
@@ -30,6 +31,12 @@ import viaduct.graphql.schema.ViaductSchema
  * argument position consuming the variable.
  */
 interface ResolverRegistry {
+    /**
+     * The one factory that created this registry's prepared selections. Every [Assumptions] over this
+     * registry exposes the same instance for operation decoding and nested execution.
+     */
+    val selectionForestFactory: SelectionForestFactory
+
     /** Creates the root Query input. Every Query field is supplied by a registered resolver. */
     fun createRootQueryInput(): EngineObjectData.Sync
 
@@ -67,7 +74,13 @@ interface ResolverRegistry {
         context: EngineExecutionContext?,
     ): ConstructionDemandTemplate? = null
 
-    /** Registry-owned summaries for fixed checker inputs. */
+    /**
+     * Registry-owned summaries for fixed checker inputs, looked up by checker instance.
+     *
+     * [checker] must be an instance that this registry returned from [fieldChecker] or [typeChecker].
+     * Registry assembly replaces a checker prepared by another [SelectionForestFactory]; the original is then
+     * not a valid argument. A decorator that returns its own checkers must also supply their summaries.
+     */
     fun checkerParentDemand(checker: CheckerResolverBase<*>): CheckerParentConstructionDemand = error("This registry does not supply checker parent summaries")
 
     /** Requested-field transitions that can activate fixed parent requirements on this type. */

@@ -33,6 +33,7 @@ import viaduct.engine.runtime2.model.ObjectEngineResult
 import viaduct.engine.runtime2.model.ResolverOccurrenceId
 import viaduct.engine.runtime2.model.RootFieldReferenceData
 import viaduct.engine.runtime2.model.SelectionForest
+import viaduct.engine.runtime2.model.SelectionForestFactory
 import viaduct.engine.runtime2.model.UncompletedPromiseException
 import viaduct.engine.runtime2.model.emptyFragmentOf
 import viaduct.engine.runtime2.model.outputValue
@@ -261,6 +262,7 @@ interface CoroutineResolverContract {
                 ),
             queryType = testWorld.schema.requireQueryTypeDef(),
             function = { _, _, _, _, _ -> 2 },
+            selectionForestFactory = SelectionForestFactory(),
         )
         val malformedRegistry =
             registryOverride(testWorld.resolverRegistry) { field, delegate ->
@@ -787,6 +789,8 @@ private fun registryOverride(
     resolver: (ViaductSchema.ObjectField, ResolverRegistry) -> FieldValueResolver?,
 ): ResolverRegistry =
     object : ResolverRegistry {
+        override val selectionForestFactory get() = delegate.selectionForestFactory
+
         override fun createRootQueryInput(): EngineObjectData.Sync = delegate.createRootQueryInput()
 
         override fun contains(field: ViaductSchema.ObjectField): Boolean = resolver(field, delegate) != null

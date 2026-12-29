@@ -44,6 +44,7 @@ import viaduct.engine.runtime2.model.Arguments
 import viaduct.engine.runtime2.model.InclusionCondition
 import viaduct.engine.runtime2.model.ResolverTarget
 import viaduct.engine.runtime2.model.SelectionForest
+import viaduct.engine.runtime2.model.SelectionForestFactory
 import viaduct.engine.runtime2.model.fieldExpressions
 import viaduct.engine.runtime2.model.registry.ProviderFragment
 import viaduct.engine.runtime2.model.requireObjectField
@@ -117,6 +118,7 @@ class FragmentSelectionParsingTest {
                 val fragment = dates.specFragmentFromDocument(
                     Parser.parse("fragment Dates on Query { $selection }"),
                     variableBindings = variableBindings,
+                    selectionForestFactory = SelectionForestFactory(),
                 ).fragment
                 assertEquals(expected, fragment.subselections.single().key.arguments.fieldExpressions())
             }
@@ -316,9 +318,9 @@ class FragmentSelectionParsingTest {
             "fragment Part$index on Value { left { ...Part${index + 1} } right { ...Part${index + 1} } }"
         } + "\nfragment Part$depth on Value { text }"
         val operation = nestedSchemas.querySelectionsFrom("query { value { ...Part0 } }\n$fragments")
-        val fragment = nestedSchemas.specFragmentFromDocument(Parser.parse("fragment Main on Query { value { ...Part0 } }\n$fragments")).fragment
+        val fragment = nestedSchemas.specFragmentFromDocument(Parser.parse("fragment Main on Query { value { ...Part0 } }\n$fragments"), selectionForestFactory = SelectionForestFactory()).fragment
 
-        for (selections in listOf(operation, fragment.materializeSelections.constructionSelections())) {
+        for (selections in listOf(operation, SelectionForestFactory().constructionSelections(fragment.materializeSelections))) {
             val visited = Collections.newSetFromMap(IdentityHashMap<SelectionForest, Boolean>())
 
             fun visit(
@@ -346,7 +348,7 @@ class FragmentSelectionParsingTest {
         } + "\nfragment Part$depth on Query { echo }"
 
         val operation = schemas.querySelectionsFrom("query { ...Part0 }\n$fragments")
-        val fragment = schemas.specFragmentFromDocument(Parser.parse("fragment Main on Query { ...Part0 }\n$fragments")).fragment
+        val fragment = schemas.specFragmentFromDocument(Parser.parse("fragment Main on Query { ...Part0 }\n$fragments"), selectionForestFactory = SelectionForestFactory()).fragment
 
         assertEquals(1, operation.size, "Repeated spreads must not duplicate their shared field")
         assertEquals(1, fragment.subselections.size)
@@ -371,6 +373,7 @@ class FragmentSelectionParsingTest {
             val selections = schemas.specFragmentFromDocument(
                 Parser.parse("fragment Main on Query { ...Part0 }\n$fragments"),
                 variableField = owner,
+                selectionForestFactory = SelectionForestFactory(),
             ).fragment.subselections
 
             assertEquals(1, selections.size, "Equivalent symbolic guards must not duplicate their shared field")
@@ -388,6 +391,7 @@ class FragmentSelectionParsingTest {
     fun `shared fragments retain distinct guards and object positions`() {
         val guarded = schemas.specFragmentFromDocument(
             Parser.parse("fragment Main on Query { ...Shared @skip(if: true) ...Shared ...Shared } fragment Shared on Query { echo }"),
+            selectionForestFactory = SelectionForestFactory(),
         ).fragment.subselections
         assertEquals(2, guarded.size)
         assertEquals(setOf(InclusionCondition.Always, InclusionCondition.Never), buildSet { guarded.forEach { add(it.inclusionCondition) } })
@@ -395,12 +399,14 @@ class FragmentSelectionParsingTest {
         val symbolic = schemas.specFragmentFromDocument(
             Parser.parse("fragment Main on Query { ...Shared @include(if: \$first) ...Shared @include(if: \$second) } fragment Shared on Query { echo }"),
             variableField = owner,
+            selectionForestFactory = SelectionForestFactory(),
         ).fragment.subselections
         assertEquals(setOf(Arguments.Variable.of(owner, "first"), Arguments.Variable.of(owner, "second")), symbolic.usedVariables())
 
         val opposite = schemas.specFragmentFromDocument(
             Parser.parse("fragment Main on Query { ...Shared @include(if: \$visible) ...Shared @skip(if: \$visible) ...Shared @include(if: \$visible) } fragment Shared on Query { echo }"),
             variableField = owner,
+            selectionForestFactory = SelectionForestFactory(),
         ).fragment.subselections
         assertEquals(2, opposite.size)
         for (value in listOf(false, true)) {
@@ -418,6 +424,7 @@ class FragmentSelectionParsingTest {
 
         val aliased = nestedSchemas.specFragmentFromDocument(
             Parser.parse("fragment Main on Query { first { ...Shared } other: first { ...Shared } } fragment Shared on Value { text }"),
+            selectionForestFactory = SelectionForestFactory(),
         ).fragment.materializeSelections
         assertEquals(setOf("first", "other"), buildSet { aliased.forEach { add(it.responseKey) } })
         aliased.forEach { assertEquals("text", it.subselections.single().key.field.name) }
@@ -476,10 +483,10 @@ class FragmentSelectionParsingTest {
     @Test
     fun `fragment documents require explicit owners for unbound variables in named spreads`() {
         val document = Parser.parse("fragment Main on Query { ...Input } fragment Input on Query { echo(value: \$value) }")
-        assertThrows<IllegalArgumentException> { schemas.specFragmentFromDocument(document) }
-        val owned = schemas.specFragmentFromDocument(document, variableField = owner).fragment
+        assertThrows<IllegalArgumentException> { schemas.specFragmentFromDocument(document, selectionForestFactory = SelectionForestFactory()) }
+        val owned = schemas.specFragmentFromDocument(document, variableField = owner, selectionForestFactory = SelectionForestFactory()).fragment
         assertEquals(setOf(Arguments.Variable.of(owner, "value")), owned.subselections.usedVariables())
-        val bound = schemas.specFragmentFromDocument(document, variableBindings = mapOf("value" to "bound")).fragment
+        val bound = schemas.specFragmentFromDocument(document, variableBindings = mapOf("value" to "bound"), selectionForestFactory = SelectionForestFactory()).fragment
         assertEquals(mapOf("value" to "bound"), bound.subselections.single().key.arguments.fieldExpressions())
     }
 
@@ -488,7 +495,7 @@ class FragmentSelectionParsingTest {
         val document = Parser.parse("fragment Main on Query { ...Input } fragment Input on Query { echo(value: \$value) }")
         val target = ResolverTarget.FieldCheckerTarget(owner)
 
-        val fragment = schemas.specFragmentFromDocument(document, variableTarget = target).fragment
+        val fragment = schemas.specFragmentFromDocument(document, variableTarget = target, selectionForestFactory = SelectionForestFactory()).fragment
 
         assertSame(target, fragment.subselections.usedVariables().single().target)
     }
@@ -499,7 +506,7 @@ class FragmentSelectionParsingTest {
             "fragment Main on Query { ...Input } fragment Input on Query { __typename kind: __typename }",
         )
 
-        val fragment = schemas.specFragmentFromDocument(document).fragment
+        val fragment = schemas.specFragmentFromDocument(document, selectionForestFactory = SelectionForestFactory()).fragment
 
         assertEquals(2, fragment.materializeSelections.size)
         assertEquals(
@@ -543,7 +550,7 @@ class FragmentSelectionParsingTest {
         )
         for (directive in listOf("@unknown", "@metadata", "@metadata(id: 1)", "@metadata(id: \"valid\", unknown: true)")) {
             val failure = assertThrows<IllegalArgumentException> {
-                metadataSchemas.specFragmentFromDocument(Parser.parse("fragment Main on Query $directive { echo }"))
+                metadataSchemas.specFragmentFromDocument(Parser.parse("fragment Main on Query $directive { echo }"), selectionForestFactory = SelectionForestFactory())
             }
             assertTrue(failure.message.orEmpty().contains("Invalid GraphQL fragment"))
         }
@@ -556,7 +563,7 @@ class FragmentSelectionParsingTest {
                 "fragment Main on Query $directive { echo }",
                 "fragment Main on Query { ...Input } fragment Input on Query $directive { echo }",
             )) {
-                val failure = assertThrows<IllegalArgumentException> { schemas.specFragmentFromDocument(Parser.parse(source)) }
+                val failure = assertThrows<IllegalArgumentException> { schemas.specFragmentFromDocument(Parser.parse(source), selectionForestFactory = SelectionForestFactory()) }
                 assertTrue(failure.message.orEmpty().startsWith("Invalid GraphQL fragment"))
             }
         }
@@ -570,7 +577,7 @@ class FragmentSelectionParsingTest {
             "fragment Main on Query { ...Child } fragment Child on Query { ...Main }",
             "query { echo }",
         )) {
-            assertThrows<IllegalArgumentException> { schemas.specFragmentFromDocument(Parser.parse(source)) }
+            assertThrows<IllegalArgumentException> { schemas.specFragmentFromDocument(Parser.parse(source), selectionForestFactory = SelectionForestFactory()) }
         }
     }
 
@@ -616,7 +623,7 @@ class FragmentSelectionParsingTest {
         fun arguments(
             selection: String,
             variableBindings: Map<String, Any?> = emptyMap(),
-        ) = schemas.subqueryFragmentFromDocument(Parser.parse("fragment Main on Query { $selection }"), variableBindings)
+        ) = schemas.subqueryFragmentFromDocument(Parser.parse("fragment Main on Query { $selection }"), variableBindings, selectionForestFactory = SelectionForestFactory())
             .fragment.materializeSelections.single().key.arguments.fieldExpressions()
 
         assertEquals(mapOf("value" to "default"), arguments("echo(value: \$v)"))
@@ -636,7 +643,7 @@ class FragmentSelectionParsingTest {
             "... @skip(if: \$v) { echo }" to "@skip(if:)",
         )) {
             val failure = assertThrows<IllegalArgumentException> {
-                schemas.subqueryFragmentFromDocument(Parser.parse("fragment Main on Query { $selection }"), emptyMap())
+                schemas.subqueryFragmentFromDocument(Parser.parse("fragment Main on Query { $selection }"), emptyMap(), selectionForestFactory = SelectionForestFactory())
             }
             assertEquals("Subquery variable \$v was not supplied, but $position requires a value", failure.message)
         }
@@ -726,7 +733,7 @@ class FragmentSelectionParsingTest {
 
     @Test
     fun `parsing a literal fragment does not establish an implicit owner for later fragments`() {
-        val parser = GJSelectionParser(schemas.graphQLSchema, schemas.loweredSchema, emptyMap())
+        val parser = GJSelectionParser(schemas.graphQLSchema, schemas.loweredSchema, emptyMap(), selectionForestFactory = SelectionForestFactory())
         parser.materializeSelectionsFrom("fragment Literal on Query { echo }")
         assertThrows<IllegalArgumentException> {
             parser.materializeSelectionsFrom("fragment Symbolic on Query { echo(value: \$value) }")

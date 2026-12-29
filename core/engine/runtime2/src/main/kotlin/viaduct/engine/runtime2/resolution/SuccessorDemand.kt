@@ -78,11 +78,12 @@ internal class FixedSuccessorDemandCache {
         argumentSelectionFields: Set<ViaductSchema.ObjectField>,
     ) {
         val prepared = mutableMapOf<SuccessorBoundary, PreparedSuccessorInputs>()
+        val selectionForestFactory = registry.selectionForestFactory
         schema.types.values.filterIsInstance<ViaductSchema.Object>().forEach { type ->
             type.fields.forEach { field ->
                 if (field in registry) {
                     val resolver = registry.resolver(field)
-                    val variants = resolver.dependencyAlternatives.associateWith { it.objectFragment.withoutInclusionConditions() }
+                    val variants = resolver.dependencyAlternatives.associateWith { it.objectFragment.withoutInclusionConditions(selectionForestFactory = selectionForestFactory) }
                     prepared[SuccessorBoundary(field = field, kind = SuccessorBoundaryKind.RESOLVER)] = PreparedSuccessorInputs(
                         variants.values,
                         { context, _ -> variants.getValue(resolver.dependenciesFor(context)) },
@@ -91,7 +92,7 @@ internal class FixedSuccessorDemandCache {
                 }
                 registry.fieldChecker(field)?.let { checker ->
                     val template = checker.objectFragment
-                    val conservative = template.withoutInclusionConditions()
+                    val conservative = template.withoutInclusionConditions(selectionForestFactory = selectionForestFactory)
                     val requestDependent = checker.hasObjectEnvironmentConditions
                     prepared[SuccessorBoundary(field = field, kind = SuccessorBoundaryKind.CHECKER)] = PreparedSuccessorInputs(
                         listOf(conservative),
@@ -104,7 +105,7 @@ internal class FixedSuccessorDemandCache {
                 }
             }
             registry.typeChecker(type)?.let { checker ->
-                val fragment = checker.objectFragment.withoutInclusionConditions()
+                val fragment = checker.objectFragment.withoutInclusionConditions(selectionForestFactory = selectionForestFactory)
                 prepared[SuccessorBoundary(type = type, kind = SuccessorBoundaryKind.TYPE_CHECKER)] = PreparedSuccessorInputs(listOf(fragment), { _, _ -> fragment })
             }
         }

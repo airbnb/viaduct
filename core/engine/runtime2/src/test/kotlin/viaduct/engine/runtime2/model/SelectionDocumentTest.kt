@@ -35,6 +35,7 @@ class SelectionDocumentTest {
                     }
                     """.trimIndent(),
                 ),
+                selectionForestFactory = SelectionForestFactory(),
             ).fragment
 
         val selection = fragment.subselections.merge(world.schema.requireQueryTypeDef()).single()
@@ -103,6 +104,7 @@ class SelectionDocumentTest {
                     }
                     """.trimIndent(),
                 ),
+                selectionForestFactory = SelectionForestFactory(),
             ).fragment
 
         val selection = fragment.materializeSelections.single()

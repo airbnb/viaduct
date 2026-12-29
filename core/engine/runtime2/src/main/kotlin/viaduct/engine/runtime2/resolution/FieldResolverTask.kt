@@ -340,7 +340,7 @@ internal class FieldResolverTask(
      */
     override suspend fun resolveSelectionSet(selections: MaterializeSelectionForest): EngineObjectData.Sync {
         val (childOperation, result) = publication.operation.startChildQuery(
-            Demand.checked(selections.constructionSelections()),
+            Demand.checked(publication.operation.world.selectionForestFactory.constructionSelections(selections)),
             fieldTaskScope,
             this,
         )

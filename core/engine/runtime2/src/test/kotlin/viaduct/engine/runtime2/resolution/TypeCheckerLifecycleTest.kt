@@ -180,7 +180,7 @@ open class TypeCheckerLifecycleTest : ResolutionDispatcherResource {
                 base = SharedOperationContext.create(world.newAssumptions(usePrecomputedConstructionDemand = precomputedConstructionDemand)),
                 requestScope = CoroutineScope(job + queued),
             )
-            val selections = Demand.checked(world.schemas.fragmentFrom("fragment CheckedInput on Checked { checked }").materializeSelections.constructionSelections())
+            val selections = Demand.checked(world.schemas.fragmentFrom("fragment CheckedInput on Checked { checked }").subselections)
             val type = world.schema.requireType("Checked") as ViaductSchema.Object
             val checked = OrchestrationTask.createObjectResult(operation, type, selections)
             val root = ObjectEngineResult.of(world.schema.requireQueryTypeDef(), mutable = true)

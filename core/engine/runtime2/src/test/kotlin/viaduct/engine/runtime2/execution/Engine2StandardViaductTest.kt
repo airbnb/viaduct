@@ -18,6 +18,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.future.await
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNotSame
 import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -39,6 +40,7 @@ import viaduct.engine.runtime2.airbnb.resolverRegistryWithRequestDependencies
 import viaduct.engine.runtime2.bootstrap.dispatcherRegistryInputs
 import viaduct.engine.runtime2.bootstrap.resolverRegistryOf
 import viaduct.engine.runtime2.execution.testing.runRuntime2FeatureTest
+import viaduct.engine.runtime2.model.SelectionForestFactory
 import viaduct.engine.runtime2.model.emptyFragmentOf
 import viaduct.engine.runtime2.model.registry.fieldResolverOf
 import viaduct.engine.runtime2.model.requireObjectField
@@ -156,12 +158,13 @@ class Engine2StandardViaductTest {
                 override fun isEnabled(flag: FlagManager.Flag): Boolean = flag == FlagManager.Flags.ENGINE2_ENABLED
             })
             .withEngine2ResolverRegistryFactory(
-                Engine2ResolverRegistryFactory { _, schemas, _, _ ->
+                Engine2ResolverRegistryFactory { _, schemas, _, _, selectionForestFactory ->
                     val schema = schemas.loweredSchema
                     resolverRegistryOf(
                         schema = schemas,
                         nodeResolvers = emptyMap(),
                         variableProviders = emptyMap(),
+                        selectionForestFactory = selectionForestFactory,
                         fieldResolvers = mapOf(
                             schema.requireObjectField("Query", "probe") to fieldResolverOf(schema.emptyFragmentOf("Query")) { _, _, resolution ->
                                 val context = resolution.engineExecutionContext as Engine2ExecutionContext
@@ -236,9 +239,9 @@ class Engine2StandardViaductTest {
                 override fun isEnabled(flag: FlagManager.Flag): Boolean = flag == FlagManager.Flags.ENGINE2_ENABLED
             })
             .withEngine2ResolverRegistryFactory(
-                Engine2ResolverRegistryFactory { fullSchema, schemas, dispatchers, selectivity ->
+                Engine2ResolverRegistryFactory { fullSchema, schemas, dispatchers, selectivity, selectionForestFactory ->
                     factoryCalls.incrementAndGet()
-                    val inputs = dispatcherRegistryInputs(fullSchema, schemas, dispatchers, selectivity)
+                    val inputs = dispatcherRegistryInputs(fullSchema, schemas, dispatchers, selectionForestFactory, selectivity)
                     val schema = schemas.loweredSchema
                     val field = schema.requireObjectField("Query", "adapted")
                     val fields = inputs.fieldResolvers.mapValues { (coordinate, definition) ->
@@ -266,6 +269,7 @@ class Engine2StandardViaductTest {
                         typeCheckers = inputs.typeCheckers,
                         variableProviders = inputs.variableProviders,
                         fieldDependenciesEnabled = mapOf(field to { context -> context?.requestContext != "alternative" }),
+                        selectionForestFactory = selectionForestFactory,
                     )
                 },
             ).build()
@@ -299,6 +303,7 @@ class Engine2StandardViaductTest {
             fieldWithValue("Query" to "internalOnly", "internal")
         }
         val lowered = mutableListOf<ViaductAndGJSchema>()
+        val selectionForestFactories = mutableListOf<SelectionForestFactory>()
         val registry = StandardViaduct.Builder()
             .withSchemaConfiguration(SchemaConfiguration.fromSdl(sdl))
             .withTenantModuleInjectorFactory(MockExecutorCodeInjector(module.mockExecutorRegistry))
@@ -307,9 +312,10 @@ class Engine2StandardViaductTest {
                 override fun isEnabled(flag: FlagManager.Flag): Boolean = flag == FlagManager.Flags.ENGINE2_ENABLED
             })
             .withEngine2ResolverRegistryFactory(
-                Engine2ResolverRegistryFactory { fullSchema, schemas, dispatchers, selectivity ->
+                Engine2ResolverRegistryFactory { fullSchema, schemas, dispatchers, selectivity, selectionForestFactory ->
                     lowered += schemas
-                    DispatcherResolverRegistryFactory.create(fullSchema, schemas, dispatchers, selectivity)
+                    selectionForestFactories += selectionForestFactory
+                    DispatcherResolverRegistryFactory.create(fullSchema, schemas, dispatchers, selectivity, selectionForestFactory)
                 }
             )
             .build()
@@ -322,6 +328,7 @@ class Engine2StandardViaductTest {
         assertEquals(2, lowered.size)
         assertSame(registry.getFullSchema().schema, lowered[0].graphQLSchema)
         assertSame(lowered[0], lowered[1])
+        assertNotSame(selectionForestFactories[0], selectionForestFactories[1])
     }
 
     @Test

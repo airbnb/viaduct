@@ -42,6 +42,7 @@ import viaduct.engine.runtime2.model.ResolverOutputData
 import viaduct.engine.runtime2.model.ResolverTarget
 import viaduct.engine.runtime2.model.RootFieldReferenceData
 import viaduct.engine.runtime2.model.SelectionForest
+import viaduct.engine.runtime2.model.SelectionForestFactory
 import viaduct.engine.runtime2.model.emptyFragmentOf
 import viaduct.engine.runtime2.model.engineObjectDataOf
 import viaduct.engine.runtime2.model.guardedBy
@@ -113,6 +114,7 @@ fun executorRegistryInputs(
     fieldExecutors: Iterable<Pair<Coordinate, FieldResolverExecutor>>,
     nodeExecutors: Iterable<Pair<String, NodeResolverExecutor>>,
     context: EngineExecutionContext,
+    selectionForestFactory: SelectionForestFactory,
     fieldSelectivityProvider: FieldSelectivityProvider = FieldSelectivityProvider.Never,
     includeDefaultQueryNodeResolvers: Boolean = true,
 ): ExecutorRegistryInputs =
@@ -123,6 +125,7 @@ fun executorRegistryInputs(
         nodeExecutors = nodeExecutors,
         compilationContext = context,
         contextForInvocation = { context },
+        selectionForestFactory = selectionForestFactory,
         fieldSelectivityProvider = fieldSelectivityProvider,
         includeDefaultQueryNodeResolvers = includeDefaultQueryNodeResolvers,
     )
@@ -134,6 +137,7 @@ private fun executorRegistryInputs(
     nodeExecutors: Iterable<Pair<String, NodeResolverExecutor>>,
     compilationContext: EngineExecutionContext?,
     contextForInvocation: (ResolutionExecutionContext) -> EngineExecutionContext,
+    selectionForestFactory: SelectionForestFactory,
     fieldSelectivityProvider: FieldSelectivityProvider,
     includeDefaultQueryNodeResolvers: Boolean,
     outputAdapter: ResolverOutputAdapter? = null,
@@ -153,6 +157,7 @@ private fun executorRegistryInputs(
                 contextForInvocation(resolutionContext),
                 schemas,
                 resolutionContext,
+                selectionForestFactory,
             )
         }
     val variableProviders = linkedMapOf<Arguments.Variable, VariableDeclaration>()
@@ -168,8 +173,8 @@ private fun executorRegistryInputs(
             val sourceField =
                 requireNotNull(fullSchema.schema.getObjectType(coordinate.first))
                     .getFieldDefinition(coordinate.second)
-            val objectSelections = executor.objectSelectionSet?.parseFragment(schemas, field)
-            val querySelections = executor.querySelectionSet?.parseFragment(schemas, field)
+            val objectSelections = executor.objectSelectionSet?.parseFragment(schemas, field, selectionForestFactory)
+            val querySelections = executor.querySelectionSet?.parseFragment(schemas, field, selectionForestFactory)
             val objectFragment = objectSelections?.fragment ?: schema.emptyFragmentOf(field.containingDef.name)
             val queryFragment = querySelections?.fragment ?: schema.emptyFragmentOf(schema.requireQueryTypeDef().name)
             val variables =
@@ -282,6 +287,7 @@ private fun executorRegistryInputs(
                 schemas,
                 nodeResolverExecutors,
                 contextForInvocation,
+                selectionForestFactory,
                 outputAdapter,
                 selectionSetConverter,
                 nodeSelectionSetConverter,
@@ -301,12 +307,14 @@ fun dispatcherRegistryInputs(
     fullSchema: EngineSchema,
     schemas: ViaductAndGJSchema,
     dispatcherRegistry: DispatcherRegistry,
+    selectionForestFactory: SelectionForestFactory,
     fieldSelectivityProvider: FieldSelectivityProvider = FieldSelectivityProvider.Never,
 ): ExecutorRegistryInputs =
     dispatcherRegistryInputs(
         fullSchema = fullSchema,
         schemas = schemas,
         dispatcherRegistry = dispatcherRegistry,
+        selectionForestFactory = selectionForestFactory,
         fieldSelectivityProvider = fieldSelectivityProvider,
         outputAdapter = null,
         selectionSetConverter = null,
@@ -325,6 +333,7 @@ fun dispatcherRegistryInputs(
     fullSchema: EngineSchema,
     schemas: ViaductAndGJSchema,
     dispatcherRegistry: DispatcherRegistry,
+    selectionForestFactory: SelectionForestFactory,
     fieldSelectivityProvider: FieldSelectivityProvider = FieldSelectivityProvider.Never,
     outputAdapter: ResolverOutputAdapter? = null,
     selectionSetConverter: ((SelectionForest, ViaductSchema.CompositeTypeDef, EngineExecutionContext) -> EngineSelectionSet)? = null,
@@ -365,6 +374,7 @@ fun dispatcherRegistryInputs(
         nodeExecutors = nodeExecutors,
         compilationContext = null,
         contextForInvocation = contextForInvocation,
+        selectionForestFactory = selectionForestFactory,
         fieldSelectivityProvider = fieldSelectivityProvider,
         includeDefaultQueryNodeResolvers = false,
         outputAdapter = outputAdapter,
@@ -392,6 +402,7 @@ fun dispatcherRegistryInputs(
                                 queryType = queryType,
                                 dispatcher = dispatcher,
                                 contextForInvocation = contextForInvocation,
+                                selectionForestFactory = selectionForestFactory,
                                 earlyCheckerCondition = earlyCheckerCondition,
                             )
                     }
@@ -411,6 +422,7 @@ fun dispatcherRegistryInputs(
                         queryType = queryType,
                         dispatcher = dispatcher,
                         contextForInvocation = contextForInvocation,
+                        selectionForestFactory = selectionForestFactory,
                     )
             }
         }.toMap()
@@ -441,6 +453,7 @@ private fun fieldCheckerResolver(
     queryType: ViaductSchema.Object,
     dispatcher: CheckerDispatcher,
     contextForInvocation: (ResolutionExecutionContext) -> EngineExecutionContext,
+    selectionForestFactory: SelectionForestFactory,
     earlyCheckerCondition: ((RequiredSelectionSet) -> FromEnvironment?)?,
 ): FieldCheckerResolver {
     val inputs =
@@ -449,17 +462,19 @@ private fun fieldCheckerResolver(
             ResolverTarget.FieldCheckerTarget(field),
             dispatcher,
             contextForInvocation,
+            selectionForestFactory,
             earlyCheckerCondition,
         )
     return FieldCheckerResolver.of(
         field = field,
         queryType = queryType,
         fragmentTemplates = inputs.fragmentTemplates,
+        selectionForestFactory = selectionForestFactory,
     ) { arguments, values, resolutionContext ->
         dispatcher.execute(
             arguments = arguments.fieldValues,
             objectDataFactories = inputs.factories(values),
-            context = checkerInvocationContext(schemas, resolutionContext, contextForInvocation),
+            context = checkerInvocationContext(schemas, resolutionContext, contextForInvocation, selectionForestFactory),
             checkerType = CheckerExecutor.CheckerType.FIELD,
         )
     }
@@ -471,6 +486,7 @@ private fun typeCheckerResolver(
     queryType: ViaductSchema.Object,
     dispatcher: CheckerDispatcher,
     contextForInvocation: (ResolutionExecutionContext) -> EngineExecutionContext,
+    selectionForestFactory: SelectionForestFactory,
 ): TypeCheckerResolver {
     val inputs =
         checkerInputs(
@@ -478,16 +494,18 @@ private fun typeCheckerResolver(
             ResolverTarget.TypeCheckerTarget(type),
             dispatcher,
             contextForInvocation,
+            selectionForestFactory,
         )
     return TypeCheckerResolver.of(
         type = type,
         queryType = queryType,
         fragmentTemplates = inputs.fragmentTemplates,
+        selectionForestFactory = selectionForestFactory,
     ) { values, resolutionContext ->
         dispatcher.execute(
             arguments = emptyMap(),
             objectDataFactories = inputs.factories(values),
-            context = checkerInvocationContext(schemas, resolutionContext, contextForInvocation),
+            context = checkerInvocationContext(schemas, resolutionContext, contextForInvocation, selectionForestFactory),
             checkerType = CheckerExecutor.CheckerType.TYPE,
         )
     }
@@ -497,11 +515,13 @@ private fun checkerInvocationContext(
     schemas: ViaductAndGJSchema,
     resolutionContext: ResolutionExecutionContext,
     contextForInvocation: (ResolutionExecutionContext) -> EngineExecutionContext,
+    selectionForestFactory: SelectionForestFactory,
 ): EngineExecutionContext =
     Runtime2EngineExecutionContext(
         contextForInvocation(resolutionContext),
         schemas,
         resolutionContext,
+        selectionForestFactory,
     )
 
 private enum class CheckerInputRoot {
@@ -530,6 +550,7 @@ private fun checkerInputs(
     target: ResolverTarget,
     dispatcher: CheckerDispatcher,
     contextForInvocation: (ResolutionExecutionContext) -> EngineExecutionContext,
+    selectionForestFactory: SelectionForestFactory,
     earlyCheckerCondition: ((RequiredSelectionSet) -> FromEnvironment?)? = null,
 ): CheckerInputs {
     val variableDefinitions = dispatcher.variableDefinitions
@@ -542,6 +563,7 @@ private fun checkerInputs(
                 required = required,
                 variableDefinitions = variableDefinitions.getValue(name),
                 contextForInvocation = contextForInvocation,
+                selectionForestFactory = selectionForestFactory,
                 earlyCheckerCondition = earlyCheckerCondition,
             )
         }
@@ -563,6 +585,7 @@ private fun compileCheckerInput(
     required: RequiredSelectionSet?,
     variableDefinitions: ResolverVariableDefinitions,
     contextForInvocation: (ResolutionExecutionContext) -> EngineExecutionContext,
+    selectionForestFactory: SelectionForestFactory,
     earlyCheckerCondition: ((RequiredSelectionSet) -> FromEnvironment?)?,
 ): CompiledCheckerInput {
     if (required == null) {
@@ -582,6 +605,7 @@ private fun compileCheckerInput(
             inputName = name,
             variableDefinitions = variableDefinitions,
             contextForInvocation = contextForInvocation,
+            selectionForestFactory = selectionForestFactory,
             earlyCheckerCondition = earlyCheckerCondition,
         )
     val outerRoot = compiler.add(required)
@@ -601,6 +625,7 @@ private class CheckerInputCompiler(
     private val inputName: String,
     private val variableDefinitions: ResolverVariableDefinitions,
     private val contextForInvocation: (ResolutionExecutionContext) -> EngineExecutionContext,
+    private val selectionForestFactory: SelectionForestFactory,
     private val earlyCheckerCondition: ((RequiredSelectionSet) -> FromEnvironment?)?,
 ) {
     private var objectSelections: MaterializeSelectionForest = materializeSelectionForestOf()
@@ -634,6 +659,7 @@ private class CheckerInputCompiler(
         val fragment =
             schemas.specFragmentFromDocument(
                 document = required.selections.toDocument(),
+                selectionForestFactory = selectionForestFactory,
                 variableTarget = target,
             ).fragment
         val root = rootOf(required)
@@ -724,6 +750,7 @@ private class CheckerInputCompiler(
                                         schemas,
                                         currentVariablesProviderResolutionContext(),
                                         contextForInvocation,
+                                        selectionForestFactory,
                                     ),
                                 )
                             check(resolved.keys == it.variableNames) {
@@ -1031,9 +1058,11 @@ private fun namespaceFieldResolvers(
 private fun RequiredSelectionSet.parseFragment(
     schema: ViaductAndGJSchema,
     field: ViaductSchema.ObjectField,
+    selectionForestFactory: SelectionForestFactory,
 ): ParsedSpecFragment =
     schema.specFragmentFromDocument(
         document = selections.toDocument(),
+        selectionForestFactory = selectionForestFactory,
         variableField = field,
     )
 
@@ -1098,6 +1127,7 @@ private fun nodeResolversFromExecutors(
     schemas: ViaductAndGJSchema,
     nodeResolverExecutors: List<Pair<String, NodeResolverExecutor>>,
     contextForInvocation: (ResolutionExecutionContext) -> EngineExecutionContext,
+    selectionForestFactory: SelectionForestFactory,
     outputAdapter: ResolverOutputAdapter?,
     selectionSetConverter: ((SelectionForest, ViaductSchema.CompositeTypeDef, EngineExecutionContext) -> EngineSelectionSet)?,
     nodeSelectionSetConverter: ((SelectionForest, ViaductSchema.CompositeTypeDef, EngineExecutionContext) -> NodeDemandSelections)?,
@@ -1157,7 +1187,7 @@ private fun nodeResolversFromExecutors(
             type to
                 if (executor.isSelective) {
                     selectiveNodeResolverOf { id, selections, resolutionContext ->
-                        val executorContext = Runtime2EngineExecutionContext(contextForInvocation(resolutionContext), schemas, resolutionContext)
+                        val executorContext = Runtime2EngineExecutionContext(contextForInvocation(resolutionContext), schemas, resolutionContext, selectionForestFactory)
                         invokeExecutor(
                             id,
                             if (executorContext.sharesNodeLookups(isBatching, executor.metadata)) {
@@ -1185,6 +1215,7 @@ private fun nodeResolversFromExecutors(
                                 contextForInvocation(resolutionContext),
                                 schemas,
                                 resolutionContext,
+                                selectionForestFactory,
                             ),
                             contextForInvocation(resolutionContext),
                             selectionForestOf(),

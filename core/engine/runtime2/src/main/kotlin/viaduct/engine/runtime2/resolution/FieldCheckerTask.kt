@@ -254,7 +254,7 @@ internal class FieldCheckerTask(
 
     override suspend fun resolveSelectionSet(selections: MaterializeSelectionForest): EngineObjectData.Sync {
         val (childOperation, result) = operation.startChildQuery(
-            Demand.unchecked(selections.constructionSelections()),
+            Demand.unchecked(operation.world.selectionForestFactory.constructionSelections(selections)),
             scope,
             this,
         )

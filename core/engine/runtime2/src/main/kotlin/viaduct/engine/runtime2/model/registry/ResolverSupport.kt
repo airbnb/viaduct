@@ -11,12 +11,14 @@ import viaduct.engine.runtime2.model.ObjectSelectionForest
 import viaduct.engine.runtime2.model.ResolverOccurrenceId
 import viaduct.engine.runtime2.model.Selection
 import viaduct.engine.runtime2.model.SelectionForest
+import viaduct.engine.runtime2.model.SelectionForestFactory
+import viaduct.engine.runtime2.model.adopt
 import viaduct.engine.runtime2.model.containsVariables
 import viaduct.engine.runtime2.model.instantiateVariables
 import viaduct.engine.runtime2.model.isParentField
 import viaduct.engine.runtime2.model.mapSelections
 import viaduct.engine.runtime2.model.materializeSelectionForestOf
-import viaduct.engine.runtime2.model.toSelectionForest
+import viaduct.engine.runtime2.model.select
 import viaduct.engine.runtime2.model.usedVariables
 import viaduct.graphql.schema.ViaductSchema
 
@@ -46,31 +48,31 @@ internal fun Fragment.normalizeRoot(
     }
 }
 
-internal fun ObjectSelectionForest.partitionVariableDemand(): Pair<ObjectSelectionForest, ObjectSelectionForest> {
-    val (static, dynamic) = partitionVariableSelections()
+internal fun ObjectSelectionForest.partitionVariableDemand(selectionForestFactory: SelectionForestFactory): Pair<ObjectSelectionForest, ObjectSelectionForest> {
+    val (static, dynamic) = partitionVariableSelections(selectionForestFactory)
     // Partitioning preserves concrete keys and root uniqueness in each part.
-    return ObjectSelectionForest.of(type, static.map { it as ObjectSelection }) to
-        ObjectSelectionForest.of(type, dynamic.map { it as ObjectSelection })
+    return selectionForestFactory.objectSelectionForestOf(type, static.map { it as ObjectSelection }) to
+        selectionForestFactory.objectSelectionForestOf(type, dynamic.map { it as ObjectSelection })
 }
 
-internal fun SelectionForest.partitionVariableDemand(): Pair<SelectionForest, SelectionForest> {
-    val (static, dynamic) = partitionVariableSelections()
-    return static.toSelectionForest() to dynamic.toSelectionForest()
+internal fun SelectionForest.partitionVariableDemand(selectionForestFactory: SelectionForestFactory?): Pair<SelectionForest, SelectionForest> {
+    val (static, dynamic) = partitionVariableSelections(selectionForestFactory)
+    return selectionForestFactory.adopt(static) to selectionForestFactory.adopt(dynamic)
 }
 
-private fun SelectionForest.partitionVariableSelections(): Pair<List<Selection>, List<Selection>> {
+private fun SelectionForest.partitionVariableSelections(selectionForestFactory: SelectionForestFactory?): Pair<List<Selection>, List<Selection>> {
     val static = mutableListOf<Selection>()
     val dynamic = mutableListOf<Selection>()
     forEach { selection ->
         if (selection.key.arguments.usedVariables().isNotEmpty() || selection.inclusionCondition !== InclusionCondition.Always) {
             dynamic += selection
         } else {
-            val (staticChildren, dynamicChildren) = selection.subselections.partitionVariableDemand()
+            val (staticChildren, dynamicChildren) = selection.subselections.partitionVariableDemand(selectionForestFactory)
             if (dynamicChildren.isEmpty()) {
                 static += selection
             } else {
-                static += Selection.of(selection.key, selection.possibleTypes, staticChildren)
-                dynamic += Selection.of(selection.key, selection.possibleTypes, dynamicChildren)
+                static += selectionForestFactory.select(selection.key, selection.possibleTypes, staticChildren)
+                dynamic += selectionForestFactory.select(selection.key, selection.possibleTypes, dynamicChildren)
             }
         }
     }

@@ -15,6 +15,7 @@ import viaduct.engine.runtime2.model.ResolverTarget
 import viaduct.engine.runtime2.model.RootFieldReferenceData
 import viaduct.engine.runtime2.model.Selection
 import viaduct.engine.runtime2.model.SelectionForest
+import viaduct.engine.runtime2.model.SelectionForestFactory
 import viaduct.engine.runtime2.model.decodeNodeReferenceId
 import viaduct.engine.runtime2.model.emptyFragmentOf
 import viaduct.engine.runtime2.model.engineObjectDataOf
@@ -75,7 +76,13 @@ import viaduct.graphql.schema.ViaductSchema
 import viaduct.graphql.schema.isNode
 import viaduct.graphql.utils.GraphQLTypeRelation
 
-/** Assembles registrations whose definitions and targets belong to [schema]'s canonical lowered schema. */
+/**
+ * Assembles registrations whose definitions and targets belong to [schema]'s canonical lowered schema.
+ *
+ * Every prepared selection comes from [selectionForestFactory], which the registry exposes to its world.
+ * An engine passes the factory it already used for its inputs. A directly assembled registry starts a new
+ * world with its own factory.
+ */
 fun resolverRegistryOf(
     schema: ViaductAndGJSchema,
     nodeResolvers: Map<ViaductSchema.Object, NodeResolverFunction>,
@@ -83,6 +90,7 @@ fun resolverRegistryOf(
     fieldCheckers: Map<ViaductSchema.ObjectField, FieldCheckerResolver> = emptyMap(),
     typeCheckers: Map<ViaductSchema.Object, TypeCheckerResolver> = emptyMap(),
     variableProviders: Map<Arguments.Variable, VariableDeclaration>,
+    selectionForestFactory: SelectionForestFactory = SelectionForestFactory(),
 ): ResolverRegistry =
     resolverRegistryOf(
         schema,
@@ -91,6 +99,7 @@ fun resolverRegistryOf(
         fieldCheckers,
         typeCheckers,
         variableProviders,
+        selectionForestFactory,
         fieldDependenciesEnabled = emptyMap(),
     )
 
@@ -101,6 +110,7 @@ internal fun resolverRegistryOf(
     fieldCheckers: Map<ViaductSchema.ObjectField, FieldCheckerResolver>,
     typeCheckers: Map<ViaductSchema.Object, TypeCheckerResolver>,
     variableProviders: Map<Arguments.Variable, VariableDeclaration>,
+    selectionForestFactory: SelectionForestFactory,
     fieldDependenciesEnabled: Map<ViaductSchema.ObjectField, (EngineExecutionContext?) -> Boolean>,
     argumentSelectionsPreserved: Map<ViaductSchema.ObjectField, (EngineExecutionContext?) -> Boolean> = emptyMap(),
 ): ResolverRegistry {
@@ -136,12 +146,12 @@ internal fun resolverRegistryOf(
             val variablesByName = variablesByField[field].orEmpty()
             resolver
                 .mapObjectFragment { fragment ->
-                    fragment.mapVariables { variable ->
+                    fragment.mapVariables(selectionForestFactory) { variable ->
                         variablesByName[variable.variableName]
                             ?: variable
                     }
                 }.mapQueryFragment { fragment ->
-                    fragment.mapVariables { variable ->
+                    fragment.mapVariables(selectionForestFactory) { variable ->
                         variablesByName[variable.variableName]
                             ?: variable
                     }
@@ -152,7 +162,7 @@ internal fun resolverRegistryOf(
             val variablesByName = variablesByField.getValue(variable.fieldValueResolverField)
             when (declaration) {
                 is FromField ->
-                    declaration.mapVariables { referenced ->
+                    declaration.mapVariables(selectionForestFactory) { referenced ->
                         variablesByName[referenced.variableName] ?: referenced
                     }
                 else -> declaration
@@ -161,9 +171,10 @@ internal fun resolverRegistryOf(
     return ResolverRegistryImpl(
         schema = schema.loweredSchema,
         fieldResolverDefinitions = registryResolvers,
-        fieldCheckers = fieldCheckers,
-        typeCheckers = typeCheckers,
+        fieldCheckers = fieldCheckers.mapValues { (_, checker) -> checker.preparedWith(selectionForestFactory) },
+        typeCheckers = typeCheckers.mapValues { (_, checker) -> checker.preparedWith(selectionForestFactory) },
         variableDeclarations = registryVariableProviders,
+        selectionForestFactory = selectionForestFactory,
         fieldDependenciesEnabled = fieldDependenciesEnabled,
         argumentSelectionsPreserved = argumentSelectionsPreserved,
     )
@@ -417,6 +428,7 @@ private class ResolverRegistryImpl(
     private val fieldCheckers: Map<ViaductSchema.ObjectField, FieldCheckerResolver>,
     private val typeCheckers: Map<ViaductSchema.Object, TypeCheckerResolver>,
     variableDeclarations: Map<Arguments.Variable, VariableDeclaration>,
+    override val selectionForestFactory: SelectionForestFactory,
     fieldDependenciesEnabled: Map<ViaductSchema.ObjectField, (EngineExecutionContext?) -> Boolean>,
     private val argumentSelectionsPreserved: Map<ViaductSchema.ObjectField, (EngineExecutionContext?) -> Boolean>,
 ) : ResolverRegistry, FixedSuccessorDemandCacheOwner, EmptyResolverInputCacheOwner {
@@ -633,11 +645,9 @@ private class ResolverRegistryImpl(
                                 implicatedVertices(
                                     Fragment.of(
                                         providerType,
-                                        selectionForestOf(
-                                            definition.path.toSelection(
-                                                setOf(providerType),
-                                                conditions,
-                                            ),
+                                        definition.path.toSelectionForest(
+                                            setOf(providerType),
+                                            conditions,
                                         ),
                                     ),
                                     variable.fieldValueResolverField,
@@ -667,6 +677,7 @@ private class ResolverRegistryImpl(
                                 )
                             },
                             field = site.field,
+                            selectionForestFactory = selectionForestFactory,
                         ).withDependenciesEnabled(fieldDependenciesEnabled[site.field])
                 }
                 is DependencyVertex.Variable, is DependencyVertex.Checker -> Unit
@@ -708,7 +719,10 @@ private class ResolverRegistryImpl(
         context: EngineExecutionContext?,
     ): ConstructionDemandTemplate? = precomputedDemand[field]?.get(resolver(field).dependenciesFor(context))
 
-    override fun checkerParentDemand(checker: CheckerResolverBase<*>): CheckerParentConstructionDemand = checkerParentDemand.getValue(checker)
+    override fun checkerParentDemand(checker: CheckerResolverBase<*>): CheckerParentConstructionDemand =
+        requireNotNull(checkerParentDemand[checker]) {
+            "Parent demand is available only for a checker returned by this registry's fieldChecker or typeChecker: ${checker.target.render()}"
+        }
 
     override fun parentSelectionDemand(type: ViaductSchema.Object): Map<String, ParentSelectionDemand> = parentSelectionDemand[type].orEmpty()
 
@@ -717,7 +731,7 @@ private class ResolverRegistryImpl(
         return buildMap {
             fieldResolvers.forEach { (field, resolver) ->
                 fun fragmentDemand(demand: ObjectSelectionForest): FragmentConstructionDemandTemplate {
-                    val (reusable, templated) = demand.partitionVariableDemand()
+                    val (reusable, templated) = demand.partitionVariableDemand(selectionForestFactory)
                     return FragmentConstructionDemandTemplate(
                         reusableDemand = reusable,
                         reusableParentDemand = parentCompiler.compile(reusable),
@@ -738,7 +752,7 @@ private class ResolverRegistryImpl(
                                 objectField.containingDef != queryType -> null
                                 inputs.objectFragment.isEmpty() -> queryDemand
                                 inputs.queryFragment.isEmpty() -> objectDemand
-                                else -> fragmentDemand(listOf(inputs.objectFragment, inputs.queryFragment).flatMerge(queryType))
+                                else -> fragmentDemand(listOf(inputs.objectFragment, inputs.queryFragment).flatMerge(queryType, selectionForestFactory))
                             },
                         )
                     }
@@ -865,14 +879,14 @@ private class ResolverRegistryImpl(
             }
         }
 
-    private fun List<ObjectEngineResult.Key>.toSelection(
+    private fun List<ObjectEngineResult.Key>.toSelectionForest(
         possibleTypes: Set<ViaductSchema.Object>,
         conditions: List<InclusionCondition>,
-    ): Selection {
+    ): SelectionForest {
         val key = first()
         val remaining = drop(1)
         val outputType = key.field.type.baseTypeDef
-        return Selection.of(
+        val selection = selectionForestFactory.selectionOf(
             key = key,
             possibleTypes = possibleTypes,
             inclusionCondition = conditions.first(),
@@ -881,9 +895,10 @@ private class ResolverRegistryImpl(
                     selectionForestOf()
                 } else {
                     require(outputType is ViaductSchema.CompositeTypeDef)
-                    selectionForestOf(remaining.toSelection(outputType.possibleObjectTypes, conditions.drop(1)))
+                    remaining.toSelectionForest(outputType.possibleObjectTypes, conditions.drop(1))
                 },
         )
+        return selectionForestFactory.selectionForestOf(listOf(selection))
     }
 
     private fun implicatedVertices(

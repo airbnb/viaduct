@@ -9,6 +9,7 @@ import kotlin.test.assertNotSame
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import viaduct.engine.runtime2.airbnb.resolverRegistryWithRequestDependencies
+import viaduct.engine.runtime2.model.SelectionForestFactory
 import viaduct.engine.runtime2.model.emptyFragmentOf
 import viaduct.engine.runtime2.model.requireObjectField
 import viaduct.engine.runtime2.model.requireQueryTypeDef
@@ -59,6 +60,7 @@ class EmptyResolverInputCacheTest {
             variableProviders = emptyMap(),
             fieldDependenciesEnabled = emptyMap(),
             argumentSelectionsPreserved = mapOf(value to { true }),
+            selectionForestFactory = SelectionForestFactory(),
         )
         assertSame(registry.emptyResolverInput(query), registry.emptyResolverInput(query))
         assertSame(query, registry.emptyResolverInput(query).schemaType)
@@ -74,6 +76,7 @@ class EmptyResolverInputCacheTest {
                 variableProviders = emptyMap(),
                 fieldDependenciesEnabled = emptyMap(),
                 argumentSelectionsPreserved = mapOf(schema.requireObjectField("Other", "other") to { true }),
+                selectionForestFactory = SelectionForestFactory(),
             )
         }
     }

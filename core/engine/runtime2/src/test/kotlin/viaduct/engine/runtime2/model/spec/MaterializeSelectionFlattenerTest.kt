@@ -11,6 +11,7 @@ import viaduct.engine.runtime2.model.InclusionCondition
 import viaduct.engine.runtime2.model.MaterializeSelectionForest
 import viaduct.engine.runtime2.model.ObjectEngineResult
 import viaduct.engine.runtime2.model.ResolverTarget
+import viaduct.engine.runtime2.model.SelectionForestFactory
 import viaduct.engine.runtime2.model.merge
 import viaduct.engine.runtime2.model.requireField
 import viaduct.engine.runtime2.model.requireObjectField
@@ -28,7 +29,7 @@ class MaterializeSelectionFlattenerTest {
         val world = TestWorld.fromSDL("type Query { value: String }")
         val schema = world.schemas
         val (_, selections) =
-            GJSelectionParser(schema.graphQLSchema, schema.loweredSchema, emptyMap())
+            GJSelectionParser(schema.graphQLSchema, schema.loweredSchema, emptyMap(), selectionForestFactory = SelectionForestFactory())
                 .materializeSelectionsFrom(
                     """
                     fragment ResolverInput on Query {
@@ -65,6 +66,7 @@ class MaterializeSelectionFlattenerTest {
                     UnboundVariables.SuppliedBy(
                         ResolverTarget.FieldValueResolverTarget(schema.loweredSchema.requireObjectField("Query", "value")),
                     ),
+                selectionForestFactory = SelectionForestFactory(),
             )
                 .materializeSelectionsFrom(
                     """
@@ -114,7 +116,7 @@ class MaterializeSelectionFlattenerTest {
         assertEquals(setOf("release", "version"), collected.responseKeys())
         assertEquals(collected["release"].key, collected["version"].key)
         assertTrue(
-            selections.constructionSelections().all { selection ->
+            SelectionForestFactory().constructionSelections(selections).all { selection ->
                 selection.key.field == fixture.schema.requireField("Query", "version")
             },
         )
@@ -365,7 +367,7 @@ class MaterializeSelectionFlattenerTest {
             )
         val schema = world.schemas
         val parsed =
-            GJSelectionParser(schema.graphQLSchema, schema.loweredSchema, emptyMap())
+            GJSelectionParser(schema.graphQLSchema, schema.loweredSchema, emptyMap(), selectionForestFactory = SelectionForestFactory())
                 .specSelectionsFrom(
                     "fragment ResolverInput on Query { account: user { id } }",
                 )
@@ -376,8 +378,8 @@ class MaterializeSelectionFlattenerTest {
         assertEquals("user", account.key.field.name)
         assertEquals(
             setOf("user"),
-            selections
-                .constructionSelections()
+            SelectionForestFactory()
+                .constructionSelections(selections)
                 .merge(schema.loweredSchema.requireQueryTypeDef())
                 .keys()
                 .mapTo(linkedSetOf()) { key -> key.field.name },

@@ -84,8 +84,8 @@ sealed interface MaterializeSelection {
  * A free commutative collection of opaque [MaterializeSelection] source occurrences.
  *
  * Every occurrence retains its response key and applicability guard. Use [collect] only after the
- * concrete parent object type is known. Use [constructionSelections] when ordinary alias-free OER
- * demand is required.
+ * concrete parent object type is known. Use [SelectionForestFactory.constructionSelections] when
+ * ordinary alias-free OER demand is required.
  */
 sealed interface MaterializeSelectionForest {
     val size: Int
@@ -103,14 +103,6 @@ sealed interface MaterializeSelectionForest {
     fun single(): MaterializeSelection
 
     operator fun plus(other: MaterializeSelectionForest): MaterializeSelectionForest
-
-    /**
-     * Returns the ordinary construction view, recursively erasing only response-key information.
-     *
-     * Source occurrences, canonical keys, applicability guards, and nested construction selections
-     * are preserved.
-     */
-    fun constructionSelections(): SelectionForest
 
     /**
      * Filters this forest to [type] and collects co-applicable occurrences by response key. The
@@ -263,19 +255,20 @@ private class MaterializeSelectionForestImpl(
 
     override fun plus(other: MaterializeSelectionForest): MaterializeSelectionForest = MaterializeSelectionForestImpl(selections + other.occurrences())
 
-    private val construction: SelectionForest by lazy {
-        selections
-            .map { selection ->
-                Selection.of(
-                    key = selection.key,
-                    possibleTypes = selection.possibleTypes,
-                    inclusionCondition = selection.inclusionCondition,
-                    subselections = selection.subselections.constructionSelections(),
-                )
-            }.toSelectionForest()
-    }
+    // Factory and view are published together so a view is never read as another factory's result.
+    @Volatile
+    private var constructionView: ConstructionView? = null
 
-    override fun constructionSelections(): SelectionForest = construction
+    fun retainedConstructionView(
+        factory: SelectionForestFactory,
+        convert: (List<MaterializeSelection>) -> SelectionForest,
+    ): SelectionForest {
+        constructionView?.let { if (it.factory === factory) return it.selections }
+        return synchronized(this) {
+            constructionView?.takeIf { it.factory === factory }?.selections
+                ?: convert(selections).also { constructionView = ConstructionView(factory, it) }
+        }
+    }
 
     override fun collect(type: ViaductSchema.Object): ObjectMaterializeSelectionForest {
         // Layouts retain immutable keys and child forests, never materialized values or fetched variable bindings.
@@ -338,6 +331,11 @@ private class MaterializeSelectionForestImpl(
     fun occurrences(): List<MaterializeSelection> = selections
 }
 
+private class ConstructionView(
+    val factory: SelectionForestFactory,
+    val selections: SelectionForest,
+)
+
 private class ObjectMaterializeSelectionForestImpl(
     override val type: ViaductSchema.Object,
     private val selectionsByResponseKey: Map<String, ObjectMaterializeSelection>,
@@ -355,6 +353,17 @@ private class ObjectMaterializeSelectionForestImpl(
 }
 
 private fun MaterializeSelectionForest.occurrences(): List<MaterializeSelection> = (this as MaterializeSelectionForestImpl).occurrences()
+
+/**
+ * Returns the construction view that [factory] prepared for this forest, or retains the result of [convert].
+ *
+ * Only [SelectionForestFactory.constructionSelections] calls this; it owns the conversion. The view stays
+ * with the source forest because one child forest can be reachable through exponentially many fragment paths.
+ */
+internal fun MaterializeSelectionForest.retainedConstructionView(
+    factory: SelectionForestFactory,
+    convert: (List<MaterializeSelection>) -> SelectionForest,
+): SelectionForest = (this as MaterializeSelectionForestImpl).retainedConstructionView(factory, convert)
 
 /** Whether bound variable values for an occurrence can change any key or guard in this immutable forest. */
 internal fun MaterializeSelectionForest.containsVariables(): Boolean = (this as MaterializeSelectionForestImpl).containsVariables

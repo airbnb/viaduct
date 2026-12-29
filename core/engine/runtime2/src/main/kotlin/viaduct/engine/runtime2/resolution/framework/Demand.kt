@@ -5,6 +5,8 @@ import viaduct.engine.runtime2.model.InclusionCondition
 import viaduct.engine.runtime2.model.ObjectEngineResult
 import viaduct.engine.runtime2.model.ObjectSelectionForest
 import viaduct.engine.runtime2.model.SelectionForest
+import viaduct.engine.runtime2.model.SelectionForestFactory
+import viaduct.engine.runtime2.model.concatenatedWith
 import viaduct.engine.runtime2.model.guardedBy
 import viaduct.engine.runtime2.model.merge
 import viaduct.engine.runtime2.model.selectionForestOf
@@ -32,9 +34,11 @@ class Demand<out S : SelectionForest>(
     val typeCheckDemanded: Boolean,
     /** Runtime provenance of checked incoming edges, independent of local field activation. */
     val typeCheckCondition: InclusionCondition = if (typeCheckDemanded) InclusionCondition.Always else InclusionCondition.Never,
+    /** The world's factory when preparation creates this demand; execution omits it. */
+    selectionForestFactory: SelectionForestFactory? = null,
 ) {
     /** All values that must be constructed, independent of how their consumers read them. */
-    val values: SelectionForest = checked + unchecked
+    val values: SelectionForest = checked.concatenatedWith(unchecked, selectionForestFactory)
 
     companion object {
         /** No field or root-occurrence demand; the identity element for [plus]. */
@@ -82,15 +86,19 @@ internal operator fun Demand<SelectionForest>.plus(other: Demand<SelectionForest
     }
 
 /** Applies the same inclusion guard without losing demand provenance. */
-internal fun Demand<SelectionForest>.guardedBy(condition: InclusionCondition): Demand<SelectionForest> =
+internal fun Demand<SelectionForest>.guardedBy(
+    condition: InclusionCondition,
+    selectionForestFactory: SelectionForestFactory? = null,
+): Demand<SelectionForest> =
     if (condition === InclusionCondition.Always) {
         this
     } else {
         Demand(
-            checked = checked.guardedBy(condition),
-            unchecked = unchecked.guardedBy(condition),
+            checked = checked.guardedBy(condition, selectionForestFactory),
+            unchecked = unchecked.guardedBy(condition, selectionForestFactory),
             typeCheckDemanded = typeCheckDemanded,
             typeCheckCondition = typeCheckCondition.and(condition),
+            selectionForestFactory = selectionForestFactory,
         )
     }
 

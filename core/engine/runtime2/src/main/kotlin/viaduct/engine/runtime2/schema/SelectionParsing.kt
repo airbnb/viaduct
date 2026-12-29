@@ -17,6 +17,7 @@ import viaduct.engine.runtime2.model.MutationSelectionForest
 import viaduct.engine.runtime2.model.OperationSelections
 import viaduct.engine.runtime2.model.ResolverTarget
 import viaduct.engine.runtime2.model.SelectionForest
+import viaduct.engine.runtime2.model.SelectionForestFactory
 import viaduct.engine.runtime2.model.registry.Assumptions
 import viaduct.graphql.schema.ViaductSchema
 
@@ -42,7 +43,7 @@ fun Assumptions.selectionsFrom(
     locale: Locale = Locale.getDefault(),
     fragmentsByName: Map<String, FragmentDefinition> = emptyMap(),
 ): OperationSelections =
-    GJSelectionParser(sourceSchema, schema, emptyMap())
+    GJSelectionParser(sourceSchema, schema, emptyMap(), selectionForestFactory)
         .selectionsFrom(operation, variables, graphQLContext, locale, fragmentsByName)
 
 /** Parses and decodes one validated query or mutation operation with raw request variables. */
@@ -120,6 +121,7 @@ fun ViaductAndGJSchema.materializeSelectionsFrom(
         sourceSchema = graphQLSchema,
         schema = loweredSchema,
         variableBindings = variableBindings,
+        selectionForestFactory = SelectionForestFactory(),
         unboundVariables =
             UnboundVariables.of(variableTarget ?: variableField?.let(ResolverTarget::FieldValueResolverTarget)),
         preserveSourceResponseKeys = preserveSourceResponseKeys,
@@ -127,6 +129,7 @@ fun ViaductAndGJSchema.materializeSelectionsFrom(
 
 internal fun ViaductAndGJSchema.specFragmentFromDocument(
     document: Document,
+    selectionForestFactory: SelectionForestFactory,
     variableBindings: Map<String, BoundInputData?> = emptyMap(),
     variableField: ViaductSchema.ObjectField? = null,
     variableTarget: ResolverTarget? = null,
@@ -135,6 +138,7 @@ internal fun ViaductAndGJSchema.specFragmentFromDocument(
         sourceSchema = graphQLSchema,
         schema = loweredSchema,
         variableBindings = variableBindings,
+        selectionForestFactory = selectionForestFactory,
         unboundVariables = UnboundVariables.of(variableTarget ?: variableField?.let(ResolverTarget::FieldValueResolverTarget)),
         preserveSourceResponseKeys = true,
     ).specSelectionsFrom(document)
@@ -143,18 +147,22 @@ internal fun ViaductAndGJSchema.specFragmentFromDocument(
 internal fun ViaductAndGJSchema.subqueryFragmentFromDocument(
     document: Document,
     variableBindings: Map<String, BoundInputData?>,
+    selectionForestFactory: SelectionForestFactory,
 ): ParsedSpecFragment =
     GJSelectionParser(
         sourceSchema = graphQLSchema,
         schema = loweredSchema,
         variableBindings = variableBindings,
+        selectionForestFactory = selectionForestFactory,
         unboundVariables = UnboundVariables.LeftOut,
         preserveSourceResponseKeys = true,
     ).specSelectionsFrom(document)
 
+/** Schema-only decoding has no reasoning world, so each call uses an isolated factory. */
 private fun ViaductAndGJSchema.selectionParser(): GJSelectionParser =
     GJSelectionParser(
         sourceSchema = graphQLSchema,
         schema = loweredSchema,
         variableBindings = emptyMap(),
+        selectionForestFactory = SelectionForestFactory(),
     )

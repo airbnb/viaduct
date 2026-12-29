@@ -9,7 +9,7 @@ import viaduct.graphql.schema.ViaductSchema
  *
  * [materializeSelections] are the response-key-preserving flattened field occurrences of a
  * post-validation selection set interpreted with [nominalType]. [subselections] is their ordinary
- * construction view.
+ * construction view, prepared by [SelectionForestFactory].
  *
  * ### Invariant: fragment-well-foundedness
  *
@@ -29,14 +29,16 @@ sealed interface Fragment {
 
     /** The ordinary construction view of [materializeSelections]. */
     val subselections: SelectionForest
-        get() = materializeSelections.constructionSelections()
 
     companion object {
+        /** Prepares the construction view with [selectionForestFactory] on first use. */
         fun of(
             nominalType: ViaductSchema.CompositeTypeDef,
             materializeSelections: MaterializeSelectionForest,
-        ): Fragment = FragmentImpl(nominalType, materializeSelections)
+            selectionForestFactory: SelectionForestFactory,
+        ): Fragment = FragmentImpl(nominalType, materializeSelections, lazy { selectionForestFactory.constructionSelections(materializeSelections) })
 
+        /** Uses the already-created [subselections] as the construction view. */
         fun of(
             nominalType: ViaductSchema.CompositeTypeDef,
             subselections: SelectionForest,
@@ -44,6 +46,7 @@ sealed interface Fragment {
             FragmentImpl(
                 nominalType,
                 subselections.toCanonicalMaterializeSelectionForest(),
+                lazyOf(subselections),
             )
     }
 }
@@ -51,7 +54,10 @@ sealed interface Fragment {
 private class FragmentImpl(
     override val nominalType: ViaductSchema.CompositeTypeDef,
     override val materializeSelections: MaterializeSelectionForest,
-) : Fragment
+    constructionView: Lazy<SelectionForest>,
+) : Fragment {
+    override val subselections: SelectionForest by constructionView
+}
 
 /** Constructs an empty requirement that GraphQL fragment text cannot express. */
 fun ViaductSchema.emptyFragmentOf(typeName: String): Fragment =

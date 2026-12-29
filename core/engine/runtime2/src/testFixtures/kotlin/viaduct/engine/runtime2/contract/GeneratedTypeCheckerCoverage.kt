@@ -11,6 +11,7 @@ import viaduct.engine.runtime2.model.ObjectEngineResult
 import viaduct.engine.runtime2.model.PathComponent
 import viaduct.engine.runtime2.model.ResolverOccurrenceId
 import viaduct.engine.runtime2.model.SelectionForest
+import viaduct.engine.runtime2.model.SelectionForestFactory
 import viaduct.engine.runtime2.model.merge
 import viaduct.engine.runtime2.model.objectKey
 import viaduct.engine.runtime2.model.registry.ProviderFragment
@@ -201,9 +202,9 @@ fun GeneratedResolutionObservation.typeCheckerCoverage(): Set<GeneratedTypeCheck
                                 GeneratedTypeCheckerSignature.SUCCESS_WITH_RESOLVER_INPUT
                             },
                         )
-                        recordCheckedInputs(root, selectedPath.dropLast(1), invocation.inputSelections.constructionSelections())
+                        recordCheckedInputs(root, selectedPath.dropLast(1), SelectionForestFactory().constructionSelections(invocation.inputSelections))
                         observer.queryFragmentResults(id).forEach { queryRoot ->
-                            recordCheckedInputs(queryRoot, emptyList(), invocation.queryInputSelections.constructionSelections())
+                            recordCheckedInputs(queryRoot, emptyList(), SelectionForestFactory().constructionSelections(invocation.queryInputSelections))
                         }
                     }
                 }

@@ -26,6 +26,7 @@ import viaduct.engine.runtime.InternalEngineExecutionContext
 import viaduct.engine.runtime.NodeDataLoader
 import viaduct.engine.runtime2.model.RootFieldReferenceData
 import viaduct.engine.runtime2.model.RootFieldReferenceDataCarrier
+import viaduct.engine.runtime2.model.SelectionForestFactory
 import viaduct.engine.runtime2.model.nodeRootFieldReferenceOf
 import viaduct.engine.runtime2.model.registry.ResolutionExecutionContext
 import viaduct.engine.runtime2.model.requireObjectField
@@ -43,13 +44,14 @@ internal class Runtime2EngineExecutionContext(
     private val delegate: EngineExecutionContext,
     private val schemas: ViaductAndGJSchema,
     private val resolutionContext: ResolutionExecutionContext,
+    private val selectionForestFactory: SelectionForestFactory,
 ) : EngineExecutionContext by delegate,
     InternalEngineExecutionContext,
     DispatcherExecutionContext {
     override fun forBatch(invocationContexts: Map<Any, EngineExecutionContext>): EngineExecutionContext = Runtime2BatchExecutionContext(this, invocationContexts)
 
     override val executionHandle: EngineExecutionContext.ExecutionHandle by lazy {
-        Runtime2ExecutionHandle(delegate.engine, schemas, resolutionContext, delegate as? Runtime2NodeLoaderContext)
+        Runtime2ExecutionHandle(delegate.engine, schemas, resolutionContext, selectionForestFactory, delegate as? Runtime2NodeLoaderContext)
     }
 
     override fun fieldDataLoader(resolver: FieldResolverExecutor): FieldLoader =
@@ -195,6 +197,7 @@ internal class Runtime2ExecutionHandle(
     val engine: Engine,
     private val schemas: ViaductAndGJSchema,
     private val resolutionContext: ResolutionExecutionContext,
+    private val selectionForestFactory: SelectionForestFactory,
     private val nodeLoaderContext: Runtime2NodeLoaderContext?,
 ) : EngineExecutionContext.ExecutionHandle {
     suspend fun resolveSelectionSet(
@@ -214,6 +217,7 @@ internal class Runtime2ExecutionHandle(
             schemas.subqueryFragmentFromDocument(
                 document = selectionSet.toFragment().parsedDocument,
                 variableBindings = selectionSet.variables,
+                selectionForestFactory = selectionForestFactory,
             ).fragment
         val selections = fragment.materializeSelections
         return when (options.operationType) {
@@ -222,7 +226,7 @@ internal class Runtime2ExecutionHandle(
                 try {
                     resolutionContext.resolveMutationSelectionSet(
                         selections,
-                        selections.mutationSelections(schemas.loweredSchema, rootType),
+                        selections.mutationSelections(schemas.loweredSchema, rootType, selectionForestFactory),
                     )
                 } finally {
                     nodeLoaderContext?.discardNodeLoaders()
