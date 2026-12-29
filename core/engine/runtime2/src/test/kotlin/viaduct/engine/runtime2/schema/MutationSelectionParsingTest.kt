@@ -2,13 +2,15 @@ package viaduct.engine.runtime2.schema
 
 import graphql.schema.idl.SchemaParser
 import graphql.schema.idl.UnExecutableSchemaGenerator
+import java.util.Collections
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertInstanceOf
 import org.junit.jupiter.api.Assertions.assertNotEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
-import viaduct.engine.runtime2.model.InclusionCondition
+import viaduct.engine.runtime2.model.MutationSelection
 import viaduct.engine.runtime2.model.MutationSelectionForest
 
 class MutationSelectionParsingTest {
@@ -45,11 +47,16 @@ class MutationSelectionParsingTest {
         assertEquals(listOf("second", "group", "third"), selections.map { it.responseKey })
         assertEquals(selections.first().key, selections.last().key)
         assertNotEquals(selections.first().responseKey, selections.last().responseKey)
-        assertTrue(selections.all { it.possibleTypes == setOf(forest.type) && it.inclusionCondition === InclusionCondition.Always })
-        val group = selections[1].subselections as MutationSelectionForest
+        assertTrue(selections.all { it.key.field.containingDef == forest.type })
+        val group = assertInstanceOf(MutationSelection.Namespace::class.java, selections[1]).subselections
         assertEquals(listOf("nested", "first"), group.orderedSelections().map { it.responseKey })
-        assertInstanceOf(MutationSelectionForest::class.java, group.orderedSelections().first().subselections)
-        assertTrue(selections.first().subselections !is MutationSelectionForest)
+        val nested = assertInstanceOf(MutationSelection.Namespace::class.java, group.orderedSelections().first()).subselections
+        val activeFields = listOf(selections.first(), selections.last(), nested.orderedSelections().single(), group.orderedSelections().last())
+        activeFields.forEach { field ->
+            val payload = assertInstanceOf(MutationSelection.Field::class.java, field).subselections
+            assertTrue(payload.all { it.key.field.name == "value" })
+            assertFalse(payload.isEmpty())
+        }
     }
 
     @Test
@@ -59,6 +66,25 @@ class MutationSelectionParsingTest {
             mapOf("enabled" to false),
         ) as MutationSelectionForest
         assertEquals(listOf("kept"), forest.orderedSelections().map { it.responseKey })
+    }
+
+    @Test
+    fun `execution order survives attempts to modify the source and returned lists`() {
+        val decoded = schemas.operationSelectionsFrom(
+            "mutation { first: update { value } second: update { value } third: update { value } }",
+        ) as MutationSelectionForest
+        val source = decoded.orderedSelections().toMutableList()
+        val forest = MutationSelectionForest.of(schemas.loweredSchema, decoded.type, source)
+
+        source.reverse()
+        source.removeLast()
+        // Java callers see the returned list as mutable.
+        @Suppress("UNCHECKED_CAST")
+        val returned = forest.orderedSelections() as MutableList<MutationSelection>
+        assertThrows<UnsupportedOperationException> { Collections.reverse(returned) }
+        assertThrows<UnsupportedOperationException> { returned.clear() }
+
+        assertEquals(listOf("first", "second", "third"), forest.orderedSelections().map { it.responseKey })
     }
 
     @Test

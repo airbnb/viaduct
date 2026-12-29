@@ -30,7 +30,7 @@ import viaduct.engine.runtime2.model.testing.TestWorld
 import viaduct.engine.runtime2.model.testing.emptyFragmentOf
 import viaduct.engine.runtime2.model.testing.fragmentFrom
 import viaduct.engine.runtime2.resolution.framework.SharedOperationContext
-import viaduct.engine.runtime2.schema.operationSelectionsFrom
+import viaduct.engine.runtime2.schema.querySelectionsFrom
 import viaduct.graphql.schema.graphqljava.gjDef
 
 /** Grounded object-rooted checker inputs, composed by Resolver22 and Resolver23. */
@@ -187,7 +187,7 @@ interface GroundedFieldCheckerObjectFragmentContract {
         val result =
             coroutineResolverSubject.resolve(
                 SharedOperationContext.create(world),
-                worldFixture.schemas.operationSelectionsFrom("{ item { checked(seed: 5) } }"),
+                worldFixture.schemas.querySelectionsFrom("{ item { checked(seed: 5) } }"),
             )
         val itemKey =
             ObjectEngineResult.GroundKey.of(

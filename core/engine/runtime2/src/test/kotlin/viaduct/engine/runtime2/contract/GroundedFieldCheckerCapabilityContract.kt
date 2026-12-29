@@ -23,7 +23,7 @@ import viaduct.engine.runtime2.model.testing.emptyFragmentOf
 import viaduct.engine.runtime2.model.testing.fragmentFrom
 import viaduct.engine.runtime2.model.testing.objectOf
 import viaduct.engine.runtime2.resolution.framework.SharedOperationContext
-import viaduct.engine.runtime2.schema.operationSelectionsFrom
+import viaduct.engine.runtime2.schema.querySelectionsFrom
 
 /** Load-bearing grounded checker semantics composed by Resolver22. */
 interface GroundedFieldCheckerCapabilityContract {
@@ -45,7 +45,7 @@ interface GroundedFieldCheckerCapabilityContract {
             val result =
                 coroutineResolverSubject.resolve(
                     SharedOperationContext.create(world),
-                    fixture.world.schemas.operationSelectionsFrom("{ item { a } }"),
+                    fixture.world.schemas.querySelectionsFrom("{ item { a } }"),
                 )
             val item = result.chainObjectValue(world, "Query", "item")
             val bValue = item.chainCell(world, "Item", "b").value.get()
@@ -83,7 +83,7 @@ interface GroundedFieldCheckerCapabilityContract {
         val result =
             coroutineResolverSubject.resolve(
                 SharedOperationContext.create(world),
-                fixture.world.schemas.operationSelectionsFrom("{ item { a b c } }"),
+                fixture.world.schemas.querySelectionsFrom("{ item { a b c } }"),
             )
         val item = result.chainObjectValue(world, "Query", "item")
 
@@ -134,7 +134,7 @@ interface GroundedFieldCheckerCapabilityContract {
         )
         val result = coroutineResolverSubject.resolve(
             SharedOperationContext.create(fixture.assumptions),
-            fixture.schemas.operationSelectionsFrom("{ root { result } }"),
+            fixture.schemas.querySelectionsFrom("{ root { result } }"),
         )
         val parent = result.chainObjectValue(fixture.assumptions, "Query", "root")
         assertEquals(1, parent.chainCell(fixture.assumptions, "Parent", "result").value.get())

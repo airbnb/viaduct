@@ -6,6 +6,7 @@ import kotlinx.coroutines.ensureActive
 import viaduct.engine.api.CheckerResult
 import viaduct.engine.runtime2.model.Arguments
 import viaduct.engine.runtime2.model.MutationObjectEngineResult
+import viaduct.engine.runtime2.model.MutationSelection
 import viaduct.engine.runtime2.model.MutationSelectionForest
 import viaduct.engine.runtime2.model.ObjectEngineResult
 import viaduct.engine.runtime2.model.ObjectSelection
@@ -76,14 +77,10 @@ internal class MutationOrchestrationTask<P> private constructor(
             if (checkerExecutionContext == null) {
                 require(operation.world.resolverRegistry.fieldChecker(key.field) == null) { "Mutation namespace field checkers are not supported" }
             }
-            if (selection.subselections is MutationSelectionForest) {
-                target.getCell(key).value.claim()
-            } else {
-                val dependencies = operation.world.resolverRegistry.resolver(key.field).dependenciesFor(operation.engineExecutionContext)
-                require(dependencies.objectFragment.isEmpty() && dependencies.queryFragment.isEmpty()) {
-                    "Mutation resolvers cannot declare object or Query fragments; use ctx.query()"
-                }
-                publications[key] = prepareField(this, occurrence, ObjectSelection.of(key, selection.possibleTypes, selection.subselections))
+            when (selection) {
+                is MutationSelection.Namespace -> target.getCell(key).value.claim()
+                is MutationSelection.Field ->
+                    publications[key] = prepareField(this, occurrence, ObjectSelection.of(key, setOf(target.type), selection.subselections))
             }
         }
         target.freeze()
@@ -111,17 +108,18 @@ internal class MutationOrchestrationTask<P> private constructor(
                         check(cell.value.complete(null))
                         continue
                     }
-                    val subselections = selection.subselections
-                    if (subselections is MutationSelectionForest) {
-                        val typeResult: Promise<CheckerResult?> =
-                            if (checkerExecutionContext != null) Promise.ofDeferred() else Promise.of(null)
-                        val result = MutationObjectEngineResult.of(subselections, typeResult)
-                        val nextOccurrence = OEROccurrence(occurrence.root, occurrence.coordinate(key), result, occurrence)
-                        val next = create(operation, nextOccurrence, subselections, prepareField, namespacePrepared, checkerExecutionContext, creator = this)
-                        next.run()
-                        cell.value.complete(result)
-                    } else {
-                        operation.dispatcher.dispatchMutationField(publications.getValue(key), cell)
+                    when (selection) {
+                        is MutationSelection.Namespace -> {
+                            val subselections = selection.subselections
+                            val typeResult: Promise<CheckerResult?> =
+                                if (checkerExecutionContext != null) Promise.ofDeferred() else Promise.of(null)
+                            val result = MutationObjectEngineResult.of(subselections, typeResult)
+                            val nextOccurrence = OEROccurrence(occurrence.root, occurrence.coordinate(key), result, occurrence)
+                            val next = create(operation, nextOccurrence, subselections, prepareField, namespacePrepared, checkerExecutionContext, creator = this)
+                            next.run()
+                            cell.value.complete(result)
+                        }
+                        is MutationSelection.Field -> operation.dispatcher.dispatchMutationField(publications.getValue(key), cell)
                     }
                 }
             }

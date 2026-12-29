@@ -16,7 +16,7 @@ import viaduct.engine.runtime2.model.testing.objectOf
 import viaduct.engine.runtime2.resolution.framework.ResolverInvocationObservation
 import viaduct.engine.runtime2.resolution.framework.instantiateVariableBindings
 import viaduct.engine.runtime2.resolvers.instantiateVariableBindings
-import viaduct.engine.runtime2.schema.operationSelectionsFrom
+import viaduct.engine.runtime2.schema.querySelectionsFrom
 import viaduct.graphql.schema.ViaductSchema
 
 /**
@@ -154,7 +154,7 @@ interface VariableSelectionIdentityResolverContract : ResolverContract {
                 ),
             )
         val selections =
-            testWorld.schemas.operationSelectionsFrom(
+            testWorld.schemas.querySelectionsFrom(
                 """query { result(seed: 1, other: 1) }""",
             )
 
@@ -243,7 +243,7 @@ interface VariableSelectionIdentityResolverContract : ResolverContract {
         val world = testWorld.assumptions
         val resultKey = world.schema.contractKey("Query", "result")
         val selections =
-            testWorld.schemas.operationSelectionsFrom(
+            testWorld.schemas.querySelectionsFrom(
                 """
                 query {
                   root {

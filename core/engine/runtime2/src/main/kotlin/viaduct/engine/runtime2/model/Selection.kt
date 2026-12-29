@@ -4,9 +4,10 @@ import viaduct.engine.api.EngineObjectData
 import viaduct.graphql.schema.ViaductSchema
 
 /**
- * A collection of opaque [Selection] members, commutative except for [MutationSelectionForest].
- * Ordinary forest construction and concatenation require coherent selections without mutation
- * members or mutation subselections; callers preserve this precondition without another check.
+ * An unordered collection of opaque [Selection] members: ordinary construction demand for a query,
+ * a subscription, or the payload below an active mutation field.
+ * Forest construction and concatenation require coherent selections; callers preserve this
+ * precondition without another check.
  *
  * ### Member Count
  *
@@ -18,10 +19,10 @@ import viaduct.graphql.schema.ViaductSchema
  * ### Equality And Observation
  *
  * Selection and forest equality are undefined, and no operation compares whole [Selection] values
- * or exposes member order except for [MutationSelectionForest]. [merge] is the explicit normalization boundary that compares structural
+ * or exposes member order. [merge] is the explicit normalization boundary that compares structural
  * object keys and coalesces forest members.
  */
-sealed interface SelectionForest {
+sealed interface SelectionForest : OperationSelections {
     val size: Int
 
     fun isEmpty(): Boolean
@@ -165,10 +166,7 @@ fun <T : Any> Iterable<T>.flatMapToSelectionForest(transform: (T) -> SelectionFo
 
 /** Concatenates these forests without comparing their selection occurrences. */
 fun Iterable<SelectionForest>.concatenateSelectionForests(): SelectionForest {
-    if (this is Collection<SelectionForest> && size == 1) {
-        val forest = first()
-        if (forest !is MutationSelectionForest) return forest
-    }
+    if (this is Collection<SelectionForest> && size == 1) return first()
     return flatMapToSelectionForest { forest -> forest }
 }
 
@@ -185,7 +183,6 @@ fun Iterable<SelectionForest>.concatenateSelectionForests(): SelectionForest {
  * concrete runtime parent type is not yet known.
  */
 fun SelectionForest.merge(type: ViaductSchema.Object): ObjectSelectionForest {
-    require(this !is MutationSelectionForest) { "Mutation forests must retain response-key collection and source order" }
     (this as? CachedSelectionForest)?.merged?.let { if (it.type == type) return it }
     return mergeUncached(type).also { (this as? CachedSelectionForest)?.merged = it }
 }
@@ -385,11 +382,10 @@ fun Selection.objectKey(type: ViaductSchema.Object): ObjectEngineResult.ObjectKe
 /**
  * A post-validation field-selection occurrence used for Viaduct field resolution.
  *
- * This is not a GraphQL AST selection or a description of field completion. Ordinary selections
- * omit aliases, response keys, source order, named fragments, inline-fragment nodes, and raw directives.
- * [MutationSelection] retains its response key, and [MutationSelectionForest] stipulates execution order. Inline
- * fragments have already been flattened into the field coordinate in [key], the applicability
- * guard in [possibleTypes], and [inclusionCondition].
+ * This is not a GraphQL AST selection or a description of field completion. Selections omit
+ * aliases, response keys, source order, named fragments, inline-fragment nodes, and raw directives.
+ * Inline fragments have already been flattened into the field coordinate in [key], the
+ * applicability guard in [possibleTypes], and [inclusionCondition].
  *
  * ### Invariant: selection-local-coherence
  *
@@ -573,7 +569,7 @@ private class ObjectSelectionImpl(
 
 /** Conjunctively guards each occurrence while retaining a compact condition graph. */
 fun SelectionForest.guardedBy(condition: InclusionCondition): SelectionForest =
-    if (this !is MutationSelectionForest && (condition === InclusionCondition.Always || isEmpty())) {
+    if (condition === InclusionCondition.Always || isEmpty()) {
         this
     } else {
         mapSelections { selection ->
@@ -743,7 +739,7 @@ private class ConcatenatedSelectionForest(
 
     override fun plus(other: SelectionForest): SelectionForest {
         if (other.isEmpty()) return this
-        // Ordinary forests are unordered; keep an added leaf on the left for chain traversal.
+        // Forests are unordered; keep an added leaf on the left for chain traversal.
         return if (other is ConcatenatedSelectionForest) {
             ConcatenatedSelectionForest(this, other)
         } else {
@@ -782,13 +778,6 @@ private fun SelectionForest.visitWhile(predicate: (Selection) -> Boolean): Boole
                 forest = pending?.removeLastOrNull() ?: return true
             }
         }
-    }
-}
-
-@Suppress("unused")
-private fun Iterable<Selection>.validateOrdinarySelections() {
-    require(none { it is MutationSelection || it.subselections is MutationSelectionForest }) {
-        "An ordinary selection forest cannot contain mutation selections or mutation subselections"
     }
 }
 

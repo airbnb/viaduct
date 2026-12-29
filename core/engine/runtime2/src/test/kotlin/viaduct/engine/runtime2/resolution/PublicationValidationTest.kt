@@ -31,7 +31,7 @@ import viaduct.engine.runtime2.resolution.framework.SharedOperationContext
 import viaduct.engine.runtime2.resolvers.resolver21.CoroutineFieldPublicationOccurrence
 import viaduct.engine.runtime2.resolvers.resolver21.CoroutineFieldResolverTask
 import viaduct.engine.runtime2.resolvers.resolver21.CoroutineOperationContext
-import viaduct.engine.runtime2.schema.operationSelectionsFrom
+import viaduct.engine.runtime2.schema.querySelectionsFrom
 
 class PublicationValidationTest : ResolutionDispatcherResource {
     @Test
@@ -59,7 +59,7 @@ class PublicationValidationTest : ResolutionDispatcherResource {
                     val orchestration = operation.passiveValues.closeAndPrepareOrchestration(
                         OEROccurrence(root, emptyList(), root),
                         world.resolverRegistry.createRootQueryInput(),
-                        Demand.checked(worldFixture.schemas.operationSelectionsFrom("{ invalid sibling }")),
+                        Demand.checked(worldFixture.schemas.querySelectionsFrom("{ invalid sibling }")),
                     )
                     val publications = CoroutineFieldResolverTask.prepareAll(orchestration)
                     val invalid = publications.single { it.selection.key.field.name == "invalid" }
@@ -128,7 +128,7 @@ class PublicationValidationTest : ResolutionDispatcherResource {
                     val orchestration = operation.passiveValues.closeAndPrepareOrchestration(
                         OEROccurrence(root, emptyList(), root),
                         world.resolverRegistry.createRootQueryInput(),
-                        Demand.checked(worldFixture.schemas.operationSelectionsFrom("{ invalid sibling }")),
+                        Demand.checked(worldFixture.schemas.querySelectionsFrom("{ invalid sibling }")),
                     )
                     val publications = FieldResolverTask.prepareAll(orchestration)
                     val invalid = publications.single { it.sourceOccurrence.selection.key.field.name == "invalid" }

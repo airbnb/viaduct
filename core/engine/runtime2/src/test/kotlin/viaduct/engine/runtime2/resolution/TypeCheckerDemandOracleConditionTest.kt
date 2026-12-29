@@ -19,7 +19,7 @@ import viaduct.engine.runtime2.model.requireQueryTypeDef
 import viaduct.engine.runtime2.model.testing.TestWorld
 import viaduct.engine.runtime2.resolution.framework.CheckerKind
 import viaduct.engine.runtime2.resolution.framework.SharedOperationContext
-import viaduct.engine.runtime2.schema.operationSelectionsFrom
+import viaduct.engine.runtime2.schema.querySelectionsFrom
 
 open class TypeCheckerDemandOracleConditionTest : ResolutionDispatcherResource {
     protected open val precomputedConstructionDemand = false
@@ -84,7 +84,7 @@ open class TypeCheckerDemandOracleConditionTest : ResolutionDispatcherResource {
             resolutionObserver = checkerObserver,
             onError = { path, _ -> reports.add((path.last() as ObjectEngineResult.ObjectKey).field.name) },
         )
-        val selections = world.schemas.operationSelectionsFrom("{ trigger }")
+        val selections = world.schemas.querySelectionsFrom("{ trigger }")
         val result = operation.resolveWithTestDispatcher(selections)
         assertEquals(listOf("source"), reports.toList())
         assertTrue(checkerObserver.allCheckerQueryFragmentResults().isEmpty(), "No checker reached Query input materialization")
@@ -125,7 +125,7 @@ open class TypeCheckerDemandOracleConditionTest : ResolutionDispatcherResource {
                 world.newAssumptions(usePrecomputedConstructionDemand = precomputedConstructionDemand),
                 resolutionObserver = CorrectnessResolverObserver(applications),
             )
-        val selections = world.schemas.operationSelectionsFrom("{ trigger other }")
+        val selections = world.schemas.querySelectionsFrom("{ trigger other }")
         val result = operation.resolveWithTestDispatcher(selections)
 
         assertEquals(if (enabled == true) 1 else 0, typeChecks.get(), "Only an included error owner contributes checked Raw demand")

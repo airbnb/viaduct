@@ -38,7 +38,7 @@ import viaduct.engine.runtime2.resolution.framework.FailedCheck
 import viaduct.engine.runtime2.resolution.framework.ResolutionObserver
 import viaduct.engine.runtime2.resolution.framework.ResolverInvocationObservation
 import viaduct.engine.runtime2.resolution.framework.SharedOperationContext
-import viaduct.engine.runtime2.schema.operationSelectionsFrom
+import viaduct.engine.runtime2.schema.querySelectionsFrom
 import viaduct.graphql.schema.ViaductSchema
 
 /** Fragment-free field-checker publication and lifecycle behavior shared by coroutine resolvers. */
@@ -103,7 +103,7 @@ interface FragmentFreeFieldCheckerPublicationContract {
 
         resolve(
             world,
-            worldFixture.schemas.operationSelectionsFrom("{ first second }"),
+            worldFixture.schemas.querySelectionsFrom("{ first second }"),
             cycleChecker,
             resolutionObserver,
         )
@@ -148,7 +148,7 @@ interface FragmentFreeFieldCheckerPublicationContract {
             )
         val world = worldFixture.assumptions
 
-        val root = resolve(world, worldFixture.schemas.operationSelectionsFrom("{ item { active passive } }"))
+        val root = resolve(world, worldFixture.schemas.querySelectionsFrom("{ item { active passive } }"))
         val item = root.objectValue(world, "Query", "item")
 
         assertEquals(1, activeChecks.get())
@@ -189,7 +189,7 @@ interface FragmentFreeFieldCheckerPublicationContract {
         val result =
             resolve(
                 world,
-                worldFixture.schemas.operationSelectionsFrom("{ first: checked(value: 1) second: checked(value: 2) }"),
+                worldFixture.schemas.querySelectionsFrom("{ first: checked(value: 1) second: checked(value: 2) }"),
             )
 
         assertEquals(setOf(1, 2), argumentsSeen.toSet())
@@ -230,7 +230,7 @@ interface FragmentFreeFieldCheckerPublicationContract {
             )
         val world = worldFixture.assumptions
 
-        val result = resolve(world, worldFixture.schemas.operationSelectionsFrom("{ denied absent failed }"))
+        val result = resolve(world, worldFixture.schemas.querySelectionsFrom("{ denied absent failed }"))
 
         assertEquals(1, result.cell(world, "Query", "denied").value.get())
         assertEquals(2, result.cell(world, "Query", "absent").value.get())
@@ -258,7 +258,7 @@ interface FragmentFreeFieldCheckerPublicationContract {
                         coroutineResolverSubject.startResolution(
                             SharedOperationContext.create(world),
                             requestScope,
-                            worldFixture.schemas.operationSelectionsFrom("{ checked }"),
+                            worldFixture.schemas.querySelectionsFrom("{ checked }"),
                             CycleCheckState.create(),
                         )
                     if (cancelBeforeEntry) {

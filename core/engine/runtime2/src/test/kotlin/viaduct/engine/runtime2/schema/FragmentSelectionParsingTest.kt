@@ -303,7 +303,7 @@ class FragmentSelectionParsingTest {
             ),
         )
         val raw = "2026-11-19T14:34:56+02:00"
-        val selections = dates.operationSelectionsFrom("query(\$value: DateTime) { echo(value: \$value) }", mapOf("value" to raw))
+        val selections = dates.querySelectionsFrom("query(\$value: DateTime) { echo(value: \$value) }", mapOf("value" to raw))
         assertEquals(listOf(raw), parsed)
         assertEquals(mapOf("value" to Instant.parse("2026-11-19T12:34:56Z")), selections.single().key.arguments.fieldExpressions())
     }
@@ -315,7 +315,7 @@ class FragmentSelectionParsingTest {
         val fragments = (0 until depth).joinToString("\n") { index ->
             "fragment Part$index on Value { left { ...Part${index + 1} } right { ...Part${index + 1} } }"
         } + "\nfragment Part$depth on Value { text }"
-        val operation = nestedSchemas.operationSelectionsFrom("query { value { ...Part0 } }\n$fragments")
+        val operation = nestedSchemas.querySelectionsFrom("query { value { ...Part0 } }\n$fragments")
         val fragment = nestedSchemas.specFragmentFromDocument(Parser.parse("fragment Main on Query { value { ...Part0 } }\n$fragments")).fragment
 
         for (selections in listOf(operation, fragment.materializeSelections.constructionSelections())) {
@@ -345,7 +345,7 @@ class FragmentSelectionParsingTest {
             "fragment Part$index on Query { ...Part${index + 1} ...Part${index + 1} }"
         } + "\nfragment Part$depth on Query { echo }"
 
-        val operation = schemas.operationSelectionsFrom("query { ...Part0 }\n$fragments")
+        val operation = schemas.querySelectionsFrom("query { ...Part0 }\n$fragments")
         val fragment = schemas.specFragmentFromDocument(Parser.parse("fragment Main on Query { ...Part0 }\n$fragments")).fragment
 
         assertEquals(1, operation.size, "Repeated spreads must not duplicate their shared field")
@@ -410,7 +410,7 @@ class FragmentSelectionParsingTest {
         }
 
         val nestedSchemas = ViaductAndGJSchema.fromSDL("type Query { first: Value second: Value } type Value { text: String }")
-        val nested = nestedSchemas.operationSelectionsFrom(
+        val nested = nestedSchemas.querySelectionsFrom(
             "query { first { ...Shared } second { ...Shared } } fragment Shared on Value { text }",
         )
         assertEquals(setOf("first", "second"), buildSet { nested.forEach { add(it.key.field.name) } })
@@ -428,7 +428,7 @@ class FragmentSelectionParsingTest {
         val abstractSchemas = ViaductAndGJSchema.fromSDL(
             "type Query { value: Value } interface Value { text: String } type A implements Value { text: String } type B implements Value { text: String }",
         )
-        val selections = abstractSchemas.operationSelectionsFrom(
+        val selections = abstractSchemas.querySelectionsFrom(
             "query { value { ... on A { ...Shared } ... on B { ...Shared } } } fragment Shared on Value { text }",
         ).single().subselections
 

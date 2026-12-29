@@ -24,7 +24,7 @@ import viaduct.engine.runtime2.model.testing.TestWorld
 import viaduct.engine.runtime2.resolution.framework.ResolutionObserver
 import viaduct.engine.runtime2.resolution.framework.ResolutionTask
 import viaduct.engine.runtime2.resolution.framework.SharedOperationContext
-import viaduct.engine.runtime2.schema.operationSelectionsFrom
+import viaduct.engine.runtime2.schema.querySelectionsFrom
 
 class ResolutionRecordingsTest {
     @TempDir
@@ -32,7 +32,7 @@ class ResolutionRecordingsTest {
 
     private val world = TestWorld.fromSDL("type Query { value: Int }")
     private val root = engineObjectDataOf(world.schema.requireQueryTypeDef())
-    private val selections = world.schemas.operationSelectionsFrom("{ value }")
+    private val selections = world.schemas.querySelectionsFrom("{ value }")
 
     @Test
     fun `no context and explicit opt out preserve the supplied observer without recording`() {

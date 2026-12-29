@@ -8,6 +8,7 @@ import graphql.schema.idl.SchemaParser
 import graphql.schema.idl.UnExecutableSchemaGenerator
 import java.util.Locale
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertInstanceOf
 import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -18,7 +19,7 @@ import viaduct.engine.runtime2.schema.ViaductAndGJSchema
 import viaduct.engine.runtime2.schema.lowering.LOWERED_TYPENAME_FIELD
 import viaduct.engine.runtime2.schema.lowering.lowerSchema
 import viaduct.engine.runtime2.schema.materializeSelectionsFrom
-import viaduct.engine.runtime2.schema.operationSelectionsFrom
+import viaduct.engine.runtime2.schema.querySelectionsFrom
 import viaduct.engine.runtime2.schema.selectionsFrom
 import viaduct.graphql.schema.ViaductSchema
 
@@ -30,7 +31,7 @@ class OperationSelectionParsingTest {
         val schemas = ViaductAndGJSchema.fromGraphQLSchema(sourceSchema)
         val schema = schemas.loweredSchema
         val selections =
-            schemas.operationSelectionsFrom(
+            schemas.querySelectionsFrom(
                 documentSource =
                     """
                     query Search(${'$'}term: String!) { ...Fields }
@@ -72,18 +73,18 @@ class OperationSelectionParsingTest {
 
         val invalid =
             assertThrows<IllegalArgumentException> {
-                schemas.operationSelectionsFrom("{ missing }")
+                schemas.querySelectionsFrom("{ missing }")
             }
         assertTrue(invalid.message.orEmpty().startsWith("Invalid GraphQL document:"))
 
         val document = "query First { search(term: \"first\") } query Second { search(term: \"second\") }"
         assertThrows<IllegalArgumentException> {
-            schemas.operationSelectionsFrom(document)
+            schemas.querySelectionsFrom(document)
         }
         assertThrows<IllegalArgumentException> {
-            schemas.operationSelectionsFrom(document, operationName = "Unknown")
+            schemas.querySelectionsFrom(document, operationName = "Unknown")
         }
-        val selections = schemas.operationSelectionsFrom(document, operationName = "Second")
+        val selections = schemas.querySelectionsFrom(document, operationName = "Second")
         assertEquals("second", selections.single().key.arguments.fieldExpressions()["term"])
     }
 
@@ -112,7 +113,7 @@ class OperationSelectionParsingTest {
                 locale = Locale.ENGLISH,
             )
 
-        val search = selections.single()
+        val search = assertInstanceOf(SelectionForest::class.java, selections).single()
         assertSame(schema.requireField("Query", "search"), search.key.field)
         assertEquals(
             mapOf(
@@ -300,14 +301,14 @@ class OperationSelectionParsingTest {
             operationText: String,
             variables: Map<String, Any?> = emptyMap(),
         ): SelectionForest =
-            world.schemas.operationSelectionsFrom(
+            world.schemas.querySelectionsFrom(
                 documentSource = operationText,
                 variables = variables,
                 graphQLContext = graphQLContext,
                 locale = locale,
             )
 
-        fun decodeUnvalidated(operationText: String): SelectionForest {
+        fun decodeUnvalidated(operationText: String): OperationSelections {
             val document = Parser.parse(operationText)
             val operation = document.getDefinitionsOfType(OperationDefinition::class.java).single()
             return world.assumptions.selectionsFrom(

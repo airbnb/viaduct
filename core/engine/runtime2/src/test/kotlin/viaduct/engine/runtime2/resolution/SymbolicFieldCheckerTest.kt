@@ -26,7 +26,7 @@ import viaduct.engine.runtime2.model.requireQueryTypeDef
 import viaduct.engine.runtime2.model.testing.TestWorld
 import viaduct.engine.runtime2.model.testing.fragmentFrom
 import viaduct.engine.runtime2.resolution.framework.SharedOperationContext
-import viaduct.engine.runtime2.schema.operationSelectionsFrom
+import viaduct.engine.runtime2.schema.querySelectionsFrom
 
 open class SymbolicFieldCheckerTest : ResolutionDispatcherResource {
     protected open val precomputedConstructionDemand = false
@@ -296,7 +296,7 @@ open class SymbolicFieldCheckerTest : ResolutionDispatcherResource {
             world.newAssumptions(usePrecomputedConstructionDemand = precomputedConstructionDemand),
             resolutionObserver = observer,
         )
-        val selections = world.schemas.operationSelectionsFrom(query)
+        val selections = world.schemas.querySelectionsFrom(query)
         val result = operation.resolveWithTestDispatcher(selections)
         beforeReplay()
         assertTrue(result.correctResolution(operation, selections.merge(result.type)), "checker-aware correctness")

@@ -17,7 +17,7 @@ import viaduct.engine.runtime2.model.testing.TestWorld
 import viaduct.engine.runtime2.resolution.framework.OEROccurrence
 import viaduct.engine.runtime2.resolution.framework.RootFieldReferenceInvocationObservation
 import viaduct.engine.runtime2.resolution.framework.SharedOperationContext
-import viaduct.engine.runtime2.schema.operationSelectionsFrom
+import viaduct.engine.runtime2.schema.querySelectionsFrom
 
 /** Mutates the independent Query result without changing the reference's published value. */
 class ReferenceQueryTypeCheckerCorrectResolutionTest {
@@ -99,7 +99,7 @@ class ReferenceQueryTypeCheckerCorrectResolutionTest {
             observer.onQueryFragmentPrepared(ResolverOccurrenceId.at(root, listOf(selected)), nested, OEROccurrence(root, emptyList(), root))
         }
         val operation = SharedOperationContext.create(world, resolutionObserver = observer)
-        return root.correctResolution(operation, worldFixture.schemas.operationSelectionsFrom("{ ${selected.field.name} }").merge(query))
+        return root.correctResolution(operation, worldFixture.schemas.querySelectionsFrom("{ ${selected.field.name} }").merge(query))
     }
 }
 

@@ -26,7 +26,7 @@ import viaduct.engine.runtime2.model.testing.fragmentFrom
 import viaduct.engine.runtime2.resolution.framework.SharedOperationContext
 import viaduct.engine.runtime2.resolution.framework.VariableBindingsState
 import viaduct.engine.runtime2.schema.ViaductAndGJSchema
-import viaduct.engine.runtime2.schema.operationSelectionsFrom
+import viaduct.engine.runtime2.schema.querySelectionsFrom
 
 /** Forged variable bindings must not become assumptions of the checker relation being judged. */
 class CheckerProviderCorrectResolutionTest {
@@ -145,7 +145,7 @@ class CheckerProviderCorrectResolutionTest {
                 variableBindings.bindVariable(definition.variable.instanceId!!, VariableBinding.of(variableBindingValue))
             }
             val operation = SharedOperationContext.create(world, variableBindings = variableBindings, resolutionObserver = observer)
-            val selections = worldFixture.schemas.operationSelectionsFrom("{ item { value(id: 7) } }").merge(query)
+            val selections = worldFixture.schemas.querySelectionsFrom("{ item { value(id: 7) } }").merge(query)
             return root.correctResolution(operation, selections)
         }
 

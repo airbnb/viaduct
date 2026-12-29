@@ -23,7 +23,7 @@ import viaduct.engine.runtime2.model.testing.fragmentFrom
 import viaduct.engine.runtime2.resolution.framework.Demand
 import viaduct.engine.runtime2.resolution.framework.OEROccurrence
 import viaduct.engine.runtime2.resolution.framework.SharedOperationContext
-import viaduct.engine.runtime2.schema.operationSelectionsFrom
+import viaduct.engine.runtime2.schema.querySelectionsFrom
 
 open class FieldCheckerClosureTest : ResolutionDispatcherResource {
     protected open val precomputedConstructionDemand = false
@@ -45,7 +45,7 @@ open class FieldCheckerClosureTest : ResolutionDispatcherResource {
             val task = operation.passiveValues.closeAndPrepareOrchestration(
                 OEROccurrence(root, emptyList(), root),
                 world.assumptions.resolverRegistry.createRootQueryInput(),
-                Demand.checked(world.schemas.operationSelectionsFrom("{ checked }"))
+                Demand.checked(world.schemas.querySelectionsFrom("{ checked }"))
             )
             assertEquals(
                 setOf("checked", "protected"),

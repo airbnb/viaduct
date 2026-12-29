@@ -7,7 +7,7 @@ import org.junit.jupiter.api.extension.BeforeAllCallback
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.extension.ExtensionContext
 import viaduct.engine.runtime2.model.ObjectEngineResult
-import viaduct.engine.runtime2.model.SelectionForest
+import viaduct.engine.runtime2.model.OperationSelections
 import viaduct.engine.runtime2.resolution.framework.SharedOperationContext
 
 /**
@@ -22,7 +22,7 @@ interface ResolutionDispatcherResource {
         get() = ResolutionDispatcherExtension.dispatcherFor(javaClass)
 
     fun SharedOperationContext<*>.resolveWithTestDispatcher(
-        selections: SelectionForest,
+        selections: OperationSelections,
         timeoutMillis: Long = DEFAULT_RESOLVER_TIMEOUT_MILLIS,
     ): ObjectEngineResult =
         resolve(

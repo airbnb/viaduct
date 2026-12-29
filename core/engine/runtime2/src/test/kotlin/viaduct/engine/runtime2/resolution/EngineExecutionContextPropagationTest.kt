@@ -351,7 +351,7 @@ class EngineExecutionContextPropagationTest : ResolutionDispatcherResource {
                 val input = fixture.schemas.fragmentFrom("fragment F on Query { item { value } }").subselections
 
                 fun resolve(scope: OperationContext) {
-                    val result = scope.startResolve(input)
+                    val result = scope.startResolve(Demand.checked(input))
                     testScheduler.advanceUntilIdle()
                     val objectResult = result.getCell(ObjectEngineResult.GroundKey.of(itemField, emptyMap())).value.get() as ObjectEngineResult
                     assertEquals(44, objectResult.getCell(ObjectEngineResult.GroundKey.of(value, emptyMap())).value.get())

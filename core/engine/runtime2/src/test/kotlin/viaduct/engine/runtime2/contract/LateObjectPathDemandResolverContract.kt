@@ -14,7 +14,7 @@ import viaduct.engine.runtime2.model.testing.objectOf
 import viaduct.engine.runtime2.resolution.framework.ResolverInvocationObservation
 import viaduct.engine.runtime2.resolution.framework.instantiateVariableBindings
 import viaduct.engine.runtime2.resolvers.instantiateVariableBindings
-import viaduct.engine.runtime2.schema.operationSelectionsFrom
+import viaduct.engine.runtime2.schema.querySelectionsFrom
 import viaduct.graphql.schema.ViaductSchema
 
 interface LateObjectPathDemandResolverContract : ResolverContract {
@@ -66,7 +66,7 @@ interface LateObjectPathDemandResolverContract : ResolverContract {
         val xKey = world.schema.contractKey("Foo", "x")
         val yKey = world.schema.contractKey("Foo", "y")
         val selections =
-            testWorld.schemas.operationSelectionsFrom(
+            testWorld.schemas.querySelectionsFrom(
                 "query { foo { x y } }",
             )
 

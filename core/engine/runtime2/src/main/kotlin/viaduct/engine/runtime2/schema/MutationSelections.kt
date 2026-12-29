@@ -25,15 +25,12 @@ internal fun MaterializeSelectionForest.mutationSelections(
         included.collect(type).byResponseKey().values.map { selection ->
             val groundKey = selection.key as? ObjectEngineResult.GroundKey
                 ?: error("Mutation operation arguments must be grounded")
-            MutationSelection.of(
-                selection.responseKey,
-                groundKey,
-                if (groundKey.field.isMutationNamespaceField()) {
-                    selection.subselections.mutationSelections(schema, groundKey.field.type.baseTypeDef as ViaductSchema.Object)
-                } else {
-                    selection.subselections.constructionSelections()
-                },
-            )
+            if (groundKey.field.isMutationNamespaceField()) {
+                val namespaceType = groundKey.field.type.baseTypeDef as ViaductSchema.Object
+                MutationSelection.Namespace.of(selection.responseKey, groundKey, selection.subselections.mutationSelections(schema, namespaceType))
+            } else {
+                MutationSelection.Field.of(selection.responseKey, groundKey, selection.subselections.constructionSelections())
+            }
         },
     )
 }

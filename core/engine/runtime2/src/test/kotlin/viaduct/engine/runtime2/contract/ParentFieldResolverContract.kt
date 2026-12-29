@@ -22,7 +22,7 @@ import viaduct.engine.runtime2.model.testing.emptyFragmentOf
 import viaduct.engine.runtime2.model.testing.fragmentFrom
 import viaduct.engine.runtime2.model.testing.objectOf
 import viaduct.engine.runtime2.resolution.framework.ResolverInvocationObservation
-import viaduct.engine.runtime2.schema.operationSelectionsFrom
+import viaduct.engine.runtime2.schema.querySelectionsFrom
 
 /** Contract for engine-provided parent backedges and transitive ancestor demand. */
 interface ParentFieldResolverContract : ResolverContract {
@@ -603,7 +603,7 @@ interface ParentFieldResolverContract : ResolverContract {
             )
         val world = worldFixture.assumptions
         val selections =
-            worldFixture.schemas.operationSelectionsFrom(
+            worldFixture.schemas.querySelectionsFrom(
                 "query { organization { company { users { organizationName } } } }",
             )
         val result = resolveAndValidate(world, selections)

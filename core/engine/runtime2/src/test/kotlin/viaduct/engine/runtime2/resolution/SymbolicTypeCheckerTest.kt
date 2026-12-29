@@ -26,7 +26,7 @@ import viaduct.engine.runtime2.model.requireType
 import viaduct.engine.runtime2.model.testing.TestWorld
 import viaduct.engine.runtime2.model.testing.fragmentFrom
 import viaduct.engine.runtime2.resolution.framework.SharedOperationContext
-import viaduct.engine.runtime2.schema.operationSelectionsFrom
+import viaduct.engine.runtime2.schema.querySelectionsFrom
 import viaduct.graphql.schema.ViaductSchema
 
 open class SymbolicTypeCheckerTest : ResolutionDispatcherResource {
@@ -409,7 +409,7 @@ open class SymbolicTypeCheckerTest : ResolutionDispatcherResource {
             variableBindings = forgedVariableBindings,
             resolutionObserver = resolution.observer,
         )
-        assertFalse(resolution.result.correctResolution(forged, world.schemas.operationSelectionsFrom("{ item { value } }").merge(resolution.result.type)))
+        assertFalse(resolution.result.correctResolution(forged, world.schemas.querySelectionsFrom("{ item { value } }").merge(resolution.result.type)))
     }
 
     @Test
@@ -443,7 +443,7 @@ open class SymbolicTypeCheckerTest : ResolutionDispatcherResource {
             world.newAssumptions(usePrecomputedConstructionDemand = precomputedConstructionDemand),
             resolutionObserver = observer,
         )
-        val selections = world.schemas.operationSelectionsFrom(query)
+        val selections = world.schemas.querySelectionsFrom(query)
         val result = operation.resolveWithTestDispatcher(selections)
         beforeReplay()
         assertTrue(result.correctResolution(operation, selections.merge(result.type)), "checker-aware correctness")

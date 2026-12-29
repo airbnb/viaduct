@@ -23,7 +23,7 @@ import viaduct.engine.runtime2.model.testing.emptyFragmentOf
 import viaduct.engine.runtime2.model.testing.fragmentFrom
 import viaduct.engine.runtime2.resolution.framework.ResolutionObserver
 import viaduct.engine.runtime2.resolution.framework.SharedOperationContext
-import viaduct.engine.runtime2.schema.operationSelectionsFrom
+import viaduct.engine.runtime2.schema.querySelectionsFrom
 
 /** Fragment-free checker enforcement, composed explicitly only by resolver families that enforce it. */
 interface FragmentFreeFieldCheckerEnforcementContract {
@@ -472,7 +472,7 @@ interface FragmentFreeFieldCheckerEnforcementContract {
     ): ObjectEngineResult =
         coroutineResolverSubject.resolve(
             SharedOperationContext.create(world.assumptions, resolutionObserver = resolutionObserver),
-            world.schemas.operationSelectionsFrom(query),
+            world.schemas.querySelectionsFrom(query),
         )
 }
 

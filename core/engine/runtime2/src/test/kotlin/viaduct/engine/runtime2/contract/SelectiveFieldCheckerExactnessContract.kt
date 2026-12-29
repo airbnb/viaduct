@@ -30,7 +30,7 @@ import viaduct.engine.runtime2.resolution.framework.ResolverInvocationObservatio
 import viaduct.engine.runtime2.resolution.framework.SharedOperationContext
 import viaduct.engine.runtime2.resolution.framework.instantiateVariableBindings
 import viaduct.engine.runtime2.resolvers.instantiateVariableBindings
-import viaduct.engine.runtime2.schema.operationSelectionsFrom
+import viaduct.engine.runtime2.schema.querySelectionsFrom
 import viaduct.graphql.schema.ViaductSchema
 
 /** Resolver23's exact producer-demand and field-checker-application obligations. */
@@ -67,7 +67,7 @@ interface SelectiveFieldCheckerExactnessContract {
             val result =
                 coroutineResolverSubject.resolve(
                     operation,
-                    worldFixture.schemas.operationSelectionsFrom(query),
+                    worldFixture.schemas.querySelectionsFrom(query),
                 )
 
             val itemType = world.schema.requireType("Item") as ViaductSchema.Object
@@ -133,7 +133,7 @@ interface SelectiveFieldCheckerExactnessContract {
         val result =
             coroutineResolverSubject.resolve(
                 operation,
-                worldFixture.schemas.operationSelectionsFrom(
+                worldFixture.schemas.querySelectionsFrom(
                     "{ item { first: checked(seed: 1) second: checked(seed: 2) } }",
                 ),
             )

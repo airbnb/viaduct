@@ -1,7 +1,7 @@
 package viaduct.engine.runtime2.resolvers.resolver06
 
 import viaduct.engine.runtime2.model.ObjectEngineResult
-import viaduct.engine.runtime2.model.SelectionForest
+import viaduct.engine.runtime2.model.OperationSelections
 import viaduct.engine.runtime2.resolution.framework.SharedOperationContext
 
 /**
@@ -11,10 +11,10 @@ import viaduct.engine.runtime2.resolution.framework.SharedOperationContext
  *
  * Precondition: `world.schema` has no `@parent` fields.
  */
-fun SharedOperationContext<*>.resolve(selections: SelectionForest): ObjectEngineResult = resolve(selections, onTaskStarted = {})
+fun SharedOperationContext<*>.resolve(selections: OperationSelections): ObjectEngineResult = resolve(selections, onTaskStarted = {})
 
 fun SharedOperationContext<*>.resolve(
-    selections: SelectionForest,
+    selections: OperationSelections,
     onTaskStarted: (DepthFirstTask) -> Unit,
 ): ObjectEngineResult {
     val source = world.resolverRegistry.createRootQueryInput()

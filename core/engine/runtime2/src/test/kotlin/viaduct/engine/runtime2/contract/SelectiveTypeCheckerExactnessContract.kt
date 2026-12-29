@@ -51,7 +51,7 @@ import viaduct.engine.runtime2.resolution.framework.ResolutionObserver
 import viaduct.engine.runtime2.resolution.framework.ResolverInvocationObservation
 import viaduct.engine.runtime2.resolution.framework.SharedOperationContext
 import viaduct.engine.runtime2.schema.ViaductAndGJSchema
-import viaduct.engine.runtime2.schema.operationSelectionsFrom
+import viaduct.engine.runtime2.schema.querySelectionsFrom
 import viaduct.graphql.schema.ViaductSchema
 
 /** Exact producer demand and per-OER applications, independently of completed-value replay. */
@@ -131,7 +131,7 @@ interface SelectiveTypeCheckerExactnessContract {
 
         coroutineResolverSubject.resolve(
             SharedOperationContext.create(world, resolutionObserver = observer),
-            worldFixture.schemas.operationSelectionsFrom("{ item { visible } }"),
+            worldFixture.schemas.querySelectionsFrom("{ item { visible } }"),
         )
 
         val item = worldFixture.schema.requireType("Item") as ViaductSchema.Object
@@ -619,7 +619,7 @@ interface SelectiveTypeCheckerExactnessContract {
             }
         }
         val operation = SharedOperationContext.create(world.assumptions, resolutionObserver = observer)
-        val selections = world.schemas.operationSelectionsFrom(query)
+        val selections = world.schemas.querySelectionsFrom(query)
         val result = coroutineResolverSubject.resolve(operation, selections)
         return TypeExactnessRun(operation, selections, result, recorder, observer, invocations)
     }

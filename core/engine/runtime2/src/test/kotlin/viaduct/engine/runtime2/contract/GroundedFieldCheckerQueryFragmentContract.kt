@@ -49,7 +49,7 @@ import viaduct.engine.runtime2.resolution.framework.ResolverInvocationObservatio
 import viaduct.engine.runtime2.resolution.framework.SharedOERContext
 import viaduct.engine.runtime2.resolution.framework.SharedOperationContext
 import viaduct.engine.runtime2.resolution.framework.SharedOrchestrationTask
-import viaduct.engine.runtime2.schema.operationSelectionsFrom
+import viaduct.engine.runtime2.schema.querySelectionsFrom
 
 /** Owner-local raw checker projections from the orchestration's shared Query OER. */
 interface GroundedFieldCheckerQueryFragmentContract {
@@ -128,7 +128,7 @@ interface GroundedFieldCheckerQueryFragmentContract {
 
         coroutineResolverSubject.resolve(
             SharedOperationContext.create(world),
-            worldFixture.schemas.operationSelectionsFrom(
+            worldFixture.schemas.querySelectionsFrom(
                 "{ item { excluded: checked(enabled: false) included: checked(enabled: true) } }",
             ),
         )
@@ -233,7 +233,7 @@ interface GroundedFieldCheckerQueryFragmentContract {
 
         coroutineResolverSubject.resolve(
             SharedOperationContext.create(world, resolutionObserver = observer),
-            worldFixture.schemas.operationSelectionsFrom(
+            worldFixture.schemas.querySelectionsFrom(
                 "{ item { first: checked(seed: 1) second: checked(seed: 2) } }",
             ),
         )
@@ -326,7 +326,7 @@ interface GroundedFieldCheckerQueryFragmentContract {
 
         coroutineResolverSubject.resolve(
             SharedOperationContext.create(world),
-            worldFixture.schemas.operationSelectionsFrom("{ item { checked } }"),
+            worldFixture.schemas.querySelectionsFrom("{ item { checked } }"),
         )
 
         assertEquals(1, protectedCheckerCalls.get())
@@ -364,7 +364,7 @@ interface GroundedFieldCheckerQueryFragmentContract {
         val result =
             coroutineResolverSubject.resolve(
                 SharedOperationContext.create(world),
-                worldFixture.schemas.operationSelectionsFrom("{ item { checked } }"),
+                worldFixture.schemas.querySelectionsFrom("{ item { checked } }"),
                 cycleChecker,
             )
 
@@ -427,7 +427,7 @@ interface GroundedFieldCheckerQueryFragmentContract {
         val result =
             coroutineResolverSubject.resolve(
                 SharedOperationContext.create(world),
-                worldFixture.schemas.operationSelectionsFrom("{ item { checked } }"),
+                worldFixture.schemas.querySelectionsFrom("{ item { checked } }"),
                 cycleChecker,
             )
         val checkedCell = result.objectValue(world, "Query", "item").cell(world, "Item", "checked")
@@ -455,7 +455,7 @@ interface GroundedFieldCheckerQueryFragmentContract {
                     coroutineResolverSubject.startResolution(
                         SharedOperationContext.create(world),
                         requestScope,
-                        worldFixture.schemas.operationSelectionsFrom("{ checked }"),
+                        worldFixture.schemas.querySelectionsFrom("{ checked }"),
                         CycleCheckState.create(),
                     )
                 withTimeout(5_000) { producerEntered.await() }

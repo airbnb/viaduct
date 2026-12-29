@@ -361,7 +361,7 @@ internal class FieldResolverTask(
             try {
                 Result.success(
                     coroutineScope {
-                        publication.operation.forChildScope(this, inOrderedMutation = true).startResolve(mutations, creator = this@FieldResolverTask)
+                        publication.operation.forChildScope(this, inOrderedMutation = true).startMutation(mutations, creator = this@FieldResolverTask)
                     },
                 )
             } catch (cause: Exception) {

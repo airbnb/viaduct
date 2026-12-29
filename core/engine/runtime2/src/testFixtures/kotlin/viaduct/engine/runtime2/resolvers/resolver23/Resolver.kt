@@ -5,7 +5,7 @@ package viaduct.engine.runtime2.resolvers.resolver23
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import viaduct.engine.runtime2.model.ObjectEngineResult
-import viaduct.engine.runtime2.model.SelectionForest
+import viaduct.engine.runtime2.model.OperationSelections
 import viaduct.engine.runtime2.resolution.framework.SharedOperationContext
 import viaduct.engine.runtime2.resolvers.resolver21.CoroutineResolve
 import viaduct.engine.runtime2.resolvers.successorDemandFromConstructionDemand
@@ -14,7 +14,7 @@ import viaduct.engine.runtime2.resolvers.successorDemandFromConstructionDemand
  * Resolves [selections] through structured coroutines with selective resolver applications. Whether
  * the results contain only the necessary OER nodes has not been proved.
  */
-fun SharedOperationContext<*>.resolve(selections: SelectionForest): ObjectEngineResult {
+fun SharedOperationContext<*>.resolve(selections: OperationSelections): ObjectEngineResult {
     val source = world.resolverRegistry.createRootQueryInput()
     val resolver =
         CoroutineResolve(

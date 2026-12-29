@@ -5,7 +5,7 @@ package viaduct.engine.runtime2.resolvers.resolver21
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import viaduct.engine.runtime2.model.ObjectEngineResult
-import viaduct.engine.runtime2.model.SelectionForest
+import viaduct.engine.runtime2.model.OperationSelections
 import viaduct.engine.runtime2.resolution.framework.SharedOperationContext
 
 /**
@@ -13,7 +13,7 @@ import viaduct.engine.runtime2.resolution.framework.SharedOperationContext
  *
  * Precondition: `world.schema` has no `@parent` fields.
  */
-fun SharedOperationContext<*>.resolve(selections: SelectionForest): ObjectEngineResult {
+fun SharedOperationContext<*>.resolve(selections: OperationSelections): ObjectEngineResult {
     val source = world.resolverRegistry.createRootQueryInput()
     val resolver =
         CoroutineResolve(

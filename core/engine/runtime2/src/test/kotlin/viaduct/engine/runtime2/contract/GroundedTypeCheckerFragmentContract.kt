@@ -36,7 +36,7 @@ import viaduct.engine.runtime2.resolution.framework.CycleSlotKind
 import viaduct.engine.runtime2.resolution.framework.CycleTask
 import viaduct.engine.runtime2.resolution.framework.CycleTaskKind
 import viaduct.engine.runtime2.resolution.framework.SharedOperationContext
-import viaduct.engine.runtime2.schema.operationSelectionsFrom
+import viaduct.engine.runtime2.schema.querySelectionsFrom
 import viaduct.graphql.schema.ViaductSchema
 
 /** Grounded, variable-free type-checker fragments composed by Resolver22 and Resolver23. */
@@ -86,7 +86,7 @@ interface GroundedTypeCheckerFragmentContract {
         val recorder = CheckerApplicationRecorder()
         val checkerObserver = CorrectnessResolverObserver(recorder)
         val operation = SharedOperationContext.create(fixture.assumptions, resolutionObserver = checkerObserver)
-        val selections = fixture.schemas.operationSelectionsFrom("{ synthetic { value children { value } } ordinary { value } }")
+        val selections = fixture.schemas.querySelectionsFrom("{ synthetic { value children { value } } ordinary { value } }")
 
         val result = coroutineResolverSubject.resolve(operation, selections)
         val synthetic = assertIs<ObjectEngineResult>(result.t3Value(fixture.assumptions, "Query", "synthetic"))
@@ -160,7 +160,7 @@ interface GroundedTypeCheckerFragmentContract {
             val result =
                 coroutineResolverSubject.resolve(
                     SharedOperationContext.create(world),
-                    worldFixture.schemas.operationSelectionsFrom("{ checked }"),
+                    worldFixture.schemas.querySelectionsFrom("{ checked }"),
                 )
 
             val rawRoot = assertIs<ObjectEngineResult>(result.t3Value(world, "Query", "rawRoot"))
@@ -214,7 +214,7 @@ interface GroundedTypeCheckerFragmentContract {
 
         val result = coroutineResolverSubject.resolve(
             SharedOperationContext.create(world),
-            worldFixture.schemas.operationSelectionsFrom("{ consume }"),
+            worldFixture.schemas.querySelectionsFrom("{ consume }"),
         )
 
         assertEquals(7, result.t3Value(world, "Query", "consume"))
@@ -405,7 +405,7 @@ interface GroundedTypeCheckerFragmentContract {
         val result =
             coroutineResolverSubject.resolve(
                 SharedOperationContext.create(world),
-                worldFixture.schemas.operationSelectionsFrom("{ consume }"),
+                worldFixture.schemas.querySelectionsFrom("{ consume }"),
             )
 
         val consumeValue = result.t3Value(world, "Query", "consume")
@@ -500,7 +500,7 @@ interface GroundedTypeCheckerFragmentContract {
         val result =
             coroutineResolverSubject.resolve(
                 SharedOperationContext.create(world),
-                worldFixture.schemas.operationSelectionsFrom("{ item { value } }"),
+                worldFixture.schemas.querySelectionsFrom("{ item { value } }"),
                 cycleChecker,
             )
         val item = assertIs<ObjectEngineResult>(result.t3Value(world, "Query", "item"))

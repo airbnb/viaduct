@@ -31,7 +31,7 @@ import viaduct.engine.runtime2.model.testing.TestWorld
 import viaduct.engine.runtime2.model.testing.fragmentFrom
 import viaduct.engine.runtime2.resolution.framework.CheckerKind
 import viaduct.engine.runtime2.resolution.framework.SharedOperationContext
-import viaduct.engine.runtime2.schema.operationSelectionsFrom
+import viaduct.engine.runtime2.schema.querySelectionsFrom
 import viaduct.graphql.schema.ViaductSchema
 
 /** Directed regression for named providers, excluded paths, and nested-list occurrences. */
@@ -122,7 +122,7 @@ internal fun validateRuntimeTypeCheckerCase(
         val applications = CheckerApplicationRecorder()
         val resolutionObserver = CorrectnessResolverObserver(applications)
         val operation = SharedOperationContext.create(world.assumptions, resolutionObserver = resolutionObserver)
-        val selections = world.schemas.operationSelectionsFrom(query)
+        val selections = world.schemas.querySelectionsFrom(query)
         val result = operation.resolve(selections, dispatcher)
         assertEquals(4, providerCalls.get(), coordinates.summary())
         val typeCalls = applications.checkerApplications().filter { it.checkerKind == CheckerKind.TYPE }

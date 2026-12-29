@@ -19,7 +19,7 @@ import viaduct.engine.runtime2.model.requireType
 import viaduct.engine.runtime2.model.testing.TestWorld
 import viaduct.engine.runtime2.resolution.framework.CheckerKind
 import viaduct.engine.runtime2.resolution.framework.SharedOperationContext
-import viaduct.engine.runtime2.schema.operationSelectionsFrom
+import viaduct.engine.runtime2.schema.querySelectionsFrom
 import viaduct.graphql.schema.ViaductSchema
 
 /** Fragment-free field- and type-checker capability boundary. */
@@ -64,7 +64,7 @@ interface FragmentFreeCheckerProfileContract {
         val result =
             coroutineResolverSubject.resolve(
                 SharedOperationContext.create(world, resolutionObserver = recorder),
-                worldFixture.schemas.operationSelectionsFrom(
+                worldFixture.schemas.querySelectionsFrom(
                     "{ singular { id } repeated { id } nested { id } missing { id } failed { id } scalar }",
                 ),
             )

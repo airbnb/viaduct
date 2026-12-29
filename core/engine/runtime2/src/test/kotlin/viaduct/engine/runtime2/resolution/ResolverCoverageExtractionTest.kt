@@ -48,7 +48,7 @@ import viaduct.engine.runtime2.model.testing.objectOf
 import viaduct.engine.runtime2.resolution.framework.ProviderCellOutcome
 import viaduct.engine.runtime2.resolution.framework.ResolutionObserver
 import viaduct.engine.runtime2.resolution.framework.SharedOperationContext
-import viaduct.engine.runtime2.schema.operationSelectionsFrom
+import viaduct.engine.runtime2.schema.querySelectionsFrom
 import viaduct.graphql.schema.ViaductSchema
 
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
@@ -173,7 +173,7 @@ class ResolverCoverageExtractionTest : CorrectResolutionPostTestPolicy, Resoluti
                 contract.observeResolution(
                     world.newAssumptions(),
                     world.schema.objectOf("Query"),
-                    world.schemas.operationSelectionsFrom("{ item { checked } }"),
+                    world.schemas.querySelectionsFrom("{ item { checked } }"),
                 )
             val record = observation.coverageRecords(execution).csvOccurrences.single { it.fieldCoordinate == "Item.checked" }
 
@@ -426,7 +426,7 @@ class ResolverCoverageExtractionTest : CorrectResolutionPostTestPolicy, Resoluti
         assertThrows(IllegalStateException::class.java) {
             runTest {
                 val world = queryProviderWorld()
-                val selections = world.schemas.operationSelectionsFrom("query { result }")
+                val selections = world.schemas.querySelectionsFrom("query { result }")
                 val operation =
                     SharedOperationContext.create(
                         world = world.assumptions,

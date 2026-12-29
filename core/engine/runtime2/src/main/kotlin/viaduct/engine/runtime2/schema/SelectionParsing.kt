@@ -13,6 +13,8 @@ import graphql.validation.Validator
 import java.util.Locale
 import viaduct.engine.runtime2.model.EngineInputData
 import viaduct.engine.runtime2.model.MaterializeSelectionForest
+import viaduct.engine.runtime2.model.MutationSelectionForest
+import viaduct.engine.runtime2.model.OperationSelections
 import viaduct.engine.runtime2.model.ResolverTarget
 import viaduct.engine.runtime2.model.SelectionForest
 import viaduct.engine.runtime2.model.registry.Assumptions
@@ -39,7 +41,7 @@ fun Assumptions.selectionsFrom(
     graphQLContext: GraphQLContext = GraphQLContext.getDefault(),
     locale: Locale = Locale.getDefault(),
     fragmentsByName: Map<String, FragmentDefinition> = emptyMap(),
-): SelectionForest =
+): OperationSelections =
     GJSelectionParser(sourceSchema, schema, emptyMap())
         .selectionsFrom(operation, variables, graphQLContext, locale, fragmentsByName)
 
@@ -50,7 +52,7 @@ fun ViaductAndGJSchema.operationSelectionsFrom(
     operationName: String? = null,
     graphQLContext: GraphQLContext = GraphQLContext.getDefault(),
     locale: Locale = Locale.getDefault(),
-): SelectionForest {
+): OperationSelections {
     val document = Parser.parse(documentSource)
     val errors = Validator().validateDocument(graphQLSchema, document, locale)
     require(errors.isEmpty()) {
@@ -92,6 +94,19 @@ fun ViaductAndGJSchema.operationSelectionsFrom(
         fragmentsByName,
     )
 }
+
+/** Decodes an operation like [operationSelectionsFrom] for a caller that needs ordinary query demand; rejects mutations. */
+fun ViaductAndGJSchema.querySelectionsFrom(
+    documentSource: String,
+    variables: Map<String, Any?> = emptyMap(),
+    operationName: String? = null,
+    graphQLContext: GraphQLContext = GraphQLContext.getDefault(),
+    locale: Locale = Locale.getDefault(),
+): SelectionForest =
+    when (val selections = operationSelectionsFrom(documentSource, variables, operationName, graphQLContext, locale)) {
+        is SelectionForest -> selections
+        is MutationSelectionForest -> throw IllegalArgumentException("Expected a query, but the operation is a mutation")
+    }
 
 /** Variable bindings accept external or canonical scalar inputs; unbound fragment variables require an explicit owner. */
 fun ViaductAndGJSchema.materializeSelectionsFrom(

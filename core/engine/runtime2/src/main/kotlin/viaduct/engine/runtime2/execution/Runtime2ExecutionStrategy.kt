@@ -111,7 +111,7 @@ class Runtime2ExecutionStrategy(
         executionContext: ExecutionContext,
         parameters: ExecutionStrategyParameters,
     ): CompletableFuture<ExecutionResult> {
-        // Query Planniing: Convert operation to be executed into a [SelectionForest]
+        // Query Planning: Convert operation to be executed into [OperationSelections]
         val selections =
             world.selectionsFrom(
                 sourceSchema = sourceSchema,

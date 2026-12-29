@@ -30,7 +30,7 @@ import viaduct.engine.runtime2.resolution.framework.ResolutionObserver
 import viaduct.engine.runtime2.resolution.framework.ResolverInvocationObservation
 import viaduct.engine.runtime2.resolution.framework.SharedOperationContext
 import viaduct.engine.runtime2.resolution.framework.fieldResolverCycleTask
-import viaduct.engine.runtime2.schema.operationSelectionsFrom
+import viaduct.engine.runtime2.schema.querySelectionsFrom
 import viaduct.graphql.schema.ViaductSchema
 
 /** Structural probes translated from the pre-checker superlinear investigation. */
@@ -245,7 +245,7 @@ class SuperlinearGrowthTest : ResolutionDispatcherResource {
                     "requested$index: requested(id: $index) @include(if: ${'$'}include$index)"
                 }
             val operation =
-                fixture.schemas.operationSelectionsFrom(
+                fixture.schemas.querySelectionsFrom(
                     "query($definitions) { $fields }",
                     variables = (0 until width).associate { "include$it" to true },
                 )

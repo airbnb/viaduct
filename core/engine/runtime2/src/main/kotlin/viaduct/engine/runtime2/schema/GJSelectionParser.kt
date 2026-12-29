@@ -29,6 +29,7 @@ import viaduct.engine.runtime2.model.Arguments
 import viaduct.engine.runtime2.model.Fragment
 import viaduct.engine.runtime2.model.InclusionCondition
 import viaduct.engine.runtime2.model.MaterializeSelectionForest
+import viaduct.engine.runtime2.model.OperationSelections
 import viaduct.engine.runtime2.model.SelectionForest
 import viaduct.engine.runtime2.model.requireQueryTypeDef
 import viaduct.engine.runtime2.model.requireType
@@ -64,7 +65,7 @@ internal class GJSelectionParser(
         graphQLContext: GraphQLContext,
         locale: Locale,
         fragmentsByName: Map<String, FragmentDefinition> = emptyMap(),
-    ): SelectionForest {
+    ): OperationSelections {
         val mutation = operation.operation == OperationDefinition.Operation.MUTATION
         val subscription = operation.operation == OperationDefinition.Operation.SUBSCRIPTION
         val sourceRoot = when {

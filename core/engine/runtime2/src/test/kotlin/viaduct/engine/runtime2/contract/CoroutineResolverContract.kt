@@ -58,7 +58,7 @@ import viaduct.engine.runtime2.resolution.framework.ResolutionObserver
 import viaduct.engine.runtime2.resolution.framework.ResolverInvocationObservation
 import viaduct.engine.runtime2.resolution.framework.ResolverReadCycleException
 import viaduct.engine.runtime2.resolution.framework.SharedOperationContext
-import viaduct.engine.runtime2.schema.operationSelectionsFrom
+import viaduct.engine.runtime2.schema.querySelectionsFrom
 import viaduct.graphql.schema.ViaductSchema
 
 /** Shared subject adapter and request helpers for coroutine resolver contracts. Contains no tests. */
@@ -340,7 +340,7 @@ interface CoroutineResolverContract {
             )
         val world = testWorld.assumptions
 
-        val result = resolve(SharedOperationContext.create(world), testWorld.schemas.operationSelectionsFrom("{ selfCancelling sibling }"))
+        val result = resolve(SharedOperationContext.create(world), testWorld.schemas.querySelectionsFrom("{ selfCancelling sibling }"))
 
         val error = assertIs<ErrorEngineResult>(result.getCell(world.schema.groundKey("Query", "selfCancelling")).get())
         assertIs<CancellationException>(error.errorData.cause)
@@ -353,7 +353,7 @@ interface CoroutineResolverContract {
         for (failure in listOf(IllegalStateException("resolver failed"), CancellationException("local cancellation"))) {
             val worldFixture = fieldFailureWorld(failure)
             val world = worldFixture.assumptions
-            val result = resolve(SharedOperationContext.create(world), worldFixture.schemas.operationSelectionsFrom("{ failed reference items healthy }"))
+            val result = resolve(SharedOperationContext.create(world), worldFixture.schemas.querySelectionsFrom("{ failed reference items healthy }"))
             for (name in listOf("failed", "reference")) {
                 assertPreserved(failure, assertIs<ErrorEngineResult>(result.getCell(world.schema.groundKey("Query", name)).get()).errorData.cause)
             }
@@ -394,7 +394,7 @@ interface CoroutineResolverContract {
                     coroutineContext + requestJob + CoroutineExceptionHandler { _, cause -> observed.complete(cause) },
                 )
                 try {
-                    startResolution(SharedOperationContext.create(world), requestScope, worldFixture.schemas.operationSelectionsFrom("{ consumer }"), cycleChecker)
+                    startResolution(SharedOperationContext.create(world), requestScope, worldFixture.schemas.querySelectionsFrom("{ consumer }"), cycleChecker)
                     assertSame(failure, withTimeout(5_000) { observed.await() })
                     assertTrue(requestJob.isCancelled)
                     assertFalse(consumerInvoked)
@@ -432,7 +432,7 @@ interface CoroutineResolverContract {
                 coroutineContext + requestJob + CoroutineExceptionHandler { _, cause -> observed.complete(cause) },
             )
             try {
-                startResolution(SharedOperationContext.create(world), requestScope, worldFixture.schemas.operationSelectionsFrom("{ consumer }"), cycleChecker)
+                startResolution(SharedOperationContext.create(world), requestScope, worldFixture.schemas.querySelectionsFrom("{ consumer }"), cycleChecker)
                 assertSame(failure, withTimeout(5_000) { observed.await() })
                 assertTrue(requestJob.isCancelled)
                 assertFalse(consumerInvoked)
@@ -453,7 +453,7 @@ interface CoroutineResolverContract {
                 coroutineContext + requestJob + CoroutineExceptionHandler { _, cause -> observed.complete(cause) },
             )
             try {
-                startResolution(SharedOperationContext.create(world), requestScope, worldFixture.schemas.operationSelectionsFrom("{ failed }"), CycleCheckState.create())
+                startResolution(SharedOperationContext.create(world), requestScope, worldFixture.schemas.querySelectionsFrom("{ failed }"), CycleCheckState.create())
                 assertPreserved(failure, withTimeout(5_000) { observed.await() })
                 assertFalse(requestJob.isActive)
             } finally {
@@ -473,7 +473,7 @@ interface CoroutineResolverContract {
             if (usesSingularQueryOER) {
                 val result = resolve(
                     SharedOperationContext.create(world),
-                    worldFixture.schemas.operationSelectionsFrom("{ consumer reference healthy }"),
+                    worldFixture.schemas.querySelectionsFrom("{ consumer reference healthy }"),
                 )
                 for (name in listOf("consumer", "reference")) {
                     assertPreserved(
@@ -497,7 +497,7 @@ interface CoroutineResolverContract {
             }
             val result = resolve(
                 SharedOperationContext.create(world, resolutionObserver = observer),
-                worldFixture.schemas.operationSelectionsFrom("{ consumer reference healthy }"),
+                worldFixture.schemas.querySelectionsFrom("{ consumer reference healthy }"),
             )
             for (name in listOf("consumer", "reference")) {
                 assertPreserved(failure, assertIs<ErrorEngineResult>(result.getCell(world.schema.groundKey("Query", name)).get()).errorData.cause)
@@ -567,7 +567,7 @@ interface CoroutineResolverContract {
             val result =
                 resolve(
                     SharedOperationContext.create(world, resolutionObserver = observer),
-                    testWorld.schemas.operationSelectionsFrom("{ first second healthy }"),
+                    testWorld.schemas.querySelectionsFrom("{ first second healthy }"),
                 )
 
             for (name in listOf("first", "second")) {
@@ -605,7 +605,7 @@ interface CoroutineResolverContract {
                     val result = startResolution(
                         SharedOperationContext.create(fixture.assumptions),
                         this,
-                        fixture.schemas.operationSelectionsFrom("{ $fieldName }"),
+                        fixture.schemas.querySelectionsFrom("{ $fieldName }"),
                         CycleCheckState.create(),
                     )
                     result.getCell(fixture.schema.groundKey("Query", fieldName)).value.await()
@@ -654,7 +654,7 @@ interface CoroutineResolverContract {
                     val result = startResolution(
                         SharedOperationContext.create(world, resolutionObserver = observer),
                         requestScope,
-                        worldFixture.schemas.operationSelectionsFrom("{ consumer }"),
+                        worldFixture.schemas.querySelectionsFrom("{ consumer }"),
                         CycleCheckState.create(),
                     )
                     if (cancelBeforeEntry) requestJob.cancel(cancellation)
@@ -717,7 +717,7 @@ interface CoroutineResolverContract {
                     startResolution(
                         SharedOperationContext.create(world),
                         requestScope,
-                        testWorld.schemas.operationSelectionsFrom("{ first second }"),
+                        testWorld.schemas.querySelectionsFrom("{ first second }"),
                         CycleCheckState.create(),
                     )
                 if (cancelBeforeEntry) {

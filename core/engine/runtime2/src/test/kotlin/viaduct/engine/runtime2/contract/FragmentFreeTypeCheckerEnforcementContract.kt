@@ -46,7 +46,7 @@ import viaduct.engine.runtime2.resolution.framework.CycleSlotKind
 import viaduct.engine.runtime2.resolution.framework.CycleTask
 import viaduct.engine.runtime2.resolution.framework.CycleTaskKind
 import viaduct.engine.runtime2.resolution.framework.SharedOperationContext
-import viaduct.engine.runtime2.schema.operationSelectionsFrom
+import viaduct.engine.runtime2.schema.querySelectionsFrom
 import viaduct.graphql.schema.ViaductSchema
 
 /** Fragment-free type-checker enforcement at Resolver22/23 ordinary resolver-input boundaries. */
@@ -292,7 +292,7 @@ interface FragmentFreeTypeCheckerEnforcementContract {
         val result =
             coroutineResolverSubject.resolve(
                 SharedOperationContext.create(world, resolutionObserver = recorder),
-                worldFixture.schemas.operationSelectionsFrom("{ consumer }"),
+                worldFixture.schemas.querySelectionsFrom("{ consumer }"),
             )
 
         assertEquals(1, result.t2Value(world, "consumer"))
@@ -658,7 +658,7 @@ interface FragmentFreeTypeCheckerEnforcementContract {
                     coroutineResolverSubject.startResolution(
                         SharedOperationContext.create(world),
                         requestScope,
-                        worldFixture.schemas.operationSelectionsFrom("{ consumer }"),
+                        worldFixture.schemas.querySelectionsFrom("{ consumer }"),
                         CycleCheckState.create(),
                     )
                 withTimeout(5_000) { checkerEntered.await() }
@@ -737,7 +737,7 @@ interface FragmentFreeTypeCheckerEnforcementContract {
         val result =
             coroutineResolverSubject.resolve(
                 SharedOperationContext.create(world),
-                worldFixture.schemas.operationSelectionsFrom("{ consumer }"),
+                worldFixture.schemas.querySelectionsFrom("{ consumer }"),
                 cycleChecker,
             )
 
@@ -756,7 +756,7 @@ interface FragmentFreeTypeCheckerEnforcementContract {
     ): ObjectEngineResult =
         coroutineResolverSubject.resolve(
             SharedOperationContext.create(world.assumptions),
-            world.schemas.operationSelectionsFrom(query),
+            world.schemas.querySelectionsFrom(query),
         )
 }
 

@@ -26,6 +26,7 @@ import viaduct.engine.runtime2.contract.assertPreserved
 import viaduct.engine.runtime2.model.EngineResultCell
 import viaduct.engine.runtime2.model.ErrorEngineResult
 import viaduct.engine.runtime2.model.MutationObjectEngineResult
+import viaduct.engine.runtime2.model.MutationSelection
 import viaduct.engine.runtime2.model.MutationSelectionForest
 import viaduct.engine.runtime2.model.ObjectEngineResult
 import viaduct.engine.runtime2.model.ObjectSelection
@@ -126,14 +127,14 @@ class MutationOrchestrationTaskTest : ResolutionDispatcherResource {
             var calls = 0
             val fixture = fixture { ++calls }
             val selections = assertIs<MutationSelectionForest>(fixture.schemas.operationSelectionsFrom("mutation { update }"))
-            val selection = selections.single()
+            val selection = assertIs<MutationSelection.Field>(selections.orderedSelections().single())
             val result = MutationObjectEngineResult.of(selections)
             val key = ObjectEngineResult.MutationKey.of(selection.key, selection.responseKey)
             val operation = OperationContext.create(SharedOperationContext.create(fixture.assumptions), this)
             val publication = FieldResolverTask.prepareMutation(
                 operation,
                 OEROccurrence(result, emptyList(), result),
-                ObjectSelection.of(key, selection.possibleTypes, selection.subselections),
+                ObjectSelection.of(key, setOf(selections.type), selection.subselections),
             )
             result.freeze()
 

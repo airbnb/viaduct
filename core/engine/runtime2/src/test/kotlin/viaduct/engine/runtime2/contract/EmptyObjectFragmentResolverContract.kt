@@ -23,7 +23,7 @@ import viaduct.engine.runtime2.model.requireQueryTypeDef
 import viaduct.engine.runtime2.model.requireType
 import viaduct.engine.runtime2.model.testing.TestWorld
 import viaduct.engine.runtime2.resolution.framework.ResolverInvocationObservation
-import viaduct.engine.runtime2.schema.operationSelectionsFrom
+import viaduct.engine.runtime2.schema.querySelectionsFrom
 import viaduct.graphql.schema.ViaductSchema
 
 /**
@@ -54,7 +54,7 @@ interface EmptyObjectFragmentResolverContract :
         val observation = observeResolution(
             world = Assumptions.of(schema, registry),
             root = registry.createRootQueryInput(),
-            selections = fixture.schemas.operationSelectionsFrom("query { users { name } }"),
+            selections = fixture.schemas.querySelectionsFrom("query { users { name } }"),
         )
         val result = observation.result
         val list = assertIs<ListEngineResult>(result.getCell(schema.contractKey("Query", "users")).get())

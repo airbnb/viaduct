@@ -20,7 +20,7 @@ import viaduct.engine.runtime2.resolution.framework.ResolutionObserver
 import viaduct.engine.runtime2.resolution.framework.SharedOperationContext
 import viaduct.engine.runtime2.resolution.recording.RecordedResolutionSource
 import viaduct.engine.runtime2.resolution.recording.ResolutionRecordings
-import viaduct.engine.runtime2.schema.operationSelectionsFrom
+import viaduct.engine.runtime2.schema.querySelectionsFrom
 
 /**
  * Post-test policy requiring every contract result to satisfy the complete correctness judgment.
@@ -129,7 +129,7 @@ internal fun ResolverContract.resolveAndValidate(
         world = world.assumptions,
         root = world.schema.objectOf("Query"),
         selections =
-            world.schemas.operationSelectionsFrom(
+            world.schemas.querySelectionsFrom(
                 documentSource = documentSource,
                 variables = variables,
                 operationName = operationName,
@@ -151,7 +151,7 @@ internal fun ResolverContract.resolveAndValidateObserved(
         world = world.assumptions,
         root = world.schema.objectOf("Query"),
         selections =
-            world.schemas.operationSelectionsFrom(
+            world.schemas.querySelectionsFrom(
                 documentSource = documentSource,
                 variables = variables,
                 operationName = operationName,

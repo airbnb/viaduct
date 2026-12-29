@@ -56,7 +56,7 @@ import viaduct.engine.runtime2.resolvers.resolver22.resolve
 import viaduct.engine.runtime2.resolvers.resolver22.resolve as resolve22
 import viaduct.engine.runtime2.resolvers.resolver23.resolve
 import viaduct.engine.runtime2.resolvers.resolver23.resolve as resolve23
-import viaduct.engine.runtime2.schema.operationSelectionsFrom
+import viaduct.engine.runtime2.schema.querySelectionsFrom
 
 class ResolverObservationTest : ResolutionDispatcherResource {
     private class Subject(
@@ -114,7 +114,7 @@ class ResolverObservationTest : ResolutionDispatcherResource {
                             },
                         )
                         val operation = SharedOperationContext.create(testWorld.assumptions, resolutionObserver = observer)
-                        val selections = testWorld.schemas.operationSelectionsFrom(if (reference) "{ reference }" else "{ value }")
+                        val selections = testWorld.schemas.querySelectionsFrom(if (reference) "{ reference }" else "{ value }")
                         try {
                             val attempt = runCatching { subject.resolve(operation, selections) }
                             assertEquals(1, entered, "The recorded resolver must actually be entered")
@@ -171,7 +171,7 @@ class ResolverObservationTest : ResolutionDispatcherResource {
                 )
                 val world = testWorld.assumptions
                 val operation = SharedOperationContext.create(world, resolutionObserver = observer)
-                val result = subject.resolve(operation, testWorld.schemas.operationSelectionsFrom("{ reference }"))
+                val result = subject.resolve(operation, testWorld.schemas.querySelectionsFrom("{ reference }"))
                 assertEquals(listOf("reference", "value"), events.map { it.field.name })
                 assertEquals(7, result.getCell(result.keys.single()).get())
                 val hop = observer.rootFieldReferenceInvocations().single()
@@ -224,7 +224,7 @@ class ResolverObservationTest : ResolutionDispatcherResource {
                         val operation = SharedOperationContext.create(testWorld.assumptions, resolutionObserver = observer)
                         // DFS propagates these failures; coroutine subjects publish a field error.
                         try {
-                            subject.resolve(operation, testWorld.schemas.operationSelectionsFrom(if (reference) "{ reference }" else "{ value }"))
+                            subject.resolve(operation, testWorld.schemas.querySelectionsFrom(if (reference) "{ reference }" else "{ value }"))
                         } catch (caught: Exception) {
                             assertSame(failure, caught)
                         }
@@ -276,7 +276,7 @@ class ResolverObservationTest : ResolutionDispatcherResource {
                     },
                 )
                 val operation = SharedOperationContext.create(testWorld.assumptions, resolutionObserver = observer)
-                val root = subject.resolve(operation, testWorld.schemas.operationSelectionsFrom("{ consumer }"))
+                val root = subject.resolve(operation, testWorld.schemas.querySelectionsFrom("{ consumer }"))
                 assertEquals(listOf("prepared", "dependency", "consumer"), order.toList())
                 val owner = ResolverOccurrenceId.at(root, listOf(root.keys.single()))
                 val queryRoot = observer.queryFragmentResults(owner).single()
@@ -306,7 +306,7 @@ class ResolverObservationTest : ResolutionDispatcherResource {
                     },
                 )
                 val operation = SharedOperationContext.create(testWorld.assumptions, resolutionObserver = observer)
-                subject.resolve(operation, testWorld.schemas.operationSelectionsFrom("{ object { value } }"))
+                subject.resolve(operation, testWorld.schemas.querySelectionsFrom("{ object { value } }"))
                 val event = events.single()
                 if (subject.selective) assertFalse(assertNotNull(event.suppliedDemand).isEmpty()) else assertNull(event.suppliedDemand)
             }
@@ -344,7 +344,7 @@ class ResolverObservationTest : ResolutionDispatcherResource {
                             world,
                             resolutionObserver = observer,
                         )
-                    val selections = testWorld.schemas.operationSelectionsFrom("{ reference }")
+                    val selections = testWorld.schemas.querySelectionsFrom("{ reference }")
                     val root = subject.resolve(operation, selections)
                     assertEquals(7, root.getCell(root.keys.single()).get())
                     assertEquals(
@@ -453,7 +453,7 @@ class ResolverObservationTest : ResolutionDispatcherResource {
             val job = Job()
             try {
                 operation.startResolve(
-                    testWorld.schemas.operationSelectionsFrom("{ reference }"),
+                    testWorld.schemas.querySelectionsFrom("{ reference }"),
                     CoroutineScope(resolverDispatcher + job),
                 )
                 withTimeout(5_000) { entered.await() }

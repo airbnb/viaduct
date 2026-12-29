@@ -15,7 +15,7 @@ import viaduct.engine.runtime2.model.requireField
 import viaduct.engine.runtime2.model.requireObjectField
 import viaduct.engine.runtime2.model.requireQueryTypeDef
 import viaduct.engine.runtime2.model.requireType
-import viaduct.engine.runtime2.schema.operationSelectionsFrom
+import viaduct.engine.runtime2.schema.querySelectionsFrom
 import viaduct.graphql.schema.ViaductSchema
 
 class TypenameLoweringTest {
@@ -111,10 +111,10 @@ class TypenameLoweringTest {
     fun `external operations erase typename while preserving composite selections`() {
         val world = TestWorld.fromSDL(SCHEMA)
 
-        assertTrue(world.schemas.operationSelectionsFrom("query { __typename }").isEmpty())
+        assertTrue(world.schemas.querySelectionsFrom("query { __typename }").isEmpty())
 
         val nested =
-            world.schemas.operationSelectionsFrom(
+            world.schemas.querySelectionsFrom(
                 """
                 query {
                   a {

@@ -37,7 +37,7 @@ import viaduct.engine.runtime2.resolvers.resolver08.resolve as resolve08
 import viaduct.engine.runtime2.resolvers.resolver21.resolve as resolve21
 import viaduct.engine.runtime2.resolvers.resolver22.resolve as resolve22
 import viaduct.engine.runtime2.resolvers.resolver23.resolve as resolve23
-import viaduct.engine.runtime2.schema.operationSelectionsFrom
+import viaduct.engine.runtime2.schema.querySelectionsFrom
 import viaduct.graphql.schema.ViaductSchema
 
 /** Verifies the same scalar construction and correctness judgment across the maintained ladder. */
@@ -80,7 +80,7 @@ class ScalarResolutionTest : ResolutionDispatcherResource {
                     },
                 )
                 val operation = SharedOperationContext.create(world.assumptions)
-                val selections = world.schemas.operationSelectionsFrom("{ box { json backing } }")
+                val selections = world.schemas.querySelectionsFrom("{ box { json backing } }")
                 val result = subject.resolve(operation, selections)
                 val box = result.getCell(result.keys.single()).value.get() as ObjectEngineResult
                 val values = box.keys.associate { it.field.name to box.getCell(it).value.get() }
@@ -114,7 +114,7 @@ class ScalarResolutionTest : ResolutionDispatcherResource {
                     },
                 )
                 val operation = SharedOperationContext.create(world.assumptions, resolutionObserver = CorrectnessResolverObserver())
-                val selections = world.schemas.operationSelectionsFrom("{ result }")
+                val selections = world.schemas.querySelectionsFrom("{ result }")
                 val result = subject.resolve(operation, selections)
                 val value = result.getCell(result.keys.single()).value.get() as JSONEngineResult
 
@@ -139,7 +139,7 @@ class ScalarResolutionTest : ResolutionDispatcherResource {
                     },
                 )
                 val operation = SharedOperationContext.create(world.assumptions)
-                val selections = world.schemas.operationSelectionsFrom("{ backing }")
+                val selections = world.schemas.querySelectionsFrom("{ backing }")
                 val result = subject.resolve(operation, selections)
                 val demand = selections.merge(world.schema.requireQueryTypeDef())
                 assertTrue(result.correctResolution(operation, demand))
@@ -175,7 +175,7 @@ class ScalarResolutionTest : ResolutionDispatcherResource {
                         },
                     )
                     val operation = SharedOperationContext.create(world.assumptions, resolutionObserver = observer)
-                    val selections = world.schemas.operationSelectionsFrom("{ value values reference }")
+                    val selections = world.schemas.querySelectionsFrom("{ value values reference }")
                     val result = subject.resolve(operation, selections)
                     val type = world.schema.requireObjectField("Query", "value").type.baseTypeDef as ViaductSchema.SimpleTypeDef
                     val values = result.keys.associate { it.field.name to result.getCell(it).value.get() }

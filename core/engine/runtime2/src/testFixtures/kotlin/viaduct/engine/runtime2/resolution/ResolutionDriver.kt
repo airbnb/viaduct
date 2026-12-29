@@ -10,7 +10,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import viaduct.engine.runtime2.model.ObjectEngineResult
-import viaduct.engine.runtime2.model.SelectionForest
+import viaduct.engine.runtime2.model.OperationSelections
 import viaduct.engine.runtime2.resolution.framework.CycleCheckState
 import viaduct.engine.runtime2.resolution.framework.ResolverReadCycleException
 import viaduct.engine.runtime2.resolution.framework.SharedOperationContext
@@ -26,7 +26,7 @@ const val DEFAULT_RESOLVER_TIMEOUT_MILLIS = 120_000L
  * owns the context and its execution resources; the resolver neither retains nor closes them.
  */
 fun SharedOperationContext<*>.resolve(
-    selections: SelectionForest,
+    selections: OperationSelections,
     coroutineContext: CoroutineContext,
     timeoutMillis: Long = DEFAULT_RESOLVER_TIMEOUT_MILLIS,
 ): ObjectEngineResult =
@@ -36,7 +36,7 @@ fun SharedOperationContext<*>.resolve(
 
 /** Bounded Resolution collects dependencies and diagnoses cycles only at its own deadline. */
 suspend fun SharedOperationContext<*>.resolveWithTimeout(
-    selections: SelectionForest,
+    selections: OperationSelections,
     timeoutMillis: Long,
 ): ObjectEngineResult {
     val callerContext = currentCoroutineContext()

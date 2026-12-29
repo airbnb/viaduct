@@ -5,6 +5,7 @@ import viaduct.engine.api.EngineObjectData
 import viaduct.engine.runtime2.model.EngineResultCell
 import viaduct.engine.runtime2.model.MutationSelectionForest
 import viaduct.engine.runtime2.model.ObjectEngineResult
+import viaduct.engine.runtime2.model.OperationSelections
 import viaduct.engine.runtime2.model.ResolverOccurrenceId
 import viaduct.engine.runtime2.model.SelectionForest
 import viaduct.engine.runtime2.model.schemaType
@@ -21,7 +22,7 @@ class DepthFirstReactor(
     operation: SharedOperationContext<*>,
     complete: (SelectionForest) -> SelectionForest,
     private val source: EngineObjectData.Sync,
-    private val selections: SelectionForest,
+    private val selections: OperationSelections,
     private val onTaskStarted: (DepthFirstTask) -> Unit = {},
     selectiveResolvers: Boolean = false,
 ) : SharedTaskDispatcher<
@@ -45,27 +46,29 @@ class DepthFirstReactor(
     ): ObjectEngineResult {
         check(!started) { "DepthFirstReactor.resolve() may only be called once" }
         started = true
-        val result: ObjectEngineResult
-        if (selections is MutationSelectionForest) {
-            val orchestration = MutationOrchestrationTask.createRoot(
-                operation = operation,
-                selections = selections,
-                prepareField = { task, occurrence, selection -> DepthFirstFieldResolverTask.prepareMutation(operation, occurrence, selection, task) },
-                namespacePrepared = ::mutationNamespacePrepared,
-                creator = creator,
-            )
-            result = orchestration.occurrence.target
-            val task = DepthFirstMutationTask(orchestration)
-            dispatchedTasks += task
-            enqueue(task)
-        } else {
-            result = ObjectEngineResult.of(source.schemaType(operation.world.schema), mutable = true)
-            operation.passiveValues(queryOERDepth = 0).resolveObjectOccurrence(
-                source,
-                OEROccurrence(result, emptyList(), result),
-                Demand.checked(selections),
-                creator = creator,
-            )
+        val result = when (selections) {
+            is MutationSelectionForest -> {
+                val orchestration = MutationOrchestrationTask.createRoot(
+                    operation = operation,
+                    selections = selections,
+                    prepareField = { task, occurrence, selection -> DepthFirstFieldResolverTask.prepareMutation(operation, occurrence, selection, task) },
+                    namespacePrepared = ::mutationNamespacePrepared,
+                    creator = creator,
+                )
+                val task = DepthFirstMutationTask(orchestration)
+                dispatchedTasks += task
+                enqueue(task)
+                orchestration.occurrence.target
+            }
+            is SelectionForest ->
+                ObjectEngineResult.of(source.schemaType(operation.world.schema), mutable = true).also { result ->
+                    operation.passiveValues(queryOERDepth = 0).resolveObjectOccurrence(
+                        source,
+                        OEROccurrence(result, emptyList(), result),
+                        Demand.checked(selections),
+                        creator = creator,
+                    )
+                }
         }
         queryFragmentOwner?.let { operation.resolutionObserver.onIndependentQueryFragmentPrepared?.invoke(it, result) }
         drainTasks()

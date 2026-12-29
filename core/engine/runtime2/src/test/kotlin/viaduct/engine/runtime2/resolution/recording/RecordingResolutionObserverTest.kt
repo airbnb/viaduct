@@ -35,7 +35,7 @@ import viaduct.engine.runtime2.resolution.framework.ResolutionTask
 import viaduct.engine.runtime2.resolution.framework.ResolutionTaskState
 import viaduct.engine.runtime2.resolution.framework.ResolverInvocationObservation
 import viaduct.engine.runtime2.resolution.framework.SharedOperationContext
-import viaduct.engine.runtime2.schema.operationSelectionsFrom
+import viaduct.engine.runtime2.schema.querySelectionsFrom
 
 class RecordingResolutionObserverTest : ResolutionDispatcherResource {
     @Test
@@ -54,7 +54,7 @@ class RecordingResolutionObserverTest : ResolutionDispatcherResource {
             }
             """.trimIndent(),
         )
-        val selections = world.schemas.operationSelectionsFrom("{ container { viewer { id score } } }")
+        val selections = world.schemas.querySelectionsFrom("{ container { viewer { id score } } }")
         val recorder = RecordingResolutionObserver(RecordedTest("Example", "references"), initialDemand = selections)
         recorder.complete(SharedOperationContext.create(world.assumptions, resolutionObserver = recorder).resolveWithTestDispatcher(selections))
 
@@ -92,7 +92,7 @@ class RecordingResolutionObserverTest : ResolutionDispatcherResource {
             """.trimIndent(),
         )
         val delegate = CorrectnessResolverObserver()
-        val selections = world.schemas.operationSelectionsFrom("{ viewer { greeting } }")
+        val selections = world.schemas.querySelectionsFrom("{ viewer { greeting } }")
         val recorder = RecordingResolutionObserver(RecordedTest("Example", "greeting"), delegate, selections)
         val operation = SharedOperationContext.create(world.assumptions, resolutionObserver = recorder)
         recorder.complete(operation.resolveWithTestDispatcher(selections))

@@ -13,8 +13,8 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runTest
 import viaduct.engine.api.CheckerResult
 import viaduct.engine.api.CheckerResultContext
+import viaduct.engine.runtime2.model.OperationSelections
 import viaduct.engine.runtime2.model.RootFieldReferenceData
-import viaduct.engine.runtime2.model.SelectionForest
 import viaduct.engine.runtime2.model.emptyFragmentOf
 import viaduct.engine.runtime2.model.engineObjectDataOf
 import viaduct.engine.runtime2.model.registry.ExecutionScope
@@ -290,7 +290,7 @@ class ExecutionScopeTest : ResolutionDispatcherResource {
             },
         )
 
-    private fun TestWorld.resolve(selections: SelectionForest) {
+    private fun TestWorld.resolve(selections: OperationSelections) {
         SharedOperationContext.create(assumptions).resolveWithTestDispatcher(selections)
     }
 }

@@ -48,7 +48,7 @@ import viaduct.engine.runtime2.resolution.framework.Demand
 import viaduct.engine.runtime2.resolution.framework.ResolutionObserver
 import viaduct.engine.runtime2.resolution.framework.ResolutionTask
 import viaduct.engine.runtime2.resolution.framework.SharedOperationContext
-import viaduct.engine.runtime2.schema.operationSelectionsFrom
+import viaduct.engine.runtime2.schema.querySelectionsFrom
 import viaduct.errors.FrameworkException
 import viaduct.errors.TenantException
 import viaduct.graphql.schema.ViaductSchema
@@ -499,7 +499,7 @@ class PassiveValueResolutionLogicTest : ResolutionDispatcherResource {
         val root = OperationContext.create(
             SharedOperationContext.create(fixture.assumptions, resolutionObserver = observer, onError = onError),
             CoroutineScope(requestJob + StandardTestDispatcher(scheduler)),
-        ).startResolve(fixture.schemas.operationSelectionsFrom(operation))
+        ).startResolve(Demand.checked(fixture.schemas.querySelectionsFrom(operation)))
         scheduler.advanceUntilIdle()
         assertTrue(paused, "Passive descent did not reach the later field")
         return root

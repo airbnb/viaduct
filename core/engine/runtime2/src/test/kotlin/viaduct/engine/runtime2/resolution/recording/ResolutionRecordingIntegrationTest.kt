@@ -18,7 +18,7 @@ import viaduct.engine.runtime2.model.testing.TestWorld
 import viaduct.engine.runtime2.model.testing.objectOf
 import viaduct.engine.runtime2.resolution.ResolutionDispatcherResource
 import viaduct.engine.runtime2.resolution.framework.SharedOperationContext
-import viaduct.engine.runtime2.schema.operationSelectionsFrom
+import viaduct.engine.runtime2.schema.querySelectionsFrom
 
 class ResolutionRecordingIntegrationTest : ResolverContract, ResolutionDispatcherResource {
     private val world = TestWorld.fromDSL("extend type Query { value: Int! @resolver(script: \"7\") }")
@@ -26,7 +26,7 @@ class ResolutionRecordingIntegrationTest : ResolverContract, ResolutionDispatche
     @Test
     fun `JUnit associates a recording with the concrete test class and method`() {
         val observer = CorrectnessResolverObserver()
-        val observation = observeResolution(world.assumptions, world.schema.objectOf("Query"), world.schemas.operationSelectionsFrom("{ value }"), observer)
+        val observation = observeResolution(world.assumptions, world.schema.objectOf("Query"), world.schemas.querySelectionsFrom("{ value }"), observer)
         assertEquals(7, observation.result.getCell(observation.result.keys.single()).value.get())
         assertEquals(1, observer.invokedResolverOccurrences().size)
         val effective = assertIs<CorrectnessResolverObserver>(observation.operation.resolutionObserver)
@@ -44,7 +44,7 @@ class ResolutionRecordingIntegrationTest : ResolverContract, ResolutionDispatche
     fun `explicit opt out permits repeated resolution with validation observers`() {
         repeat(2) {
             val observer = CorrectnessResolverObserver()
-            observeResolution(world.assumptions, world.schema.objectOf("Query"), world.schemas.operationSelectionsFrom("{ value }"), observer, record = false)
+            observeResolution(world.assumptions, world.schema.objectOf("Query"), world.schemas.querySelectionsFrom("{ value }"), observer, record = false)
             assertEquals(1, observer.invokedResolverOccurrences().size)
         }
         output("explicit opt out permits repeated resolution with validation observers")?.let { assertFalse(Files.exists(it)) }

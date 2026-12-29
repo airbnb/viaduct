@@ -12,7 +12,7 @@ import viaduct.engine.runtime2.resolution.framework.CycleCheckState
 import viaduct.engine.runtime2.resolution.framework.SharedOperationContext
 import viaduct.engine.runtime2.resolvers.resolver21.startCoroutineResolution
 import viaduct.engine.runtime2.resolvers.successorDemandFromConstructionDemand
-import viaduct.engine.runtime2.schema.operationSelectionsFrom
+import viaduct.engine.runtime2.schema.querySelectionsFrom
 
 class QueryFragmentExpansionTest : CoroutineResolverTestSubject() {
     override fun startResolution(
@@ -63,7 +63,7 @@ class QueryFragmentExpansionTest : CoroutineResolverTestSubject() {
 
         resolve(
             SharedOperationContext.create(world),
-            testWorld.schemas.operationSelectionsFrom("{ field0 }"),
+            testWorld.schemas.querySelectionsFrom("{ field0 }"),
         )
 
         return InvocationCounts(

@@ -42,7 +42,7 @@ import viaduct.engine.runtime2.resolution.framework.Demand
 import viaduct.engine.runtime2.resolution.framework.OEROccurrence
 import viaduct.engine.runtime2.resolution.framework.ResolutionObserver
 import viaduct.engine.runtime2.resolution.framework.SharedOperationContext
-import viaduct.engine.runtime2.schema.operationSelectionsFrom
+import viaduct.engine.runtime2.schema.querySelectionsFrom
 
 class QueryFragmentProducerTest : ResolutionDispatcherResource {
     @Test
@@ -246,7 +246,7 @@ class QueryFragmentProducerTest : ResolutionDispatcherResource {
                     )
                 },
             )
-        val selections = world.schemas.operationSelectionsFrom(
+        val selections = world.schemas.querySelectionsFrom(
             if (useReference) "query { reference }" else "query { consumer }",
         )
         val baseOperation = SharedOperationContext.create(world.assumptions, resolutionObserver = observer)

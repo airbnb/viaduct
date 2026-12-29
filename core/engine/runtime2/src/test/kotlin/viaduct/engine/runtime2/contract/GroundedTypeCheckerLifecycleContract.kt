@@ -31,7 +31,7 @@ import viaduct.engine.runtime2.model.testing.fragmentFrom
 import viaduct.engine.runtime2.model.testing.objectOf
 import viaduct.engine.runtime2.resolution.framework.CycleCheckState
 import viaduct.engine.runtime2.resolution.framework.SharedOperationContext
-import viaduct.engine.runtime2.schema.operationSelectionsFrom
+import viaduct.engine.runtime2.schema.querySelectionsFrom
 import viaduct.graphql.schema.ViaductSchema
 
 /** Liveness and failure of fragment-bearing type checks, independent of output policy. */
@@ -134,7 +134,7 @@ interface GroundedTypeCheckerLifecycleContract {
                 val result = coroutineResolverSubject.startResolution(
                     SharedOperationContext.create(world),
                     requestScope,
-                    worldFixture.schemas.operationSelectionsFrom("{ item { value } }"),
+                    worldFixture.schemas.querySelectionsFrom("{ item { value } }"),
                     CycleCheckState.create()
                 )
                 withTimeout(5_000) { entered.await() }

@@ -46,7 +46,7 @@ import viaduct.engine.runtime2.resolution.framework.ResolutionTask
 import viaduct.engine.runtime2.resolution.framework.ResolutionTaskState
 import viaduct.engine.runtime2.resolution.framework.SharedOperationContext
 import viaduct.engine.runtime2.resolution.framework.SharedOrchestrationTask
-import viaduct.engine.runtime2.schema.operationSelectionsFrom
+import viaduct.engine.runtime2.schema.querySelectionsFrom
 import viaduct.graphql.schema.ViaductSchema
 
 class OrchestrationTaskTest : ResolutionDispatcherResource {
@@ -99,7 +99,7 @@ class OrchestrationTaskTest : ResolutionDispatcherResource {
             operation.passiveValues.closeAndPrepareOrchestration(
                 OEROccurrence(root, emptyList(), root),
                 world.resolverRegistry.createRootQueryInput(),
-                Demand.checked(fixture.schemas.operationSelectionsFrom("{ first second }")),
+                Demand.checked(fixture.schemas.querySelectionsFrom("{ first second }")),
             )
 
             assertEquals(1, queryOERs)
@@ -131,7 +131,7 @@ class OrchestrationTaskTest : ResolutionDispatcherResource {
             },
         )
         val result = SharedOperationContext.create(fixture.assumptions).resolveWithTestDispatcher(
-            fixture.schemas.operationSelectionsFrom("{ item { value child { value } } }"),
+            fixture.schemas.querySelectionsFrom("{ item { value child { value } } }"),
         )
         assertTrue(result.keys.all { result.getCell(it).value.isCompleted })
         assertEquals(3, tasks.size)
@@ -220,7 +220,7 @@ class OrchestrationTaskTest : ResolutionDispatcherResource {
             val task = operation.passiveValues.closeAndPrepareOrchestration(
                 OEROccurrence(root, emptyList(), root),
                 world.resolverRegistry.createRootQueryInput(),
-                Demand.checked(worldFixture.schemas.operationSelectionsFrom("{ second }")),
+                Demand.checked(worldFixture.schemas.querySelectionsFrom("{ second }")),
             )
             assertEquals(
                 setOf("first", "second"),
@@ -258,7 +258,7 @@ class OrchestrationTaskTest : ResolutionDispatcherResource {
             val task = operation.passiveValues.closeAndPrepareOrchestration(
                 OEROccurrence(root, emptyList(), root),
                 world.resolverRegistry.createRootQueryInput(),
-                Demand.checked(worldFixture.schemas.operationSelectionsFrom("{ consumer }")),
+                Demand.checked(worldFixture.schemas.querySelectionsFrom("{ consumer }")),
             )
             assertNull(task.creator)
             val publications = FieldResolverTask.prepareAll(task)
@@ -295,7 +295,7 @@ class OrchestrationTaskTest : ResolutionDispatcherResource {
                     val task = operation.passiveValues.closeAndPrepareOrchestration(
                         OEROccurrence(root, emptyList(), root),
                         source,
-                        Demand.checked(worldFixture.schemas.operationSelectionsFrom("{ outer }")),
+                        Demand.checked(worldFixture.schemas.querySelectionsFrom("{ outer }")),
                     )
                     PassiveValueResolutionLogic(operation).materializePassiveFields(
                         task,
@@ -339,7 +339,7 @@ class OrchestrationTaskTest : ResolutionDispatcherResource {
             val task = operation.passiveValues.closeAndPrepareOrchestration(
                 OEROccurrence(root, emptyList(), root),
                 world.objectOf("Query") { },
-                Demand.checked(worldFixture.schemas.operationSelectionsFrom("{ value }")),
+                Demand.checked(worldFixture.schemas.querySelectionsFrom("{ value }")),
             )
             operation.dispatcher.dispatchOrchestration(task)
             assertTrue(task.hasActiveWork)
@@ -382,7 +382,7 @@ class OrchestrationTaskTest : ResolutionDispatcherResource {
                     "passive" setTo 3
                     "items" setTo List(16) { index -> world.objectOf("Item") { "value" setTo index } }
                 },
-                Demand.checked(worldFixture.schemas.operationSelectionsFrom(selections)),
+                Demand.checked(worldFixture.schemas.querySelectionsFrom(selections)),
             )
             PassiveValueResolutionLogic(operation).materializePassiveFields(
                 task,
@@ -418,7 +418,7 @@ class OrchestrationTaskTest : ResolutionDispatcherResource {
             val task = operation.passiveValues.closeAndPrepareOrchestration(
                 OEROccurrence(root, emptyList(), root),
                 source,
-                Demand.checked(worldFixture.schemas.operationSelectionsFrom("{ checked pending passive }")),
+                Demand.checked(worldFixture.schemas.querySelectionsFrom("{ checked pending passive }")),
             )
             val preparation = task.checkerPreparation
             assertEquals(3, preparation.claimedSlots.size)

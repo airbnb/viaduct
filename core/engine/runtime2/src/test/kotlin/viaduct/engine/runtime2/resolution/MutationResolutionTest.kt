@@ -30,8 +30,8 @@ import viaduct.engine.runtime2.model.Arguments
 import viaduct.engine.runtime2.model.EngineErrorData
 import viaduct.engine.runtime2.model.MutationObjectEngineResult
 import viaduct.engine.runtime2.model.ObjectEngineResult
+import viaduct.engine.runtime2.model.OperationSelections
 import viaduct.engine.runtime2.model.ResolverTarget
-import viaduct.engine.runtime2.model.SelectionForest
 import viaduct.engine.runtime2.model.emptyFragmentOf
 import viaduct.engine.runtime2.model.engineObjectDataOf
 import viaduct.engine.runtime2.model.materializeSelectionForestOf
@@ -88,7 +88,7 @@ class MutationResolutionTest : ResolutionDispatcherResource {
         val selective: Boolean,
         val precomputed: Boolean = false,
         val supportsObjectFragments: Boolean = true,
-        val resolve: (SharedOperationContext<*>, SelectionForest) -> ObjectEngineResult,
+        val resolve: (SharedOperationContext<*>, OperationSelections) -> ObjectEngineResult,
     )
 
     private val families = listOf(

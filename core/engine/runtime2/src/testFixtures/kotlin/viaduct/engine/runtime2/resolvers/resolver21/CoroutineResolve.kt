@@ -4,6 +4,7 @@ import kotlinx.coroutines.coroutineScope
 import viaduct.engine.api.EngineObjectData
 import viaduct.engine.runtime2.model.MutationSelectionForest
 import viaduct.engine.runtime2.model.ObjectEngineResult
+import viaduct.engine.runtime2.model.OperationSelections
 import viaduct.engine.runtime2.model.ResolverOccurrenceId
 import viaduct.engine.runtime2.model.SelectionForest
 import viaduct.engine.runtime2.model.registry.ResolutionExecutionContext
@@ -25,20 +26,32 @@ internal class CoroutineResolve(
 ) {
     suspend fun resolve(
         source: EngineObjectData.Sync,
-        selections: SelectionForest
+        selections: OperationSelections
     ): ObjectEngineResult =
         coroutineScope {
-            CoroutineOperationContext(
+            val context = CoroutineOperationContext(
                 operation,
                 this,
                 complete,
                 cycleChecker,
                 selectiveResolvers,
-            ).startResolve(
-                source = source,
-                demand = Demand.checked(selections),
             )
+            when (selections) {
+                is MutationSelectionForest -> context.startMutation(selections)
+                is SelectionForest -> context.startResolve(source = source, demand = Demand.checked(selections))
+            }
         }
+}
+
+private fun CoroutineOperationContext.startMutation(selections: MutationSelectionForest): ObjectEngineResult {
+    val task = MutationOrchestrationTask.createRoot(
+        operation = this,
+        selections = selections,
+        checkerExecutionContext = { _, _, _ -> ResolutionExecutionContext.Unsupported },
+        prepareField = { task, occurrence, selection -> CoroutineFieldResolverTask.prepareMutation(this, occurrence, selection, task) },
+    )
+    dispatcher.dispatchMutationOrchestration(task)
+    return task.occurrence.target
 }
 
 /** Prepares and dispatches a fresh Query root; its fields remain owned by the request scope. */
@@ -48,18 +61,6 @@ fun CoroutineOperationContext.startResolve(
     queryFragmentOwner: ResolverOccurrenceId? = null,
     creator: ResolutionTask? = null,
 ): ObjectEngineResult {
-    val selections = demand.values
-    if (selections is MutationSelectionForest) {
-        val task = MutationOrchestrationTask.createRoot(
-            operation = this,
-            selections = selections,
-            creator = creator,
-            checkerExecutionContext = { _, _, _ -> ResolutionExecutionContext.Unsupported },
-            prepareField = { task, occurrence, selection -> CoroutineFieldResolverTask.prepareMutation(this, occurrence, selection, task) },
-        )
-        dispatcher.dispatchMutationOrchestration(task)
-        return task.occurrence.target
-    }
     val result = CoroutineOrchestrationTask.createObjectResult(this, source.schemaType(world.schema), demand)
     val orchestration =
         this@startResolve.passiveValues.closeAndPrepareOrchestration(
