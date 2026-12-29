@@ -245,7 +245,7 @@ Since each language's `FieldExecutionContext` extends `ResolverExecutionContext`
 
 For scalar and enum fields like `displayName`, the field resolver is just responsible for resolving the single field. If the field has a node type, the field resolver is responsible for returning a node reference containing just the node's GlobalID (which tells the engine to run the node resolver). For fields with non-node object types, the field resolver is responsible for all direct and nested fields that do not have their own resolver.
 
-Fields with their own resolver are resolved independently when requested. They are not part of the current resolver's output selection set, and setting them in a returned GRT does not prevent their own resolvers from running.
+Fields with their own resolver are not part of the current resolver's output selection set. Normally you leave them unset, and Viaduct calls their own resolvers when the fields are needed. If you do set one in a returned GRT, the engines differ. Engine1, the default engine, ignores the value and calls the field's own resolver. Engine2 uses the value and does not call the field's own resolver, unless the field declares arguments; a field with arguments always uses its own resolver. The [resolver contract](resolver_contract.md#passively-provided-active-fields) describes what a resolver that supplies such a value must provide.
 
 ### Do not return a GRT with an incomplete selection set
 

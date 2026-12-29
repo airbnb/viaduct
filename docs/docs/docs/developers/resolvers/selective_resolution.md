@@ -37,7 +37,7 @@ A selective resolver *must* produce values for the selected subset of its output
 
 A selective resolver *may* also produce values for fields in its output selection set that were not selected. In the query above, the `Query.foo` resolver may return a value for `y`. This value will be recorded by Viaduct and may be used if a value for `y` becomes required later in execution.
 
-Finally, no resolver may produce values for fields outside its output selection set; this restriction applies to both selective and non-selective resolvers. In the query above, the `Query.foo` resolver may not produce a value for `bar` -- any value produced for this field will be ignored.
+Finally, a resolver normally leaves fields outside its output selection set to their own resolvers; this applies to both selective and non-selective resolvers. In the schema above, the `Query.foo` resolver would normally not produce a value for `bar`. The query above does not need `bar`, but suppose it were `{ foo { x bar { z } } }`. If `Query.foo` then produced a value for `bar`, the engines would differ. Engine1, the default engine, ignores the value and calls the `Foo.bar` resolver. Engine2 uses the value and does not call the `Foo.bar` resolver, because `bar` takes no arguments. In Engine2 such a value is a *passively provided active field*, and the resolver that supplies it takes on the obligations described in the [resolver contract](resolver_contract.md#passively-provided-active-fields).
 
 ## Execution
 When executing a query, Viaduct may execute a selective resolver multiple times to resolve the same logical data.

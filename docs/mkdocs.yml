@@ -119,6 +119,7 @@ nav:
       - Subqueries: docs/developers/resolvers/subqueries.md
       - Named Fragments: docs/developers/resolvers/named_fragments.md
       - GraphQL Operations: docs/developers/resolvers/graphql_operations.md
+      - Resolver Contract: docs/developers/resolvers/resolver_contract.md
     - Generated Code: docs/developers/generated_code/index.md
     - Global IDs: docs/developers/globalids/index.md
     - Pagination: docs/developers/pagination/index.md
