@@ -75,6 +75,21 @@ class SuccessorDemandRegressionTest : ResolutionDispatcherResource {
     }
 
     @Test
+    fun `compacting repeated excluded fields keeps each field excluded`() {
+        val fixture = TestWorld.fromDSL("extend type Query { title: String body: String preview: String }")
+        val fields = fixture.schemas.fragmentFrom("fragment F on Query { title body preview }").subselections
+        val input = fields.flatMap { field ->
+            fun excluded() = Selection.of(field.key, field.possibleTypes, selectionForestOf(), InclusionCondition.Never)
+            selectionForestOf(excluded(), excluded())
+        }
+
+        val result = SuccessorDemandCompactionCache().compact(input)
+
+        assertEquals(listOf("title", "body", "preview"), buildList { result.forEach { add(it.key.field.name) } })
+        assertTrue(result.all { it.inclusionCondition === InclusionCondition.Never })
+    }
+
+    @Test
     fun `successor compaction preserves shape and guards across fresh caches`() {
         val fixture = TestWorld.fromDSL(
             "extend type Query { item: Item } interface Item { child: Item text: String } " +
@@ -115,6 +130,57 @@ class SuccessorDemandRegressionTest : ResolutionDispatcherResource {
                 }
             }
         }
+    }
+
+    @Test
+    fun `small and larger forests preserve field order and merge only equal keys`() {
+        val fixture = TestWorld.fromDSL("extend type Query { label(locale: String): String }")
+        val field = fixture.schema.requireObjectField("Query", "label")
+        val type = fixture.schema.requireQueryTypeDef()
+
+        fun label(
+            index: Int,
+            guard: InclusionCondition
+        ) = Selection.of(ObjectEngineResult.Key.of(field, mapOf("locale" to index.toString())), setOf(type), selectionForestOf(), guard)
+
+        fun keys(forest: SelectionForest) = buildList<ObjectEngineResult.Key> { forest.forEach { add(it.key) } }
+
+        for (size in listOf(8, 9)) {
+            val distinct = List(size) { label(it, InclusionCondition.Never) }
+            val cache = SuccessorDemandCompactionCache()
+            val original = cache.compact(distinct.toSelectionForest())
+            assertEquals(distinct.map { it.key }, keys(original))
+
+            val prefix = distinct.dropLast(1)
+            val unique = cache.compact(prefix.toSelectionForest())
+            assertTrue(unique === cache.compact((prefix + prefix.first()).toSelectionForest()))
+
+            val repeated = prefix + label(0, InclusionCondition.Always)
+            val result = cache.compact(repeated.toSelectionForest())
+            assertEquals(prefix.map { it.key }, keys(result))
+            result.forEach { assertEquals(if (it.key == distinct.first().key) InclusionCondition.Always else InclusionCondition.Never, it.inclusionCondition) }
+        }
+    }
+
+    @Test
+    fun `compacting combined results still propagates exclusions into grandchildren`() {
+        val fixture = TestWorld.fromDSL("extend type Query { item: Item } type Item { child: Item text: String }")
+        val item = fixture.schemas.fragmentFrom("fragment F on Query { item { child { text } } }").subselections.single()
+        val cache = SuccessorDemandCompactionCache()
+
+        fun branch() =
+            cache.compact(
+                selectionForestOf(
+                    Selection.of(item.key, item.possibleTypes, item.subselections, InclusionCondition.Never),
+                    Selection.of(item.key, item.possibleTypes, selectionForestOf(), InclusionCondition.Always),
+                ),
+            )
+
+        val combined = cache.compact(branch() + branch()).single()
+        val child = combined.subselections.single()
+        assertEquals(InclusionCondition.Always, combined.inclusionCondition)
+        assertEquals(InclusionCondition.Never, child.inclusionCondition)
+        assertEquals(InclusionCondition.Never, child.subselections.single().inclusionCondition)
     }
 
     @Test

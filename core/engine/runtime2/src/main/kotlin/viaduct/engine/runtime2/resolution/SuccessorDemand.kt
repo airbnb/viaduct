@@ -541,6 +541,9 @@ private fun Selection.requestedSuccessorDemand(
     )
 }
 
+// At most 28 comparisons per scan, without a temporary hash table.
+private const val SMALL_FOREST_SIZE = 8
+
 /**
  * Fixed resolver/checker fragments can reach the same passive field along many dependency paths.
  * Normalize each concrete branch before reusing it, including descendants, so those paths do not
@@ -554,13 +557,19 @@ internal class SuccessorDemandCompactionCache {
     fun compact(forest: SelectionForest): SelectionForest {
         forests[forest]?.let { return it }
         if (forest.isEmpty()) return forest
-        val seen = IdentityHashMap<Selection, Boolean>()
-        val members = buildList {
-            forest.forEach { selection -> if (seen.put(selection, true) == null) add(selection) }
+        val members = if (forest.size <= SMALL_FOREST_SIZE) {
+            buildList<Selection>(forest.size) {
+                forest.forEach { selection -> if (indices.none { this[it] === selection }) add(selection) }
+            }
+        } else {
+            val seen = IdentityHashMap<Selection, Boolean>()
+            buildList {
+                forest.forEach { selection -> if (seen.put(selection, true) == null) add(selection) }
+            }
         }
         val result = occurrences.getOrPut(OccurrenceKey(members)) {
             val unique = if (members.size == forest.size) forest else members.toSelectionForest()
-            unique.compactSuccessorDemandUncached(this)
+            unique.compactSuccessorDemandUncached(this, members)
         }
         forests[forest] = result
         forests[result] = result
@@ -579,8 +588,10 @@ internal class SuccessorDemandCompactionCache {
 
 private fun SelectionForest.compactSuccessorDemand(cache: SuccessorDemandCompactionCache): SelectionForest = cache.compact(this)
 
-private fun SelectionForest.compactSuccessorDemandUncached(cache: SuccessorDemandCompactionCache): SelectionForest {
-    if (isEmpty()) return this
+private fun SelectionForest.compactSuccessorDemandUncached(
+    cache: SuccessorDemandCompactionCache,
+    members: List<Selection>,
+): SelectionForest {
     if (size == 1) {
         val selection = single()
         val compactedChildren = selection.subselections.compactSuccessorDemand(cache)
@@ -597,6 +608,15 @@ private fun SelectionForest.compactSuccessorDemandUncached(cache: SuccessorDeman
             )
         }
     }
+    if (size <= SMALL_FOREST_SIZE) {
+        val type = members.first().possibleTypes.singleOrNull()
+        if (type != null && members.all { it.possibleTypes.singleOrNull() == type }) {
+            for (i in members.indices) {
+                if ((0 until i).any { members[it].key == members[i].key }) return merge(type).compactChildren(cache)
+            }
+            return compactChildren(cache)
+        }
+    }
     val selectionsByType = linkedMapOf<ViaductSchema.Object, MutableList<Selection>>()
     forEach { selection ->
         selection.possibleTypes.forEach { type ->
@@ -606,26 +626,20 @@ private fun SelectionForest.compactSuccessorDemandUncached(cache: SuccessorDeman
     if (selectionsByType.size == 1) {
         val keys = linkedSetOf<ObjectEngineResult.Key>()
         forEach { keys += it.key }
-        if (keys.size == size) {
-            return mapSelections { selection ->
-                Selection.of(
-                    key = selection.key,
-                    possibleTypes = selection.possibleTypes,
-                    inclusionCondition = selection.inclusionCondition,
-                    subselections = selection.subselections.compactSuccessorDemand(cache),
-                )
-            }
-        }
+        if (keys.size == size) return compactChildren(cache)
     }
-    return selectionsByType.entries.flatMapToSelectionForest { (type, members) ->
-        val applicableForest = if (members.size == size) this else members.toSelectionForest()
-        applicableForest.merge(type).mapSelections { selection ->
-            Selection.of(
-                key = selection.key,
-                possibleTypes = selection.possibleTypes,
-                inclusionCondition = selection.inclusionCondition,
-                subselections = selection.subselections.compactSuccessorDemand(cache),
-            )
-        }
+    return selectionsByType.entries.flatMapToSelectionForest { (type, group) ->
+        val applicableForest = if (group.size == size) this else group.toSelectionForest()
+        applicableForest.merge(type).compactChildren(cache)
     }
 }
+
+private fun SelectionForest.compactChildren(cache: SuccessorDemandCompactionCache): SelectionForest =
+    mapSelections { selection ->
+        Selection.of(
+            key = selection.key,
+            possibleTypes = selection.possibleTypes,
+            inclusionCondition = selection.inclusionCondition,
+            subselections = selection.subselections.compactSuccessorDemand(cache),
+        )
+    }
