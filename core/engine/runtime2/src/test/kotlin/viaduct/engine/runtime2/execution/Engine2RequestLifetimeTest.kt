@@ -12,6 +12,7 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.awaitCancellation
@@ -163,7 +164,8 @@ class Engine2RequestLifetimeTest {
                     resolver {
                         fn { _, _, _, _, _ ->
                             coroutineScope {
-                                val starter = async { executeWithRequestContext("{ denied }") }
+                                // Unconfined makes the race between result instrumentation and lifetime cleanup deterministic.
+                                val starter = async(Dispatchers.Unconfined) { executeWithRequestContext("{ denied }") }
                                 loader.loadStarted.await()
                                 val reader = async { executeWithRequestContext("{ reader }") }
                                 loader.secondCallerJoined.await()
