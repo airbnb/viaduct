@@ -2,7 +2,6 @@ package viaduct.engine.runtime.execution
 
 import graphql.GraphQLContext
 import graphql.execution.CoercedVariables
-import graphql.language.Field as GJField
 import graphql.language.InlineFragment as GJInlineFragment
 import graphql.language.TypeName as GJTypeName
 import graphql.schema.GraphQLCompositeType
@@ -16,6 +15,7 @@ import viaduct.engine.runtime.EngineExecutionContextExtensions.incrementalExecut
 import viaduct.engine.runtime.execution.constraints.Constraints
 import viaduct.engine.runtime.mat.KeyTree
 import viaduct.engine.runtime.result.ObjectEngineResult
+import viaduct.engine.runtime.typenamePlaceholder
 import viaduct.graphql.utils.collectVariableReferences
 import viaduct.utils.memoize.IdentityTriple
 import viaduct.utils.memoize.memoize
@@ -189,7 +189,7 @@ private class QueryPlanFilter(
         // Every retained type branch must remain valid GraphQL, including branches whose
         // selections were removed by runtime directives or resolver-boundary projection.
         if (selections.isEmpty()) {
-            selections += emptyCompositeSelectionSet(concreteType).selections
+            selections += emptyCompositeSelectionSet(concreteType, fields.keys).selections
         }
 
         return FilteredSelectionSet(
@@ -239,14 +239,17 @@ private class QueryPlanFilter(
         )
     }
 
-    private fun emptyCompositeSelectionSet(type: GraphQLCompositeType): QueryPlan.SelectionSet {
-        val field = GJField.newField("__typename").build()
+    private fun emptyCompositeSelectionSet(
+        type: GraphQLCompositeType,
+        ownedKeys: Set<ObjectEngineResult.Key>,
+    ): QueryPlan.SelectionSet {
+        val field = typenamePlaceholder(ownedKeys.filter { it.name != "__typename" }.mapTo(HashSet()) { it.responseKey })
         return QueryPlan.SelectionSet(
             parentType = type,
             selections =
                 listOf(
                     QueryPlan.Field(
-                        resultKey = "__typename",
+                        resultKey = field.resultKey,
                         constraints = Constraints.Unconstrained,
                         field = field,
                         selectionSet = null,

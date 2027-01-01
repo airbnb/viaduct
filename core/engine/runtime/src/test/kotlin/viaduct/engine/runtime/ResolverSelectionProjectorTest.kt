@@ -1,15 +1,21 @@
 package viaduct.engine.runtime
 
+import graphql.language.AstPrinter
 import io.mockk.mockk
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import viaduct.engine.api.Coordinate
+import viaduct.engine.api.EngineSelection
 import viaduct.engine.api.EngineSelectionSet
 import viaduct.engine.api.ResolverType
 import viaduct.engine.api.mocks.MockSchema
 import viaduct.engine.api.select.SelectionsParser
+import viaduct.engine.runtime.execution.ExecutionSelectionSet
+import viaduct.engine.runtime.execution.buildPlan
 import viaduct.engine.runtime.select.EngineSelectionSetImpl
 
 class ResolverSelectionProjectorTest {
@@ -155,6 +161,44 @@ class ResolverSelectionProjectorTest {
         assertTrue(projected.selectionSetForType("LocalContact").containsField("LocalContact", "__typename"))
     }
 
+    @ParameterizedTest
+    @ValueSource(
+        strings = [
+            "foo { a: __typename } foo { __typename: foo { int } }",
+            "foo { foo { a: __typename } } foo { foo { __typename: foo { int } } }",
+            "contact { ... on Foo { a: __typename } } contact { ... on Foo { __typename: foo { int } } }",
+            "contact { ... on Foo { a: __typename } ... on Bar { int } } contact { ... on Foo { __typename: foo { int } } }",
+        ],
+    )
+    fun `an occurrence emptied by projection does not shadow a field aliased as __typename`(selections: String) {
+        val schema = MockSchema.mk(
+            """
+                union Contact = Foo | Bar
+                type Foo { int: Int foo: Foo contact: Contact }
+                type Bar { int: Int }
+                extend type Query { foo: Foo }
+            """.trimIndent()
+        )
+        val document = AstPrinter.printAst(SelectionsParser.parse("Foo", selections).toDocument())
+        val representations = listOf(
+            EngineSelectionSetImpl.create(SelectionsParser.parse("Foo", selections), emptyMap(), schema),
+            ExecutionSelectionSet.create(schema = schema, queryPlan = buildPlan(document, schema), variables = emptyMap()),
+        )
+
+        for (selectionSet in representations) {
+            val aliased = ResolverSelectionProjector(schema, DispatcherRegistry.Empty)
+                .project(selectionSet, ResolverType.FIELD)
+                .traversableSelectionSets()
+                .filter { (selection, _) -> selection.selectionName == "__typename" }
+
+            assertTrue(aliased.isNotEmpty())
+            aliased.forEach { (selection, child) ->
+                assertEquals("foo", selection.fieldName)
+                assertTrue(child.containsField("Foo", "int"))
+            }
+        }
+    }
+
     @Test
     fun `abstract field retains typename when runtime directives remove every child`() {
         val projected = project(
@@ -250,6 +294,12 @@ class ResolverSelectionProjectorTest {
         assertEquals(1, dispatcherRegistry.checkedTypes.count { it == "User" })
         assertEquals(1, dispatcherRegistry.checkedTypes.count { it == "LocalContact" })
     }
+
+    private fun EngineSelectionSet.traversableSelectionSets(): List<Pair<EngineSelection, EngineSelectionSet>> =
+        traversableSelections().flatMap { selection ->
+            val child = selectionSetForSelection(selection.typeCondition, selection.selectionName)
+            listOf(selection to child) + child.traversableSelectionSets()
+        }
 
     private fun project(
         selections: String,

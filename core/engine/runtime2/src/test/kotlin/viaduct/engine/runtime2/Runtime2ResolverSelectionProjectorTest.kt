@@ -4,7 +4,11 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import viaduct.engine.api.Coordinate
+import viaduct.engine.api.EngineSchema
+import viaduct.engine.api.EngineSelection
 import viaduct.engine.api.EngineSelectionSet
 import viaduct.engine.api.ResolverType
 import viaduct.engine.api.mocks.MockFieldUnbatchedResolverExecutor
@@ -159,11 +163,47 @@ class Runtime2ResolverSelectionProjectorTest {
         assertEquals(mapOf("language" to "en"), children.argumentsOfSelection("Address", "first"))
     }
 
+    @ParameterizedTest
+    @ValueSource(
+        strings = [
+            "foo { a: __typename } foo { __typename: foo { int } }",
+            "foo { foo { a: __typename } } foo { foo { __typename: foo { int } } }",
+            "contact { ... on Foo { a: __typename } } contact { ... on Foo { __typename: foo { int } } }",
+            "contact { ... on Foo { a: __typename } ... on Bar { int } } contact { ... on Foo { __typename: foo { int } } }",
+        ],
+    )
+    fun `an occurrence emptied by projection does not shadow a field aliased as __typename`(selections: String) {
+        val schema = MockSchema.mk(
+            """
+                union Contact = Foo | Bar
+                type Foo { int: Int foo: Foo contact: Contact }
+                type Bar { int: Int }
+            """.trimIndent()
+        )
+
+        val aliased = project(selections, DispatcherRegistry.Empty, typeName = "Foo", schema = schema)
+            .traversableSelectionSets()
+            .filter { (selection, _) -> selection.selectionName == "__typename" }
+
+        assertTrue(aliased.isNotEmpty())
+        aliased.forEach { (selection, child) ->
+            assertEquals("foo", selection.fieldName)
+            assertTrue(child.containsField("Foo", "int"))
+        }
+    }
+
+    private fun EngineSelectionSet.traversableSelectionSets(): List<Pair<EngineSelection, EngineSelectionSet>> =
+        traversableSelections().flatMap { selection ->
+            val child = selectionSetForSelection(selection.typeCondition, selection.selectionName)
+            listOf(selection to child) + child.traversableSelectionSets()
+        }
+
     private fun project(
         selections: String,
         dispatcherRegistry: DispatcherRegistry,
         typeName: String = "Listing",
         resolverType: ResolverType = ResolverType.FIELD,
+        schema: EngineSchema = this.schema,
     ): EngineSelectionSet =
         Runtime2ResolverSelectionProjector(schema, dispatcherRegistry)
             .project(
