@@ -69,9 +69,4 @@ internal class SharedRequestDispatcher {
         }
         if (isLast) open.owner.cancel(requestCancellation("Last GraphQL execution of the request ended"))
     }
-
-    companion object {
-        /** System property, off by default and read when an engine is built. */
-        const val SWITCH = "viaduct.engine.runtime2.shareDerivedDispatcher"
-    }
 }

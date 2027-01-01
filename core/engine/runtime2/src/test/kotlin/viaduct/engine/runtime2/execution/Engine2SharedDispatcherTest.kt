@@ -13,10 +13,9 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotSame
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
-import kotlin.time.Duration.Companion.milliseconds
-import kotlin.time.TimeSource
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -34,7 +33,6 @@ import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlinx.coroutines.yield
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.EnumSource
@@ -65,30 +63,21 @@ class Engine2SharedDispatcherTest {
     /** How the top-level execution starts: with the request's engine context on the base or a scoped schema, or without it. */
     enum class Entry { HOST, SCOPED_HOST, VIADUCT_EXECUTE }
 
-    @ParameterizedTest(name = "switch {0}, nested on {1}, depth {2}")
-    @CsvSource(
-        "false, CALLER, 1",
-        "false, CALLER, 2",
-        "false, HOST_REQUEST, 1",
-        "false, HOST_REQUEST, 2",
-        "true, CALLER, 1",
-        "true, CALLER, 2",
-        "true, HOST_REQUEST, 1",
-        "true, HOST_REQUEST, 2",
-    )
-    fun `sibling nested executions share a batch only with the switch on`(
-        share: Boolean,
+    @ParameterizedTest(name = "nested on {0}, depth {1}")
+    @CsvSource("CALLER, 1", "CALLER, 2", "HOST_REQUEST, 1", "HOST_REQUEST, 2")
+    fun `sibling nested executions share a batch`(
         nestedDispatcher: NestedDispatcher,
         depth: Int,
     ): Unit =
         runBlocking {
-            val request = Request(engine(share), nestedDispatcher, awaitFirstBatch = !share)
+            val request = Request(engine(), nestedDispatcher)
 
             val result = withTimeout(TIMEOUT_MILLIS) { request.execute("{ siblings(depth: $depth) }") }
 
             assertEquals(emptyList(), result.errors)
             assertEquals(mapOf("siblings" to "value 1, value 2"), result.getData<Map<String, Any?>>())
-            assertEquals(if (share) listOf(setOf(1, 2)) else listOf(setOf(1), setOf(2)), request.batches.toList())
+            assertEquals(listOf(setOf(1, 2)), request.batches.toList())
+            assertEquals(List(2) { request.siblingsDispatcher }, request.loadDispatchers.toList())
         }
 
     @ParameterizedTest
@@ -97,7 +86,7 @@ class Engine2SharedDispatcherTest {
         runBlocking {
             lateinit var topLevelDispatcher: Any
             val request = Request(
-                engine(share = true),
+                engine(),
                 NestedDispatcher.CALLER,
                 entry = entry,
                 outer = {
@@ -111,29 +100,22 @@ class Engine2SharedDispatcherTest {
             if (entry == Entry.SCOPED_HOST) assertNotSame(request.hostEngine, request.fullSchemaEngine)
             assertEquals(mapOf("outer" to "value 1, value 2, value 3"), data)
             assertEquals(listOf(setOf(1, 2, 3)), request.batches.toList())
+            assertEquals(List(3) { request.batchDispatchers.single() }, request.loadDispatchers.toList())
             // Viaduct.execute does not see the engine context that the host passes to nested executions.
             assertEquals(entry != Entry.VIADUCT_EXECUTE, request.batchDispatchers.single() === topLevelDispatcher)
         }
 
     /** The hang is a known limitation of a shared dispatcher (VIADUCT-1485), not a goal: update this test if blocking becomes safe. */
-    @ParameterizedTest(name = "switch {0}, nested on {1}, started by {2}")
-    @CsvSource(
-        "false, CALLER, HOST",
-        "false, HOST_REQUEST, HOST",
-        "true, CALLER, HOST",
-        "true, HOST_REQUEST, HOST",
-        "true, HOST_REQUEST, SCOPED_HOST",
-        "true, HOST_REQUEST, VIADUCT_EXECUTE",
-    )
+    @ParameterizedTest(name = "nested on {0}, started by {1}")
+    @CsvSource("CALLER, HOST", "HOST_REQUEST, HOST", "HOST_REQUEST, SCOPED_HOST", "HOST_REQUEST, VIADUCT_EXECUTE")
     fun `a resolver that blocks on a nested load hangs if they share a dispatcher`(
-        share: Boolean,
         nestedDispatcher: NestedDispatcher,
         entry: Entry,
     ): Unit =
         runBlocking {
-            val hangs = share && entry != Entry.VIADUCT_EXECUTE
+            val hangs = entry != Entry.VIADUCT_EXECUTE
             val request = Request(
-                engine(share),
+                engine(),
                 nestedDispatcher,
                 entry = entry,
                 outer = {
@@ -148,14 +130,17 @@ class Engine2SharedDispatcherTest {
             assertEquals(mapOf("outer" to if (hangs) "gave up after batches []" else "value 1"), data)
         }
 
-    @ParameterizedTest
-    @EnumSource
-    fun `concurrent requests keep separate dispatchers`(nestedDispatcher: NestedDispatcher): Unit =
+    @ParameterizedTest(name = "nested on {0}, started by {1}")
+    @CsvSource("CALLER, HOST", "HOST_REQUEST, HOST", "CALLER, VIADUCT_EXECUTE", "HOST_REQUEST, VIADUCT_EXECUTE")
+    fun `concurrent requests keep separate dispatchers`(
+        nestedDispatcher: NestedDispatcher,
+        entry: Entry,
+    ): Unit =
         runBlocking {
-            val engine = engine(share = true)
-            val requests = List(2) { Request(engine, nestedDispatcher) }
+            val engine = engine()
+            val requests = List(2) { Request(engine, nestedDispatcher, entry = entry) }
 
-            withTimeout(TIMEOUT_MILLIS) { requests.map { async { it.execute("{ siblings(depth: 1) }") } }.awaitAll() }
+            withTimeout(TIMEOUT_MILLIS) { requests.map { async { it.start("{ siblings(depth: 1) }") } }.awaitAll() }
 
             requests.forEach { assertEquals(listOf(setOf(1, 2)), it.batches.toList()) }
             val (first, second) = requests.map { it.batchDispatchers.single() }
@@ -165,7 +150,7 @@ class Engine2SharedDispatcherTest {
     @Test
     fun `an execution can still load after the execution that opened the dispatcher ends`(): Unit =
         runBlocking {
-            val request = Request(engine(share = true), NestedDispatcher.HOST_REQUEST)
+            val request = Request(engine(), NestedDispatcher.HOST_REQUEST)
 
             val result = withTimeout(TIMEOUT_MILLIS) {
                 val opener = async { request.execute("{ opener }") }
@@ -186,7 +171,7 @@ class Engine2SharedDispatcherTest {
         val shared = SharedRequestDispatcher()
         val owners = mutableListOf<Job>()
 
-        fun join(execution: Job) = shared.join(execution, fail = {}) { owner -> NextTickDispatcher(parentJob = owner).also { owners += owner } }
+        fun join(execution: Job) = shared.join(execution, fail = { throw it }) { owner -> NextTickDispatcher(parentJob = owner).also { owners += owner } }
         val (first, second, later) = List(3) { Job() }
 
         val dispatcher = join(first)
@@ -200,6 +185,41 @@ class Engine2SharedDispatcherTest {
         assertTrue(owners.last().isActive)
         later.cancel()
         assertTrue(owners.last().isCancelled)
+    }
+
+    @Test
+    fun `a failure under a closed dispatcher fails the execution that reopened it and every later one`() {
+        val shared = SharedRequestDispatcher()
+        val dispatchers = mutableListOf<NextTickDispatcher>()
+        val release = CompletableDeferred<Unit>()
+        lateinit var callback: Job
+
+        fun join(
+            execution: Job,
+            received: MutableList<Throwable>,
+        ) = shared.join(execution, fail = { received += it }) { owner ->
+            if (dispatchers.isEmpty()) {
+                callback = CoroutineScope(owner).launch(start = CoroutineStart.UNDISPATCHED) { withContext(NonCancellable) { release.await() } }
+            }
+            NextTickDispatcher(parentJob = owner).also { dispatchers += it }
+        }
+        val (opener, reopener, later) = List(3) { Job() }
+        val (openerFailures, reopenerFailures, laterFailures) = List(3) { mutableListOf<Throwable>() }
+        val failure = AssertionError(FAILURE)
+
+        join(opener, openerFailures)
+        opener.cancel()
+        join(reopener, reopenerFailures)
+        shared.failExecutions(callback, failure)
+        reopener.cancel()
+        join(later, laterFailures)
+
+        assertEquals(3, dispatchers.distinct().size)
+        assertEquals(emptyList(), openerFailures)
+        assertSame(failure, reopenerFailures.single())
+        assertSame(failure, laterFailures.single())
+        later.cancel()
+        release.complete(Unit)
     }
 
     @Test
@@ -222,15 +242,12 @@ class Engine2SharedDispatcherTest {
         executions.forEach { it.cancel() }
     }
 
-    @ParameterizedTest(name = "switch {0}, nested on {1}")
-    @CsvSource("false, CALLER", "false, HOST_REQUEST", "true, CALLER", "true, HOST_REQUEST")
-    fun `an ordinary batch exception fails every caller in the batch and a later batch still runs`(
-        share: Boolean,
-        nestedDispatcher: NestedDispatcher,
-    ): Unit =
+    @ParameterizedTest
+    @EnumSource
+    fun `an ordinary batch exception fails every caller in the batch and a later batch still runs`(nestedDispatcher: NestedDispatcher): Unit =
         runBlocking {
             val request = Request(
-                engine(share),
+                engine(),
                 nestedDispatcher,
                 onBatch = { keys -> if (4 !in keys) throw IllegalStateException(FAILURE) },
                 outer = {
@@ -244,10 +261,8 @@ class Engine2SharedDispatcherTest {
 
             assertEquals(emptyList(), result.errors)
             assertEquals(mapOf("outer" to "value 4"), result.getData<Map<String, Any?>>())
-            if (share) {
-                assertEquals(listOf(setOf(1, 2, 3), setOf(4)), request.batches.toList())
-                assertEquals(1, request.batchDispatchers.distinct().size)
-            }
+            assertEquals(listOf(setOf(1, 2, 3), setOf(4)), request.batches.toList())
+            assertEquals(1, request.batchDispatchers.distinct().size)
         }
 
     @ParameterizedTest(name = "nested on {0}, opener leaves first {1}")
@@ -259,7 +274,7 @@ class Engine2SharedDispatcherTest {
         runBlocking {
             val release = CompletableDeferred<Unit>()
             val request = Request(
-                engine(share = true),
+                engine(),
                 nestedDispatcher,
                 onBatch = {
                     release.await()
@@ -284,7 +299,7 @@ class Engine2SharedDispatcherTest {
     fun `an uncaught batch failure fails every execution on the dispatcher, nested or not`(openerLeaves: Boolean): Unit =
         runBlocking {
             val release = CompletableDeferred<Unit>()
-            val request = Request(engine(share = true), NestedDispatcher.HOST_REQUEST, onBatch = {
+            val request = Request(engine(), NestedDispatcher.HOST_REQUEST, onBatch = {
                 release.await()
                 throw AssertionError(FAILURE)
             })
@@ -307,7 +322,7 @@ class Engine2SharedDispatcherTest {
         runBlocking {
             val batchStarted = CompletableDeferred<Unit>()
             val release = CompletableDeferred<Unit>()
-            val request = Request(engine(share = true), NestedDispatcher.HOST_REQUEST, onBatch = {
+            val request = Request(engine(), NestedDispatcher.HOST_REQUEST, onBatch = {
                 batchStarted.complete(Unit)
                 withContext(NonCancellable) { release.await() }
                 throw AssertionError(FAILURE)
@@ -325,9 +340,34 @@ class Engine2SharedDispatcherTest {
         }
 
     @Test
+    fun `a batch that fails after its dispatcher closed fails the execution that reopened it and a later one`(): Unit =
+        runBlocking {
+            val batchStarted = CompletableDeferred<Unit>()
+            val release = CompletableDeferred<Unit>()
+            val request = Request(engine(), NestedDispatcher.HOST_REQUEST, onBatch = {
+                batchStarted.complete(Unit)
+                withContext(NonCancellable) { release.await() }
+                throw AssertionError(FAILURE)
+            })
+
+            val outcomes = withTimeout(TIMEOUT_MILLIS) {
+                val opener = launch { request.execute("{ loads(key: 1) }") }
+                batchStarted.await()
+                opener.cancelAndJoin()
+                val reopener = async { runCatching { supervisorScope { request.execute("{ afterOpener }") } } }
+                request.otherStarted.await()
+                release.complete(Unit)
+                listOf(reopener.await(), runCatching { supervisorScope { request.execute("{ loads(key: 2) }") } })
+            }
+
+            assertNotSame(request.batchDispatchers.single(), request.otherStarted.await())
+            outcomes.forEach { assertTrue(it.exceptionOrNull().isBatchError(), it.toString()) }
+        }
+
+    @Test
     fun `an uncaught batch failure does not affect a concurrent request`(): Unit =
         runBlocking {
-            val engine = engine(share = true)
+            val engine = engine()
             val otherBatchStarted = CompletableDeferred<Unit>()
             val failed = CompletableDeferred<Unit>()
             val failing = Request(engine, NestedDispatcher.HOST_REQUEST, onBatch = {
@@ -354,7 +394,7 @@ class Engine2SharedDispatcherTest {
             val batchStarted = CompletableDeferred<Unit>()
             val release = CompletableDeferred<Unit>()
             val request = Request(
-                engine(share = true),
+                engine(),
                 nestedDispatcher,
                 onBatch = {
                     batchStarted.complete(Unit)
@@ -385,7 +425,7 @@ class Engine2SharedDispatcherTest {
         runBlocking {
             val batchStarted = CompletableDeferred<Unit>()
             val batchCancelled = CompletableDeferred<Unit>()
-            val request = Request(engine(share = true), nestedDispatcher, onBatch = {
+            val request = Request(engine(), nestedDispatcher, onBatch = {
                 batchStarted.complete(Unit)
                 try {
                     awaitCancellation()
@@ -402,28 +442,21 @@ class Engine2SharedDispatcherTest {
             }
         }
 
-    private fun engine(share: Boolean): StandardViaduct {
-        val previous = System.getProperty(SharedRequestDispatcher.SWITCH)
-        System.setProperty(SharedRequestDispatcher.SWITCH, share.toString())
-        try {
-            return StandardViaduct.Builder()
-                .withTenantModuleInjectorFactory(MockExecutorCodeInjector(module.mockExecutorRegistry))
-                .withExecutorRegistryConfigSources(listOf(module.toModuleConfigSource()))
-                .withSchemaConfiguration(SchemaConfiguration.fromSdl(SDL, setOf(SchemaConfiguration.ScopeConfig.Base, SCOPED.toScopeConfig())))
-                .withFlagManager(object : FlagManager {
-                    override fun isEnabled(flag: FlagManager.Flag): Boolean = flag == FlagManager.Flags.ENGINE2_ENABLED
-                }).build()
-                .also { viaduct -> listOf(SchemaId.Base, SCOPED).forEach { viaduct.createEngineExecutionContext(it, null) } } // Engines are built on first use.
-        } finally {
-            if (previous == null) System.clearProperty(SharedRequestDispatcher.SWITCH) else System.setProperty(SharedRequestDispatcher.SWITCH, previous)
-        }
-    }
+    private fun engine(): StandardViaduct =
+        StandardViaduct.Builder()
+            .withTenantModuleInjectorFactory(MockExecutorCodeInjector(module.mockExecutorRegistry))
+            .withExecutorRegistryConfigSources(listOf(module.toModuleConfigSource()))
+            .withSchemaConfiguration(SchemaConfiguration.fromSdl(SDL, setOf(SchemaConfiguration.ScopeConfig.Base, SCOPED.toScopeConfig())))
+            .withFlagManager(object : FlagManager {
+                override fun isEnabled(flag: FlagManager.Flag): Boolean = flag == FlagManager.Flags.ENGINE2_ENABLED
+            }).build()
 
     private val module = EngineTestModule(SDL) {
         field("Query" to "siblings") {
             resolver {
                 fn { arguments, _, _, _, context ->
                     val request = context.requestContext as Request
+                    request.siblingsDispatcher = currentCoroutineContext()[ContinuationInterceptor]
                     val depth = arguments.getValue("depth") as Int
                     if (depth > 1) {
                         request.executeNested("{ siblings(depth: ${depth - 1}) }").value("siblings")
@@ -467,7 +500,7 @@ class Engine2SharedDispatcherTest {
             resolver {
                 fn { _, _, _, _, context ->
                     val request = context.requestContext as Request
-                    request.otherStarted.complete(Unit)
+                    request.otherStarted.complete(currentCoroutineContext()[ContinuationInterceptor])
                     request.openerEnded.await()
                     request.load(1)
                 }
@@ -479,16 +512,17 @@ class Engine2SharedDispatcherTest {
     private class Request(
         private val viaduct: StandardViaduct,
         private val nestedDispatcher: NestedDispatcher,
-        private val awaitFirstBatch: Boolean = false,
         private val entry: Entry = Entry.HOST,
         private val onBatch: suspend (Set<Int>) -> Unit = {},
         val outer: suspend Request.() -> String = { error("No outer resolver") },
     ) {
+        var siblingsDispatcher: ContinuationInterceptor? = null
+        val loadDispatchers = CopyOnWriteArrayList<ContinuationInterceptor?>()
         val batches = CopyOnWriteArrayList<Set<Int>>()
         val executions = CopyOnWriteArrayList<CompletableFuture<ExecutionResult>>()
         val batchDispatchers = CopyOnWriteArrayList<Any?>()
         val openerStarted = CompletableDeferred<Unit>()
-        val otherStarted = CompletableDeferred<Unit>()
+        val otherStarted = CompletableDeferred<ContinuationInterceptor?>()
         val openerEnded = CompletableDeferred<Unit>()
 
         private val hostDispatcher = NextTickDispatcher()
@@ -586,7 +620,10 @@ class Engine2SharedDispatcherTest {
                 .thenApply { it } // Cancelling the caller must not complete the recorded future.
                 .await()
 
-        suspend fun load(key: Int): String? = loader.load(key)
+        suspend fun load(key: Int): String? {
+            loadDispatchers += currentCoroutineContext()[ContinuationInterceptor]
+            return loader.load(key)
+        }
 
         suspend fun loadFirst(): String? {
             secondStarted.await()
@@ -597,15 +634,9 @@ class Engine2SharedDispatcherTest {
             }
         }
 
-        /**
-         * Stays runnable after the first key is queued, so a dispatcher that also runs this execution can't flush yet.
-         * Queues its key once the first batch starts or, unless [awaitFirstBatch], after [HOLD] at the latest.
-         */
         suspend fun loadSecond(): String? {
             secondStarted.complete(Unit)
             firstQueued.await()
-            val start = TimeSource.Monotonic.markNow()
-            while (batches.isEmpty() && (awaitFirstBatch || start.elapsedNow() < HOLD)) yield()
             return load(2)
         }
     }
@@ -614,7 +645,6 @@ class Engine2SharedDispatcherTest {
         val SCOPED = SchemaId.Scoped("scoped", setOf("scoped"))
         const val TIMEOUT_MILLIS = 10_000L
         const val FAILURE = "batch failed"
-        val HOLD = 200.milliseconds
         const val SDL =
             """
             extend type Query @scope(to: ["scoped"]) {

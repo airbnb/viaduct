@@ -116,7 +116,6 @@ class Engine2(
         usePrecomputedConstructionDemand = usePrecomputedConstructionDemand,
     )
     private val requestContextKey = RequestContextKey(this)
-    private val shareDerivedDispatcher = java.lang.Boolean.getBoolean(SharedRequestDispatcher.SWITCH)
     private val requestLifetimeInstrumentation = RequestLifetimeInstrumentation()
     private val graphql =
         GraphQL
@@ -282,7 +281,7 @@ class Engine2(
         override val requestContext: Any?,
     ) : DispatcherExecutionContext {
         val outermostRequestJob = OutermostRequestJob()
-        val sharedDispatcher = if (shareDerivedDispatcher) SharedRequestDispatcher() else null
+        val sharedDispatcher = SharedRequestDispatcher()
 
         override val fullSchema: FullSchema get() = this@Engine2.fullSchema
         override val scopedSchema: EngineSchema get() = schema
