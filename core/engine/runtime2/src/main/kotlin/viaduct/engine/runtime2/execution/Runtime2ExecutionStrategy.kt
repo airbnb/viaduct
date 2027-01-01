@@ -129,24 +129,31 @@ class Runtime2ExecutionStrategy(
             .get<Runtime2CallerCancellation>(Runtime2CallerCancellationKey)
             ?.attach(requestJob)
         val requestFailure = CompletableFuture<Throwable>()
-        val requestExceptionHandler = CoroutineExceptionHandler { _, throwable ->
+        val failRequest = { throwable: Throwable ->
             requestFailure.complete(throwable)
             requestJob.cancel(requestCancellation("QPlan request failed", throwable))
+        }
+        val sharedDispatcher = (engineExecutionContext as? Runtime2NodeLoaderContext)?.sharedDispatcher
+        val requestExceptionHandler = CoroutineExceptionHandler { context, throwable ->
+            failRequest(throwable)
+            sharedDispatcher?.failExecutions(context, throwable)
         }
         val executionCoroutineContext = if (engineExecutionContext is Runtime2NodeLoaderContext) {
             val resolverDispatcher = (resolverCoroutineContext[ContinuationInterceptor] as? CoroutineDispatcher)
                 ?.takeUnless { it === Dispatchers.Unconfined } ?: Dispatchers.Default
-            val requestDispatcher = if (resolverDispatcher is NextTickDispatcher) {
-                resolverDispatcher.forRequest(requestJob, requestExceptionHandler)
-            } else {
-                NextTickDispatcher(
-                    wrappedDispatcher = resolverDispatcher,
-                    nextTickQueueDispatcher = if (resolverDispatcher == Dispatchers.IO) Dispatchers.Default else Dispatchers.IO,
-                    nextTickExceptionHandler = requestExceptionHandler,
-                    parentJob = requestJob,
-                )
+            val newDispatcher = { owner: Job ->
+                if (resolverDispatcher is NextTickDispatcher) {
+                    resolverDispatcher.forRequest(owner, requestExceptionHandler)
+                } else {
+                    NextTickDispatcher(
+                        wrappedDispatcher = resolverDispatcher,
+                        nextTickQueueDispatcher = if (resolverDispatcher == Dispatchers.IO) Dispatchers.Default else Dispatchers.IO,
+                        nextTickExceptionHandler = requestExceptionHandler,
+                        parentJob = owner,
+                    )
+                }
             }
-            resolverCoroutineContext + requestDispatcher
+            resolverCoroutineContext + (sharedDispatcher?.join(requestJob, failRequest, newDispatcher) ?: newDispatcher(requestJob))
         } else {
             resolverCoroutineContext
         }

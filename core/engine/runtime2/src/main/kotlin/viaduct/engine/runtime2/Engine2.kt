@@ -67,6 +67,7 @@ import viaduct.engine.runtime2.execution.Runtime2ExecutionStrategy
 import viaduct.engine.runtime2.execution.Runtime2NodeLoaderContext
 import viaduct.engine.runtime2.execution.Runtime2NodeLoaders
 import viaduct.engine.runtime2.execution.Runtime2WiringFactory
+import viaduct.engine.runtime2.execution.SharedRequestDispatcher
 import viaduct.engine.runtime2.execution.completeResolvedData
 import viaduct.engine.runtime2.execution.instrumentForRuntime2
 import viaduct.engine.runtime2.execution.legacyRequestContext
@@ -115,6 +116,7 @@ class Engine2(
         usePrecomputedConstructionDemand = usePrecomputedConstructionDemand,
     )
     private val requestContextKey = RequestContextKey(this)
+    private val shareDerivedDispatcher = java.lang.Boolean.getBoolean(SharedRequestDispatcher.SWITCH)
     private val requestLifetimeInstrumentation = RequestLifetimeInstrumentation()
     private val graphql =
         GraphQL
@@ -192,6 +194,7 @@ class Engine2(
         return object : DispatcherExecutionContext by request, Engine2ExecutionContext, Runtime2NodeLoaderContext {
             override val graphQLExecutionContext = invocation
             override val outermostRequestJob = callerContext?.outermostRequestJob
+            override val sharedDispatcher = callerContext?.sharedDispatcher
             override val fieldScope = object : EngineExecutionContext.FieldExecutionScope by request.fieldScope {
                 override val fragments = invocation.fragmentsByName
                 override val variables = invocation.coercedVariables.toMap()
@@ -279,6 +282,7 @@ class Engine2(
         override val requestContext: Any?,
     ) : DispatcherExecutionContext {
         val outermostRequestJob = OutermostRequestJob()
+        val sharedDispatcher = if (shareDerivedDispatcher) SharedRequestDispatcher() else null
 
         override val fullSchema: FullSchema get() = this@Engine2.fullSchema
         override val scopedSchema: EngineSchema get() = schema

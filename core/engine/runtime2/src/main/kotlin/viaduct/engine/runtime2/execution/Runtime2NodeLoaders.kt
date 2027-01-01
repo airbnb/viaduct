@@ -14,6 +14,9 @@ internal interface Runtime2NodeLoaderContext : DispatcherExecutionContext {
     /** Shared by every execution of one request, or null when the caller does not track nesting. */
     val outermostRequestJob: OutermostRequestJob? get() = null
 
+    /** Shared by every execution of one request, or null when each execution uses its own dispatcher. */
+    val sharedDispatcher: SharedRequestDispatcher? get() = null
+
     /** The loader for [resolver] in [invocation]'s execution scope; an immediate loader when its lookups are not shared. */
     fun nodeDataLoader(
         resolver: NodeResolverExecutor,
