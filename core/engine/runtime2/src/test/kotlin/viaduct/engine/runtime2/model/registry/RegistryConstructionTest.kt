@@ -350,6 +350,18 @@ class RegistryConstructionTest {
     }
 
     @Test
+    fun `replacing a node lookup's function or output drops its promise unless the caller keeps it`() {
+        val schema = schemas("type Query { result: Int }").loweredSchema
+        val ordinary = fieldResolverOf(schema.emptyFragmentOf("Query")) { _, _ -> null }
+        val lookup = ordinary.returningTypesNamedByIds()
+
+        assertEquals(true, lookup.mapFunction(returnsSameTypes = true) { it }.returnsTypesNamedByIds)
+        assertEquals(false, lookup.mapFunction { it }.returnsTypesNamedByIds)
+        assertEquals(false, lookup.mapOutput { it }.returnsTypesNamedByIds)
+        assertEquals(false, ordinary.mapFunction(returnsSameTypes = true) { it }.returnsTypesNamedByIds)
+    }
+
+    @Test
     fun `dependency activation switches both fragments and provider without replacing execution`(): Unit =
         runBlocking {
             val schemas = schemas("type Query { source(x: Int): Int result: Int }")

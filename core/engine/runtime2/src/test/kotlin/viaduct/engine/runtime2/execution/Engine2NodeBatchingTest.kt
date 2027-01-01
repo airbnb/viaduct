@@ -229,7 +229,7 @@ class Engine2NodeBatchingTest {
         }
         val executor = object : NodeResolverExecutor by productExecutor {
             override val isBatching = resolverSupportsBatching
-            override val metadata = ResolverMetadata.forModern("Product", ResolverType.NODE).copy(isRemote = isRemote)
+            override val metadata = ResolverMetadata.of("modern", "Product", ResolverType.NODE, isRemote = isRemote)
         }
         val factory = Engine2ResolverRegistryFactory { fullSchema, schemas, dispatchers, selectivity, selectionForestFactory ->
             val inputs = dispatcherRegistryInputs(
@@ -333,7 +333,7 @@ class Engine2NodeBatchingTest {
             }
         }
         val remoteExecutor = object : NodeResolverExecutor by callbackExecutor {
-            override val metadata = ResolverMetadata.forModern("Product", ResolverType.NODE).copy(isRemote = true)
+            override val metadata = ResolverMetadata.forModern("Product", ResolverType.NODE).withRemote()
         }
         EngineTestModule(
             fullSchema = fields.fullSchema,

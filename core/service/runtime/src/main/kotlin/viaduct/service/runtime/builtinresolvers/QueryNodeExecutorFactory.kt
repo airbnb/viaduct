@@ -8,7 +8,6 @@ import viaduct.engine.api.EngineSchema
 import viaduct.engine.api.NodeReference
 import viaduct.engine.api.RequiredSelectionSet
 import viaduct.engine.api.ResolverMetadata
-import viaduct.engine.api.ResolverType
 import viaduct.engine.api.instrumentation.resolver.ResolverInstrumentationContext
 import viaduct.engine.api.spi.ExecutorFactory
 import viaduct.engine.api.spi.FieldResolverExecutor
@@ -65,7 +64,7 @@ class QueryNodeExecutorFactory(
             override val querySelectionSet: RequiredSelectionSet? = null
             override val isSelective: Boolean = false
             override val resolverId: String = "Query.node"
-            override val metadata: ResolverMetadata = ResolverMetadata.forModern("query-node-resolver", ResolverType.NODE)
+            override val metadata: ResolverMetadata = ResolverMetadata.QUERY_NODE
             override val isBatching: Boolean = false
 
             override suspend fun batchResolve(
@@ -92,7 +91,7 @@ class QueryNodeExecutorFactory(
             override val querySelectionSet: RequiredSelectionSet? = null
             override val isSelective: Boolean = false
             override val resolverId: String = "Query.nodes"
-            override val metadata: ResolverMetadata = ResolverMetadata.forModern("query-nodes-resolver", ResolverType.FIELD)
+            override val metadata: ResolverMetadata = ResolverMetadata.QUERY_NODES
             override val isBatching: Boolean = false
 
             override suspend fun batchResolve(

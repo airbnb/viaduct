@@ -49,8 +49,10 @@ import viaduct.engine.api.NodeEngineObjectData
 import viaduct.engine.api.ResolutionPolicy
 import viaduct.engine.api.ResolvedEngineObjectData
 import viaduct.engine.api.ResolverMetadata
+import viaduct.engine.api.ResolverType
 import viaduct.engine.api.TenantModuleMetadata
 import viaduct.engine.api.instrumentation.resolver.ResolverInstrumentationContext
+import viaduct.engine.api.instrumentation.resolver.ViaductResolverInstrumentation
 import viaduct.engine.api.invocationContextFor
 import viaduct.engine.api.mocks.MockCheckerErrorResult
 import viaduct.engine.api.mocks.MockCheckerExecutor
@@ -74,6 +76,7 @@ import viaduct.engine.runtime.NodeDataLoader
 import viaduct.engine.runtime.QueryPlanExecutionCondition
 import viaduct.engine.runtime.SelectiveNodeReuse
 import viaduct.engine.runtime.execution.mutation
+import viaduct.engine.runtime.instrumentation.resolver.InstrumentedFieldResolverDispatcher
 import viaduct.engine.runtime.mocks.ContextMocks
 import viaduct.engine.runtime.withInvocationContexts
 import viaduct.engine.runtime2.airbnb.node.NodeResolverContext
@@ -1447,6 +1450,63 @@ class ExecutorRegistryInputsTest {
         val failure = assertThrows<IllegalArgumentException> { fixture.registry(inputs) }
         assertTrue(failure.message.orEmpty().contains("Query fields without field resolvers"))
         assertTrue(fixture.adapt(includeBuiltIns = false).fieldResolvers.isEmpty())
+    }
+
+    @Test
+    fun `only the built-in node lookups promise the types their ids name`() {
+        val fixture = Fixture("interface Node { id: ID! } type User implements Node { id: ID! } type Query { node(id: ID!): Node nodes(ids: [ID!]!): [Node]! }")
+        val custom = MockFieldUnbatchedResolverExecutor(resolverId = "Query.node") { _, _, _, _, _ -> null }
+
+        fun withMetadata(
+            node: ResolverMetadata,
+            nodes: ResolverMetadata
+        ) = mapOf("node" to node, "nodes" to nodes).entries.associate { (fieldName, resolverMetadata) ->
+            ("Query" to fieldName) to object : FieldResolverExecutor by custom {
+                override val metadata = resolverMetadata
+            }
+        }
+
+        fun promises(inputs: ExecutorRegistryInputs): Map<String, Boolean> {
+            val registry = fixture.registry(inputs)
+            return listOf("node", "nodes").associateWith {
+                registry.resolver(fixture.schemas.loweredSchema.requireObjectField("Query", it)).returnsTypesNamedByIds
+            }
+        }
+        val users = MockNodeUnbatchedResolverExecutor(typeName = "User")
+        val builtIns = withMetadata(ResolverMetadata.QUERY_NODE, ResolverMetadata.QUERY_NODES)
+        val sameValues = withMetadata(
+            ResolverMetadata.forModern("query-node-resolver", ResolverType.NODE),
+            ResolverMetadata.forModern("query-nodes-resolver", ResolverType.FIELD),
+        )
+        val remote = withMetadata(ResolverMetadata.QUERY_NODE.withRemote(), ResolverMetadata.QUERY_NODES.withRemote())
+        val all = mapOf("node" to true, "nodes" to true)
+        val none = mapOf("node" to false, "nodes" to false)
+
+        assertEquals(all, promises(fixture.adapt(nodes = listOf("User" to users))))
+        assertEquals(all, promises(fixture.dispatch(builtIns, mapOf("User" to users))))
+        assertEquals(none, promises(fixture.dispatch(builtIns.mapValues { custom }, mapOf("User" to users))))
+        assertEquals(none, promises(fixture.dispatch(sameValues, mapOf("User" to users))))
+        assertEquals(none, promises(fixture.dispatch(remote, mapOf("User" to users))))
+    }
+
+    @Test
+    fun `dispatcher and instrumentation adapters keep the built-in node lookup identities`() {
+        val executors = listOf(ResolverMetadata.QUERY_NODE, ResolverMetadata.QUERY_NODES).map {
+            object : FieldResolverExecutor by MockFieldUnbatchedResolverExecutor(resolverId = "Query.node") {
+                override val metadata = it
+            }
+        }
+        for (executor in executors) {
+            val dispatcher = FieldResolverDispatcherImpl(executor)
+            val instrumented = InstrumentedFieldResolverDispatcher(dispatcher, ViaductResolverInstrumentation.DEFAULT)
+            for (registered in listOf(dispatcher, instrumented)) {
+                val registry = DispatcherRegistry.Impl(mapOf(("Query" to "node") to registered), emptyMap(), emptyMap(), emptyMap())
+                    .instrumentForRuntime2(ViaductResolverInstrumentation.DEFAULT)
+
+                assertSame(executor.metadata, registered.resolverMetadata)
+                assertSame(executor.metadata, registry.getFieldResolverDispatcher("Query", "node")!!.resolverMetadata)
+            }
+        }
     }
 
     @Test

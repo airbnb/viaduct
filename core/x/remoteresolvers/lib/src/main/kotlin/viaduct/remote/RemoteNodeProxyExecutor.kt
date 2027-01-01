@@ -62,7 +62,7 @@ abstract class RemoteNodeProxyExecutor(
         get() = originalExecutor.isSelective
 
     override val metadata: ResolverMetadata
-        get() = originalExecutor.metadata.copy(isRemote = true)
+        get() = originalExecutor.metadata.withRemote()
 
     final override suspend fun resolve(
         selectors: List<NodeResolverExecutor.Selector>,

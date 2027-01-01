@@ -13,6 +13,7 @@ import viaduct.engine.api.EngineSchema
 import viaduct.engine.api.EngineSelectionSet
 import viaduct.engine.api.RequiredSelectionSet
 import viaduct.engine.api.ResolvedEngineObjectData
+import viaduct.engine.api.ResolverMetadata
 import viaduct.engine.api.instrumentation.resolver.ResolverInstrumentationContext
 import viaduct.engine.api.spi.CheckerExecutor
 import viaduct.engine.api.spi.FieldResolverExecutor
@@ -259,7 +260,11 @@ private fun executorRegistryInputs(
                 variables.provider?.let { provider ->
                     resolver.withVariablesProvider(variables.providerNames, provider)
                 } ?: resolver
-            field to resolverWithVariablesProvider
+            field to
+                when (executor.metadata) {
+                    ResolverMetadata.QUERY_NODE, ResolverMetadata.QUERY_NODES -> resolverWithVariablesProvider.returningTypesNamedByIds()
+                    else -> resolverWithVariablesProvider
+                }
         }
 
     val supplied = suppliedEntries.toMap()
@@ -1082,7 +1087,7 @@ private fun builtInNodeFieldResolvers(
                     field,
                     fieldResolverOf(query) { _, arguments ->
                         nodeReference(arguments.fieldValues["id"], context)
-                    },
+                    }.returningTypesNamedByIds(),
                 )
             }
         }
@@ -1098,7 +1103,7 @@ private fun builtInNodeFieldResolvers(
                         } else {
                             ids.map { nodeReference(it, context) }
                         }
-                    },
+                    }.returningTypesNamedByIds(),
                 )
             }
         }

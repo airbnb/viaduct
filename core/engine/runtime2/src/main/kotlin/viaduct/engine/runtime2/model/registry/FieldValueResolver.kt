@@ -256,6 +256,8 @@ class FieldValueResolver private constructor(
     private val selectionForestFactory: SelectionForestFactory,
     private val function: SelectiveFieldResolverFunction,
     private val useDeclaredDependencies: ((EngineExecutionContext?) -> Boolean)? = null,
+    /** Whether every returned object has a type named by a global ID in the field's arguments. */
+    internal val returnsTypesNamedByIds: Boolean = false,
 ) {
     val field: ViaductSchema.ObjectField get() = target.field
 
@@ -279,7 +281,7 @@ class FieldValueResolver private constructor(
         if (emptyDependencies != null && useDeclaredDependencies?.invoke(context) == false) emptyDependencies else declaredDependencies
 
     internal fun withDependenciesEnabled(predicate: ((EngineExecutionContext?) -> Boolean)?): FieldValueResolver =
-        if (predicate == null) this else FieldValueResolver(target, fragmentTemplates, queryType, selectionForestFactory, function, predicate)
+        if (predicate == null) this else FieldValueResolver(target, fragmentTemplates, queryType, selectionForestFactory, function, predicate, returnsTypesNamedByIds)
 
     /** Applies this field resolver to the supplied output demand. */
     internal suspend operator fun invoke(
@@ -361,6 +363,7 @@ class FieldValueResolver private constructor(
             fragmentTemplates: ResolverFragmentTemplates,
             queryType: ViaductSchema.Object,
             selectionForestFactory: SelectionForestFactory,
+            returnsTypesNamedByIds: Boolean = false,
             function: SelectiveFieldResolverFunction,
         ): FieldValueResolver {
             val target = ResolverTarget.FieldValueResolverTarget(field)
@@ -375,6 +378,7 @@ class FieldValueResolver private constructor(
                 queryType = queryType,
                 selectionForestFactory = selectionForestFactory,
                 function = function,
+                returnsTypesNamedByIds = returnsTypesNamedByIds,
             )
         }
 

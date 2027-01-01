@@ -16,7 +16,6 @@ import viaduct.engine.runtime2.model.RootFieldReferenceData
 import viaduct.engine.runtime2.model.Selection
 import viaduct.engine.runtime2.model.SelectionForest
 import viaduct.engine.runtime2.model.SelectionForestFactory
-import viaduct.engine.runtime2.model.decodeNodeReferenceId
 import viaduct.engine.runtime2.model.emptyFragmentOf
 import viaduct.engine.runtime2.model.engineObjectDataOf
 import viaduct.engine.runtime2.model.fieldExpressions
@@ -26,6 +25,7 @@ import viaduct.engine.runtime2.model.inputType
 import viaduct.engine.runtime2.model.matchingVariableTypes
 import viaduct.engine.runtime2.model.merge
 import viaduct.engine.runtime2.model.mutationNamespaceTypes
+import viaduct.engine.runtime2.model.nodeReferenceIdentityOrNull
 import viaduct.engine.runtime2.model.outputType
 import viaduct.engine.runtime2.model.registry.Assumptions
 import viaduct.engine.runtime2.model.registry.CheckerParentConstructionDemand
@@ -323,10 +323,8 @@ private class NodeResolverLowering(
                     ?.startsWith(NODE_REFERENCE_ID_PREFIX) == true
             },
             dispatch = { arguments, selections, executionContext ->
-                val encodedId = arguments.fieldValues["id"] as? String
-                    ?: throw IllegalArgumentException("Query.node id is not an ID")
                 val identity =
-                    decodeNodeReferenceId(queryNode, encodedId)
+                    nodeReferenceIdentityOrNull(queryNode, arguments)
                         ?: throw IllegalArgumentException("Malformed encoded node reference")
                 loadNode(identity, selections, executionContext)
             },

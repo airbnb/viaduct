@@ -3,9 +3,12 @@
 package viaduct.remote
 
 import io.grpc.inprocess.InProcessChannelBuilder
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import viaduct.engine.api.ResolverMetadata
+import viaduct.engine.api.ResolverType
 import viaduct.engine.api.spi.FieldResolverExecutor
 import viaduct.engine.api.spi.NodeResolverExecutor
 import viaduct.remote.fixtures.SimpleFieldResolverExecutor
@@ -76,6 +79,21 @@ class RemoteFieldProxyFactoryTest {
 
             assertTrue(original.metadata.isRemote == false, "the original executor's metadata should be unaffected")
             assertTrue(proxied?.metadata?.isRemote == true, "the proxy's metadata should be tagged isRemote")
+        } finally {
+            rtsChannel.shutdownNow()
+        }
+    }
+
+    @Test
+    fun `a proxied built-in node lookup reports ordinary metadata`() {
+        val rtsChannel = InProcessChannelBuilder.forName("test-rts-built-in-${System.nanoTime()}").directExecutor().build()
+        try {
+            val builtIn = object : FieldResolverExecutor by SimpleFieldResolverExecutor(resolverId = "Query.node") {
+                override val metadata = ResolverMetadata.QUERY_NODE
+            }
+            val proxied = RemoteProxyResolverFactory(rtsChannel, "test-cb").proxyField(builtIn)
+
+            assertEquals(ResolverMetadata.of("modern", "query-node-resolver", ResolverType.NODE, isRemote = true), proxied?.metadata)
         } finally {
             rtsChannel.shutdownNow()
         }

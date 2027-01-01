@@ -26,7 +26,7 @@ class ApplicationExecutorFactory(injector: CodeInjector, manifest: ExecutionRegi
             override val isSelective = false
             override val isBatching = false
             override val resolverId = "${configData.typeName}.${configData.fieldName}"
-            override val metadata = ResolverMetadata("application-fixture", configData.attribution, ResolverType.FIELD)
+            override val metadata = ResolverMetadata.of("application-fixture", configData.attribution, ResolverType.FIELD)
 
             override suspend fun batchResolve(
                 selectors: List<FieldResolverExecutor.Selector>,

@@ -42,7 +42,7 @@ private class GreetingExecutor(config: FieldEntryConfig, private val resolver: (
     override val isSelective = config.isSelective
     override val isBatching = config.isBatching
     override val resolverId = "${config.typeName}.${config.fieldName}"
-    override val metadata = ResolverMetadata("independent", config.attribution, ResolverType.FIELD)
+    override val metadata = ResolverMetadata.of("independent", config.attribution, ResolverType.FIELD)
 
     override suspend fun batchResolve(
         selectors: List<FieldResolverExecutor.Selector>,

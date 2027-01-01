@@ -87,7 +87,7 @@ class Runtime2NodeLoadersTest {
     @Test
     fun `non-batching and remote resolvers are not shared`() {
         val remote = object : NodeResolverExecutor by user {
-            override val metadata = ResolverMetadata.forModern("User", ResolverType.NODE).copy(isRemote = true)
+            override val metadata = ResolverMetadata.forModern("User", ResolverType.NODE).withRemote()
         }
 
         assertNull(loaders.loaderFor(MockNodeUnbatchedResolverExecutor("User"), invocationIn(scope())))

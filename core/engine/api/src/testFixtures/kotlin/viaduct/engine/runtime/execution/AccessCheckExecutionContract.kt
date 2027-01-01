@@ -14,8 +14,11 @@ import org.junit.jupiter.params.provider.CsvSource
 import viaduct.engine.EngineConfiguration
 import viaduct.engine.api.EngineObjectData
 import viaduct.engine.api.FromFieldVariablesResolver
+import viaduct.engine.api.ResolverMetadata
+import viaduct.engine.api.ResolverType
 import viaduct.engine.api.mocks.EngineTestModule
 import viaduct.engine.api.mocks.MockCheckerExecutor
+import viaduct.engine.api.mocks.MockFieldUnbatchedResolverExecutor
 import viaduct.engine.api.mocks.MockTenantModuleBootstrapper
 import viaduct.engine.api.mocks.MockTenantModuleDSL
 import viaduct.engine.api.mocks.MockVariablesResolver
@@ -24,12 +27,14 @@ import viaduct.engine.api.mocks.createRSS
 import viaduct.engine.api.mocks.createSchemaWithWiring
 import viaduct.engine.api.mocks.featureTestDefault
 import viaduct.engine.api.mocks.getAs
+import viaduct.engine.api.spi.FieldResolverExecutor
 import viaduct.engine.api.testing.executors.fromDSL
 import viaduct.engine.runtime.QueryPlanExecutionCondition
 import viaduct.graphql.test.assertJson
 import viaduct.service.api.spi.ErrorBuilder
 import viaduct.service.api.spi.ErrorReporter
 import viaduct.service.api.spi.ResolverErrorBuilder
+import viaduct.service.api.spi.globalid.GlobalIDCodecDefault
 
 @Suppress("UNCHECKED_CAST")
 @ExperimentalCoroutinesApi
@@ -662,6 +667,7 @@ interface AccessCheckExecutionContract : QueryExecutionContract {
         private val booType = schema.schema.getObjectType("Boo")
         private val bazType = schema.schema.getObjectType("Baz")
         private val barType = schema.schema.getObjectType("Bar")
+        private val BAR_ID = GlobalIDCodecDefault.serialize("Bar", "1")
     }
 
     @Test
@@ -1142,6 +1148,130 @@ interface AccessCheckExecutionContract : QueryExecutionContract {
             val expectedData = mapOf("node" to mapOf("id" to "1", "x" to 1, "y" to "1"))
             assertEquals(expectedData, result.getData())
             assertEquals(0, result.errors.size)
+        }
+    }
+
+    @Test
+    fun `type check with rss when a custom node resolver returns a type its id does not name`() {
+        runQueryTest(
+            EngineTestModule(schema) {
+                field("Query" to "node") {
+                    resolver {
+                        fn { _, _, _, _, ctx -> ctx.createNodeReference("1", bazType) }
+                    }
+                }
+                type("Baz") {
+                    nodeUnbatchedExecutor(selective = true) { id, selections, _ ->
+                        createEngineObjectData(
+                            bazType,
+                            if (selections!!.containsField("Baz", "x")) mapOf("id" to id, "x" to id.toInt()) else mapOf("id" to id),
+                        )
+                    }
+                    checker {
+                        objectSelections("key", "fragment _ on Baz { x }")
+                        fn { _, objectDataMap -> assertEquals(1, objectDataMap["key"]!!.fetch("x")) }
+                    }
+                }
+            },
+            withoutDefaultQueryNodeResolvers = true
+        ) { runQuery ->
+            val result = runQuery("{ node(id: \"$BAR_ID\") { id } }")
+            assertEquals(mapOf("node" to mapOf("id" to "1")), result.getData())
+            assertEquals(emptyList<Any>(), result.errors)
+        }
+    }
+
+    @Test
+    fun `type check with rss when a custom nodes resolver returns a type its ids do not name`() {
+        runQueryTest(
+            EngineTestModule(schema) {
+                field("Query" to "nodes") {
+                    resolver {
+                        fn { _, _, _, _, ctx -> listOf(ctx.createNodeReference("1", bazType)) }
+                    }
+                }
+                type("Baz") {
+                    nodeUnbatchedExecutor(selective = true) { id, selections, _ ->
+                        createEngineObjectData(
+                            bazType,
+                            if (selections!!.containsField("Baz", "x")) mapOf("id" to id, "x" to id.toInt()) else mapOf("id" to id),
+                        )
+                    }
+                    checker {
+                        objectSelections("key", "fragment _ on Baz { x }")
+                        fn { _, objectDataMap -> assertEquals(1, objectDataMap["key"]!!.fetch("x")) }
+                    }
+                }
+            },
+            withoutDefaultQueryNodeResolvers = true
+        ) { runQuery ->
+            val result = runQuery("{ nodes(ids: [\"$BAR_ID\"]) { id } }")
+            assertEquals(mapOf("nodes" to listOf(mapOf("id" to "1"))), result.getData())
+            assertEquals(emptyList<Any>(), result.errors)
+        }
+    }
+
+    @Test
+    fun `type check with rss when a custom node resolver copies the built-in metadata`() {
+        runQueryTest(
+            EngineTestModule(schema) {
+                field("Query" to "node") {
+                    resolverExecutor {
+                        val custom = MockFieldUnbatchedResolverExecutor(resolverId = resolverId) { _, _, _, _, ctx -> ctx.createNodeReference("1", bazType) }
+                        object : FieldResolverExecutor by custom {
+                            override val metadata = ResolverMetadata.forModern("query-node-resolver", ResolverType.NODE)
+                        }
+                    }
+                }
+                type("Baz") {
+                    nodeUnbatchedExecutor(selective = true) { id, selections, _ ->
+                        createEngineObjectData(
+                            bazType,
+                            if (selections!!.containsField("Baz", "x")) mapOf("id" to id, "x" to id.toInt()) else mapOf("id" to id),
+                        )
+                    }
+                    checker {
+                        objectSelections("key", "fragment _ on Baz { x }")
+                        fn { _, objectDataMap -> assertEquals(1, objectDataMap["key"]!!.fetch("x")) }
+                    }
+                }
+            },
+            withoutDefaultQueryNodeResolvers = true
+        ) { runQuery ->
+            val result = runQuery("{ node(id: \"$BAR_ID\") { id } }")
+            assertEquals(mapOf("node" to mapOf("id" to "1")), result.getData())
+            assertEquals(emptyList<Any>(), result.errors)
+        }
+    }
+
+    @Test
+    fun `type checks with rss on a built-in nodes lookup of several types`() {
+        runQueryTest(
+            EngineTestModule(schema) {
+                type("Baz") {
+                    nodeUnbatchedExecutor(selective = true) { _, selections, _ ->
+                        createEngineObjectData(bazType, if (selections!!.containsField("Baz", "x")) mapOf("x" to 1) else emptyMap())
+                    }
+                    checker {
+                        objectSelections("key", "fragment _ on Baz { x }")
+                        fn { _, objectDataMap -> assertEquals(1, objectDataMap["key"]!!.fetch("x")) }
+                    }
+                }
+                type("Bar") {
+                    nodeUnbatchedExecutor(selective = true) { _, selections, _ ->
+                        createEngineObjectData(barType, if (selections!!.containsField("Bar", "z")) mapOf("z" to 2) else emptyMap())
+                    }
+                    checker {
+                        objectSelections("key", "fragment _ on Bar { z }")
+                        fn { _, objectDataMap -> assertEquals(2, objectDataMap["key"]!!.fetch("z")) }
+                    }
+                }
+            },
+        ) { runQuery ->
+            val ids = listOf("Baz" to "1", "Bar" to "2", "Baz" to "3").map { (type, id) -> GlobalIDCodecDefault.serialize(type, id) }
+            val result = runQuery("{ nodes(ids: [${ids.joinToString { "\"$it\"" }}]) { __typename } }")
+            assertEquals(mapOf("nodes" to listOf("Baz", "Bar", "Baz").map { mapOf("__typename" to it) }), result.getData())
+            assertEquals(emptyList<Any>(), result.errors)
         }
     }
 

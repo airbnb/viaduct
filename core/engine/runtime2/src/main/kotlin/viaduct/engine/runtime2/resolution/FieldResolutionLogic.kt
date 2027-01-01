@@ -30,6 +30,8 @@ import viaduct.engine.runtime2.model.nodeReferenceIdentityOrNull
 import viaduct.engine.runtime2.model.registry.ProviderFragment
 import viaduct.engine.runtime2.model.registry.VariableDefinition
 import viaduct.engine.runtime2.model.requireQueryTypeDef
+import viaduct.engine.runtime2.model.rootFieldReferenceDataOrNull
+import viaduct.engine.runtime2.model.schemaTypeOrNull
 import viaduct.engine.runtime2.model.selectionForestOf
 import viaduct.engine.runtime2.resolution.framework.ResolverInvocationObservation
 import viaduct.engine.runtime2.resolution.framework.RootFieldReferenceInvocationObservation
@@ -37,8 +39,11 @@ import viaduct.engine.runtime2.resolution.framework.argumentsContainErrorValue
 import viaduct.engine.runtime2.resolution.framework.completeValue
 import viaduct.engine.runtime2.resolution.framework.fetchGroundedArguments
 import viaduct.engine.runtime2.resolution.framework.withAuthoritativeNodeId
+import viaduct.errors.FrameworkException
 import viaduct.errors.isJvmSignal
+import viaduct.errors.resultOfTenantCallSuspend
 import viaduct.graphql.schema.ViaductSchema
+import viaduct.service.api.spi.GlobalIDCodec
 
 /** Invokes and publishes one already-installed field resolver or root-field reference. */
 internal class FieldResolutionLogic(
@@ -124,13 +129,14 @@ internal class FieldResolutionLogic(
         val selection = sourceOccurrence.selection
         val constructionDemand = sourceOccurrence.publicationConstructionDemand
         if (!activatePublication()) return
+        val narrowedRootTypes = if (sourceOccurrence is PassiveValueOccurrence) null else narrowedRootTypes(sourceOccurrence)
         // Successor demand includes passive resolver/checker inputs even when the client did not select them.
         val invocationDemand: SelectionForest =
             when (sourceOccurrence) {
                 is PassiveValueOccurrence -> sourceOccurrence.invocationDemand
                 else -> constructionDemand.successorDemandFromConstructionDemand(
                     publication.operation.world,
-                    (sourceOccurrence.publicationExpectedType.baseTypeDef as? ViaductSchema.CompositeTypeDef)?.possibleObjectTypes.orEmpty(),
+                    narrowedRootTypes ?: sourceOccurrence.declaredRootTypes(),
                     publication.operation.engineExecutionContext,
                     publication.operation.demandCache,
                 )
@@ -159,6 +165,7 @@ internal class FieldResolutionLogic(
             return
         }
 
+        fieldValue = fieldValue.rejectTypesOutside(narrowedRootTypes)
         var authoritativeNodeIdentity: NodeReferenceIdentity? = null
         while (fieldValue is RootFieldReferenceData) {
             val reference = fieldValue
@@ -174,7 +181,7 @@ internal class FieldResolutionLogic(
                     fieldResolverOccurrence = invocation,
                     arguments = reference.arguments,
                     invocationDemand = invocationDemand,
-                )
+                ).rejectTypesOutside(narrowedRootTypes)
             publication.operation.resolutionObserver.onRootFieldReferenceInvocation?.invoke(
                 RootFieldReferenceInvocationObservation(
                     publicationRoot = publication.oerOccurrence.root,
@@ -207,6 +214,41 @@ internal class FieldResolutionLogic(
             )
 
         publication.operation.completeValue(publication.publicationCell, sourceOccurrence.publicationPath, passiveValue)
+    }
+
+    /** The only types a built-in node lookup can return, or null when checker inputs must cover every declared type. */
+    private suspend fun narrowedRootTypes(occurrence: ValueSourceOccurrence): Set<ViaductSchema.Object>? {
+        val publication = fieldResolverTask.publication
+        val key = occurrence.selection.key
+        val registry = publication.operation.world.resolverRegistry
+        if (key.field !in registry || !registry.resolver(key.field).returnsTypesNamedByIds) return null
+        (occurrence as? RootFieldReferenceOccurrence)?.reference?.nodeReferenceIdentityOrNull()?.let { return setOf(it.type) }
+        val arguments = key.fetchGroundedArguments(publication.operation) as? Arguments.Resolved ?: return null
+        nodeReferenceIdentityOrNull(key.field, arguments)?.let { return setOf(it.type) }
+        // An Airbnb wrapper may return a value that the resolver-supplied Query object already holds, whatever the ids say.
+        if (publication.oerOccurrence.additionalContextForResolver != null) return null
+        val codec = publication.operation.engineExecutionContext?.globalIDCodec ?: return null
+        return key.field.nodeLookupRootTypes(occurrence.declaredRootTypes(), arguments.fieldValues, codec)
+    }
+
+    private fun ValueSourceOccurrence.declaredRootTypes(): Set<ViaductSchema.Object> = (publicationExpectedType.baseTypeDef as? ViaductSchema.CompositeTypeDef)?.possibleObjectTypes.orEmpty()
+
+    /**
+     * Replaces each object or node reference whose type is not in [expected] with an error. Its checker's inputs were not
+     * requested, and a checker that reads a missing input as null could grant access.
+     */
+    private fun ResolverOutputData?.rejectTypesOutside(expected: Set<ViaductSchema.Object>?): ResolverOutputData? {
+        if (expected == null) return this
+        if (this is List<*>) return map { it.rejectTypesOutside(expected) }
+        val reference = rootFieldReferenceDataOrNull()
+        val type =
+            if (reference != null) {
+                reference.nodeReferenceIdentityOrNull()?.type
+            } else {
+                (this as? EngineObjectData.Sync)?.schemaTypeOrNull(fieldResolverTask.publication.operation.world.schema)
+            }
+        if (type == null || type in expected) return this
+        return EngineErrorData.of(FrameworkException("Node lookup returned type ${type.name}, which its ids do not name"))
     }
 
     private suspend fun activatePublication(): Boolean {
@@ -565,3 +607,23 @@ internal fun OperationContext.missingFieldResult(
     val result = errorResult(path, error)
     return result.takeIf { missingFieldErrorsEnabled }
 }
+
+/** The types that a built-in `Query.node` or `Query.nodes` lookup can return, or null unless every id names one of [declared]. */
+internal suspend fun ViaductSchema.Field.nodeLookupRootTypes(
+    declared: Set<ViaductSchema.Object>,
+    arguments: Map<String, Any?>,
+    codec: GlobalIDCodec,
+): Set<ViaductSchema.Object>? {
+    if (containingDef.name != "Query") return null
+    val ids = when (name) {
+        "node" -> listOf(arguments["id"])
+        "nodes" -> arguments["ids"] as? List<*> ?: return null
+        else -> return null
+    }
+    val typeNames = ids.mapTo(mutableSetOf()) { id -> (id as? String)?.typeNameOrNull(codec) ?: return null }
+    val named = declared.filterTo(mutableSetOf()) { it.name in typeNames }
+    return named.takeIf { it.size == typeNames.size }
+}
+
+/** Ignores any codec failure, because the lookup decodes the id again and reports it. */
+private suspend fun String.typeNameOrNull(codec: GlobalIDCodec): String? = resultOfTenantCallSuspend { codec.deserialize(this).typeName }.getOrNull()

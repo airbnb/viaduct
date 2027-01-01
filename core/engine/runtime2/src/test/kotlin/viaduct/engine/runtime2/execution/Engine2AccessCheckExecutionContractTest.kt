@@ -3,6 +3,7 @@
 package viaduct.engine.runtime2.execution
 
 import java.util.concurrent.CompletableFuture
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.CoroutineContext
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CompletableDeferred
@@ -18,13 +19,16 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import viaduct.engine.EngineConfiguration
 import viaduct.engine.api.CheckerResult
 import viaduct.engine.api.EngineExecutionContext
 import viaduct.engine.api.EngineObjectData
 import viaduct.engine.api.mocks.EngineTestModule
 import viaduct.engine.api.mocks.MockCheckerExecutorFactory
 import viaduct.engine.api.mocks.MockExecutorCodeInjector
+import viaduct.engine.api.mocks.MockTenantModuleDSL
 import viaduct.engine.api.mocks.createEngineObjectData
+import viaduct.engine.api.mocks.featureTestDefault
 import viaduct.engine.api.mocks.fetchAs
 import viaduct.engine.api.spi.CheckerExecutor
 import viaduct.engine.api.spi.CoroutineInterop
@@ -33,9 +37,16 @@ import viaduct.engine.runtime.execution.DefaultCoroutineInterop
 import viaduct.engine.runtime.execution.mutation
 import viaduct.engine.runtime.execution.query
 import viaduct.engine.runtime2.execution.testing.runRuntime2FeatureTest
+import viaduct.engine.runtime2.model.encodeNodeReferenceId
+import viaduct.engine.runtime2.model.requireType
+import viaduct.engine.runtime2.schema.ViaductAndGJSchema
+import viaduct.graphql.schema.ViaductSchema
 import viaduct.service.api.ExecutionInput
 import viaduct.service.api.SchemaId
+import viaduct.service.api.spi.DecodedGlobalID
 import viaduct.service.api.spi.FlagManager
+import viaduct.service.api.spi.GlobalIDCodec
+import viaduct.service.api.spi.globalid.GlobalIDCodecDefault
 import viaduct.service.runtime.SchemaConfiguration
 import viaduct.service.runtime.StandardViaduct
 
@@ -380,6 +391,88 @@ class Engine2AccessCheckExecutionContractTest : AccessCheckExecutionContract, En
     @Engine2Disabled(Engine2DisabledKind.TODO, "CheckerVarsRSS: Checker variables resolvers with their own required selections are unsupported")
     override fun `type checker RSS variable resolver can fetch from current object`() {
         super<AccessCheckExecutionContract>.`type checker RSS variable resolver can fetch from current object`()
+    }
+
+    @Test
+    fun `a node lookup with an encoded id from a variable supplies the returned type's checker`() {
+        lateinit var encodedId: String
+        val module = EngineTestModule("extend type Query { name: String } type Item implements Node { id: ID! secret: Int }") {
+            field("Query" to "name") {
+                resolver {
+                    querySelections("node(id: \$id) { id }") {
+                        variables("id") { _, _ -> mapOf("id" to encodedId) }
+                    }
+                    fn { _, _, query, _, _ -> query.fetchAs<EngineObjectData.Sync>("node").fetchAs<String>("id") }
+                }
+            }
+            itemWithCheckedSecret()
+        }
+        val itemType = ViaductAndGJSchema.fromGraphQLSchema(module.fullSchema.schema).loweredSchema.requireType("Item") as ViaductSchema.Object
+        encodedId = encodeNodeReferenceId(itemType, "7")
+
+        module.runRuntime2FeatureTest {
+            val result = runQuery("{ name }")
+
+            assertTrue(result.errors.isEmpty(), result.errors.toString())
+            assertEquals(mapOf("name" to "7"), result.getData())
+        }
+    }
+
+    @Test
+    fun `the built-in nodes lookup decodes each id twice however many ids it has`() {
+        val decodes = AtomicInteger()
+        val codec = object : GlobalIDCodec by GlobalIDCodecDefault {
+            override fun deserialize(globalID: String): DecodedGlobalID {
+                decodes.incrementAndGet()
+                return GlobalIDCodecDefault.deserialize(globalID)
+            }
+        }
+        val module = EngineTestModule("extend type Query { unused: Int } type Item implements Node { id: ID! secret: Int }") { itemWithCheckedSecret() }
+
+        module.runRuntime2FeatureTest(engineConfig = EngineConfiguration.featureTestDefault.copy(globalIDCodec = codec)) {
+            for (count in listOf(1, 10, 100)) {
+                val ids = (1..count).map { GlobalIDCodecDefault.serialize("Item", "$it") }
+                decodes.set(0)
+
+                val result = runQuery("query(\$ids: [ID!]!) { nodes(ids: \$ids) { __typename } }", mapOf("ids" to ids))
+
+                assertTrue(result.errors.isEmpty(), result.errors.toString())
+                assertEquals(mapOf("nodes" to ids.map { mapOf("__typename" to "Item") }), result.getData())
+                // The resolver decodes each id once, and working out its checker inputs decodes each id once.
+                assertEquals(2 * count, decodes.get())
+            }
+        }
+    }
+
+    @Test
+    fun `a codec failure fails only the node lookup whose id caused it`() {
+        val failures = listOf(IllegalArgumentException("malformed"), IllegalStateException("codec bug"), NotImplementedError("codec bug"))
+        for (failure in failures) {
+            val codec = object : GlobalIDCodec by GlobalIDCodecDefault {
+                override fun deserialize(globalID: String): DecodedGlobalID = if (globalID == "bad") throw failure else GlobalIDCodecDefault.deserialize(globalID)
+            }
+            val module = EngineTestModule("extend type Query { unused: Int } type Item implements Node { id: ID! secret: Int }") { itemWithCheckedSecret() }
+
+            module.runRuntime2FeatureTest(engineConfig = EngineConfiguration.featureTestDefault.copy(globalIDCodec = codec)) {
+                val good = GlobalIDCodecDefault.serialize("Item", "1")
+                val single = runQuery("{ good: node(id: \"$good\") { __typename } bad: node(id: \"bad\") { __typename } }")
+
+                assertEquals(mapOf("good" to mapOf("__typename" to "Item"), "bad" to null), single.getData())
+                assertEquals(listOf(listOf("bad")), single.errors.map { it.path })
+            }
+        }
+    }
+
+    private fun MockTenantModuleDSL<*>.itemWithCheckedSecret() {
+        type("Item") {
+            nodeUnbatchedExecutor(selective = true) { _, selections, _ ->
+                createEngineObjectData(objectType, if (selections!!.containsField("Item", "secret")) mapOf("secret" to 1) else emptyMap())
+            }
+            checker {
+                objectSelections("key", "fragment _ on Item { secret }")
+                fn { _, objectDataMap -> assertEquals(1, objectDataMap["key"]!!.fetch("secret")) }
+            }
+        }
     }
 
     private fun itemsReturningSecretsWithFieldChecks(

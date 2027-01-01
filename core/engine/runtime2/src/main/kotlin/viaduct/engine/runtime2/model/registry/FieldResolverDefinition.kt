@@ -21,16 +21,38 @@ class FieldResolverDefinition private constructor(
     private val function: SelectiveFieldResolverFunction,
     internal val variablesProviderNames: Set<String>,
     internal val variablesProvider: VariablesProviderFunction?,
+    /** Whether every returned object has a type named by a global ID in the field's arguments. */
+    internal val returnsTypesNamedByIds: Boolean = false,
 ) {
-    /** Airbnb-only hook: wrap execution while retaining the definition's requirements. */
+    internal fun returningTypesNamedByIds(): FieldResolverDefinition =
+        FieldResolverDefinition(
+            objectFragment = objectFragment,
+            queryFragment = queryFragment,
+            function = function,
+            variablesProviderNames = variablesProviderNames,
+            variablesProvider = variablesProvider,
+            returnsTypesNamedByIds = true,
+        )
+
+    /**
+     * Airbnb-only hook: wrap execution while retaining the definition's requirements.
+     *
+     * Pass [returnsSameTypes] only if, for the same arguments, the wrapped function returns no object type that the original
+     * could not. A built-in node lookup then keeps its guarantee, except under a Query object that carries resolver context.
+     * Otherwise the lookup gets checker inputs for every possible type.
+     */
     @Deprecated("Airbnb use only")
-    fun mapFunction(transform: (SelectiveFieldResolverFunction) -> SelectiveFieldResolverFunction): FieldResolverDefinition =
+    fun mapFunction(
+        returnsSameTypes: Boolean = false,
+        transform: (SelectiveFieldResolverFunction) -> SelectiveFieldResolverFunction,
+    ): FieldResolverDefinition =
         FieldResolverDefinition(
             objectFragment = objectFragment,
             queryFragment = queryFragment,
             function = transform(function),
             variablesProviderNames = variablesProviderNames,
             variablesProvider = variablesProvider,
+            returnsTypesNamedByIds = returnsTypesNamedByIds && returnsSameTypes,
         )
 
     fun mapOutput(transform: (ResolverOutputData?) -> ResolverOutputData?): FieldResolverDefinition =
@@ -53,6 +75,7 @@ class FieldResolverDefinition private constructor(
             },
             variablesProviderNames = variablesProviderNames,
             variablesProvider = variablesProvider,
+            returnsTypesNamedByIds = returnsTypesNamedByIds,
         )
 
     /** Routes internally encoded Query.node identities through runtime2's built-in node dispatcher. */
@@ -76,6 +99,7 @@ class FieldResolverDefinition private constructor(
             },
             variablesProviderNames = variablesProviderNames,
             variablesProvider = variablesProvider,
+            returnsTypesNamedByIds = returnsTypesNamedByIds,
         )
 
     fun mapObjectFragment(transform: (Fragment) -> Fragment): FieldResolverDefinition =
@@ -85,6 +109,7 @@ class FieldResolverDefinition private constructor(
             function = function,
             variablesProviderNames = variablesProviderNames,
             variablesProvider = variablesProvider,
+            returnsTypesNamedByIds = returnsTypesNamedByIds,
         )
 
     fun mapQueryFragment(transform: (Fragment) -> Fragment): FieldResolverDefinition =
@@ -94,6 +119,7 @@ class FieldResolverDefinition private constructor(
             function = function,
             variablesProviderNames = variablesProviderNames,
             variablesProvider = variablesProvider,
+            returnsTypesNamedByIds = returnsTypesNamedByIds,
         )
 
     /** Attaches one occurrence-local provider for the named fragment variables. */
@@ -109,6 +135,7 @@ class FieldResolverDefinition private constructor(
             function = function,
             variablesProviderNames = variableNames.toSet(),
             variablesProvider = provider,
+            returnsTypesNamedByIds = returnsTypesNamedByIds,
         )
     }
 
@@ -139,6 +166,7 @@ class FieldResolverDefinition private constructor(
             queryType = queryType,
             selectionForestFactory = selectionForestFactory,
             function = function,
+            returnsTypesNamedByIds = returnsTypesNamedByIds,
         )
     }
 

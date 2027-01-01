@@ -42,7 +42,7 @@ fun RootFieldReferenceData.nodeReferenceIdentityOrNull(): NodeReferenceIdentity?
 /** Returns the concrete node identity this key looks up, or null when it is not an encoded Query.node lookup. */
 internal fun ObjectEngineResult.ObjectKey.nodeReferenceIdentityOrNull(): NodeReferenceIdentity? = (arguments as? Arguments.Resolved)?.let { nodeReferenceIdentityOrNull(field, it) }
 
-private fun nodeReferenceIdentityOrNull(
+internal fun nodeReferenceIdentityOrNull(
     target: ViaductSchema.ObjectField,
     arguments: Arguments.Resolved,
 ): NodeReferenceIdentity? {
