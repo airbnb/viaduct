@@ -17,6 +17,39 @@ import viaduct.graphql.schema.ViaductSchema
 
 class SelectionMergeTest {
     @Test
+    fun `concatenated singleton merge preserves both guards and child order`() {
+        val fixture = Fixture()
+        val field = fixture.schema.requireObjectField("Query", "item")
+
+        fun guardedItem(name: String): SelectionForest =
+            selectionForestOf(
+                fixture.selection(
+                    "Query",
+                    "item",
+                    subselections = selectionForestOf(fixture.selection("ConcreteItem", name)),
+                    inclusionCondition = InclusionCondition.requires(mapOf(Arguments.Variable.of(field, name) to true)),
+                ),
+            )
+
+        val first = guardedItem("a")
+        val second = guardedItem("b")
+        val expected = selectionForestOf(first.single(), second.single()).merge(fixture.query).single()
+        val combined = first + second
+        val actual = combined.merge(fixture.query).single()
+
+        fun children(selection: Selection) =
+            buildList {
+                selection.subselections.forEach { add(it.key to it.inclusionCondition) }
+            }
+
+        assertEquals(expected.key, actual.key)
+        assertEquals(expected.inclusionCondition, actual.inclusionCondition)
+        assertEquals(children(expected), children(actual))
+        assertEquals(setOf(fixture.query), actual.possibleTypes)
+        assertTrue(combined.merge(fixture.item).isEmpty())
+    }
+
+    @Test
     fun `repeated concurrent specialization preserves each concrete types defaults`() {
         val schema = TestWorld.fromSDL(
             "type Query { item: Item } interface Item { value: Int } " +
@@ -328,15 +361,16 @@ class SelectionMergeTest {
                 subselections = selectionForestOf(visible),
             )
 
-        val merged = selectionForestOf(inapplicable, applicable).merge(fixture.query)
-
-        val item = merged.single()
-        assertEquals(1, item.subselections.size)
-        assertEquals(
-            setOf(visible.key),
-            item.subselections.merge(fixture.item).keys(),
-        )
-        assertTrue(selectionForestOf(inapplicable).merge(fixture.query).isEmpty())
+        val hiddenForest = selectionForestOf(inapplicable)
+        val visibleForest = selectionForestOf(applicable)
+        val ordinary = selectionForestOf(inapplicable, applicable)
+        for (forest in listOf(ordinary, hiddenForest + visibleForest, visibleForest + hiddenForest)) {
+            val item = forest.merge(fixture.query).single()
+            assertEquals(1, item.subselections.size)
+            assertEquals(setOf(visible.key), item.subselections.merge(fixture.item).keys())
+        }
+        assertTrue(hiddenForest.merge(fixture.query).isEmpty())
+        assertTrue((hiddenForest + hiddenForest).merge(fixture.query).isEmpty())
     }
 
     @Test

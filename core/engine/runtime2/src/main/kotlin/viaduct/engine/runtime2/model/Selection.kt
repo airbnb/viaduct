@@ -282,6 +282,20 @@ private fun SelectionForest.mergeUncached(
         val selection = normalizedSingletonSelection(key, setOf(type), occurrence, selectionForestFactory)
         return selectionForestFactory.adoptMerged(type, mapOf(key to selection))
     }
+    if (selectionForestFactory == null && size == 2 && this is ConcatenatedSelectionForest) {
+        val first = left.single()
+        val second = right.single()
+        if (
+            first is ObjectSelection && second is ObjectSelection &&
+            first.key == second.key && first.key.field.containingDef == type &&
+            first.possibleTypes.isNotEmpty() && second.possibleTypes.isNotEmpty()
+        ) {
+            val builder = ObjectSelectionBuilder(first.key, first.possibleTypes, first, guardChildren = true, selectionForestFactory = null)
+            builder.add(second)
+            val selection = builder.build()
+            return mergedSelectionForest(type, mapOf(selection.key to selection))
+        }
+    }
     return mergeSlowPath(type, selectionForestFactory)
 }
 
@@ -291,7 +305,7 @@ private fun SelectionForest.mergeSlowPath(
 ): ObjectSelectionForest {
     val possibleTypes = setOf(type)
     val selectionsByKey =
-        LinkedHashMap<ObjectEngineResult.ObjectKey, Any?>(size).apply {
+        LinkedHashMap<ObjectEngineResult.ObjectKey, Any?>((size * 4 + 2) / 3).apply {
             this@mergeSlowPath.forEach { selection ->
                 if (type in selection.possibleTypes) {
                     val key = selection.objectKey(type)
@@ -767,7 +781,7 @@ private class SingletonSelectionForest(
 }
 
 private abstract class AbstractSelectionForest(
-    val occurrences: List<Selection>,
+    val occurrences: Collection<Selection>,
 ) : CachedSelectionForest {
     @Volatile override var merged: ObjectSelectionForest? = null
     @Volatile override var containsVariables: Boolean? = null
@@ -883,7 +897,7 @@ private class SelectionForestImpl(
 private class ObjectSelectionForestImpl(
     override val type: ViaductSchema.Object,
     private val selectionsByKey: Map<ObjectEngineResult.ObjectKey, ObjectSelection>,
-    occurrences: List<ObjectSelection> = selectionsByKey.values.toList(),
+    occurrences: Collection<ObjectSelection> = selectionsByKey.values,
 ) : AbstractSelectionForest(occurrences),
     ObjectSelectionForest {
     override fun filter(predicate: (Selection) -> Boolean): ObjectSelectionForest =
